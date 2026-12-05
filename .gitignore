@@ -1,0 +1,11 @@
+node_modules/
+.expo/
+android/
+ios/
+dist/
+*.log
+*.apk
+*.aab
+debug.keystore
+yieldpulse-upload.keystore
+keystore.properties

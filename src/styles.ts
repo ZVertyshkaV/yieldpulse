@@ -1,0 +1,171 @@
+// Общие стили приложения
+import { StyleSheet } from 'react-native';
+
+import { C } from './theme';
+
+export const s = StyleSheet.create({
+  root: { flex: 1, backgroundColor: C.bg },
+  center: { alignItems: 'center', justifyContent: 'center' },
+  loadingText: { color: C.dim, marginTop: 14, fontSize: 14 },
+
+  topSafe: { backgroundColor: C.bg },
+
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingTop: 10,
+    paddingBottom: 10,
+  },
+  logoMark: { width: 10, height: 22, borderRadius: 3, backgroundColor: C.accent, marginRight: 9 },
+  logo: { color: C.text, fontSize: 18, fontWeight: '800', letterSpacing: -0.3 },
+  statusDot: { width: 7, height: 7, borderRadius: 4, marginRight: 6 },
+  statusText: { color: C.dim, fontSize: 12, textTransform: 'uppercase', letterSpacing: 0.6 },
+
+  errorBar: {
+    marginHorizontal: 16,
+    marginBottom: 8,
+    backgroundColor: 'rgba(246,70,93,0.12)',
+    borderRadius: 10,
+    padding: 10,
+  },
+  errorText: { color: C.red, fontSize: 12, lineHeight: 17 },
+
+  page: { paddingHorizontal: 16, paddingBottom: 28 },
+  label: { color: C.dim, fontSize: 13, marginTop: 4 },
+  bigValue: { color: C.text, fontSize: 34, fontWeight: '800', letterSpacing: -1, marginTop: 2 },
+  heroRow: { flexDirection: 'row', alignItems: 'center', marginTop: 10, marginBottom: 16 },
+  heroProfit: { fontSize: 14, fontWeight: '600', marginLeft: 10, flexShrink: 1 },
+
+  chartCard: {
+    backgroundColor: C.card,
+    borderRadius: 16,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: C.line,
+  },
+  chartAxis: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 10 },
+  axisText: { color: C.dim, fontSize: 11 },
+  periodRow: { flexDirection: 'row', marginTop: 12, gap: 8 },
+  periodBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: C.card2,
+    borderWidth: 1,
+    borderColor: C.line,
+  },
+  periodBtnActive: { backgroundColor: C.accentSoft, borderColor: C.accent },
+  periodText: { color: C.dim, fontSize: 12, fontWeight: '600' },
+  periodTextActive: { color: C.accent },
+
+  sectionHead: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    justifyContent: 'space-between',
+    marginTop: 22,
+    marginBottom: 10,
+  },
+  sectionTitle: { color: C.text, fontSize: 16, fontWeight: '700', marginTop: 6, marginBottom: 10 },
+  sectionSub: { color: C.dim, fontSize: 12, marginBottom: 10 },
+
+  card: {
+    backgroundColor: C.card,
+    borderRadius: 16,
+    padding: 14,
+    marginBottom: 10,
+    borderWidth: 1,
+    borderColor: C.line,
+  },
+
+  row: { width: '100%' },
+  rowTop: { flexDirection: 'row', alignItems: 'center' },
+  tickerBadge: {
+    width: 42,
+    height: 42,
+    borderRadius: 12,
+    backgroundColor: C.card2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  tickerText: { color: C.accent, fontSize: 11, fontWeight: '800' },
+  rowMiddle: { flex: 1, marginLeft: 12, marginRight: 8 },
+  rowRight: { alignItems: 'flex-end', maxWidth: '44%' },
+  rowName: { color: C.text, fontSize: 14.5, fontWeight: '600' },
+  rowSub: { color: C.dim, fontSize: 11.5, marginTop: 2 },
+  rowValue: { color: C.text, fontSize: 14.5, fontWeight: '700' },
+  rowDelta: { fontSize: 11.5, marginTop: 2, fontWeight: '600' },
+  shareTrack: {
+    height: 3,
+    backgroundColor: C.card2,
+    borderRadius: 2,
+    marginTop: 12,
+    overflow: 'hidden',
+  },
+  shareFill: { height: 3, borderRadius: 2 },
+
+  empty: { padding: 34, alignItems: 'center' },
+  emptyText: { color: C.dim, fontSize: 14 },
+  emptyHint: { color: C.grey, fontSize: 12, marginTop: 6, textAlign: 'center' },
+  emptyBtn: { marginTop: 16, alignSelf: 'stretch' },
+
+  donutCard: { alignItems: 'center', paddingVertical: 20 },
+  legend: { width: '100%', marginTop: 18 },
+  legendRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 5 },
+  dot: { width: 9, height: 9, borderRadius: 5, marginRight: 9 },
+  legendLabel: { color: C.text, fontSize: 13, flex: 1, fontWeight: '600' },
+  legendValue: { color: C.dim, fontSize: 12 },
+
+  statRow: { flexDirection: 'row', gap: 10 },
+  statCard: { flex: 1 },
+  statLabel: { color: C.dim, fontSize: 12, marginBottom: 6 },
+  statValue: { color: C.text, fontSize: 19, fontWeight: '800' },
+  statHint: { color: C.dim, fontSize: 13, fontWeight: '600' },
+
+  bestRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  bestName: { color: C.text, fontSize: 14, flex: 1, fontWeight: '600', marginRight: 8 },
+  bestPct: { fontSize: 15, fontWeight: '800' },
+
+  demoBanner: { backgroundColor: C.accentSoft, borderRadius: 10, padding: 9, marginBottom: 14 },
+  demoText: { color: C.accent, fontSize: 12, fontWeight: '600' },
+
+  hint: { color: C.dim, fontSize: 12.5, lineHeight: 18, marginBottom: 12 },
+  inputHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 7,
+  },
+  inputLabel: { color: C.dim, fontSize: 12 },
+  eye: { color: C.accent, fontSize: 12, fontWeight: '600' },
+  input: {
+    backgroundColor: C.card2,
+    borderRadius: 11,
+    paddingHorizontal: 13,
+    paddingVertical: 12,
+    color: C.text,
+    fontSize: 13.5,
+    borderWidth: 1,
+    borderColor: C.line,
+    marginBottom: 12,
+  },
+
+  btn: { borderRadius: 12, paddingVertical: 13, alignItems: 'center', marginTop: 8 },
+  btnPrimary: { backgroundColor: C.accent },
+  btnPrimaryText: { color: '#0B0E11', fontSize: 14.5, fontWeight: '800' },
+  btnGhost: { backgroundColor: 'transparent', borderWidth: 1, borderColor: C.line },
+  btnGhostText: { color: C.text, fontSize: 14, fontWeight: '600' },
+  btnDisabled: { opacity: 0.45 },
+
+  infoRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 7 },
+  infoKey: { color: C.dim, fontSize: 13 },
+  infoVal: { color: C.text, fontSize: 13, fontWeight: '600', maxWidth: '62%' },
+
+  footer: { color: '#5A6472', fontSize: 11, lineHeight: 16, marginTop: 14 },
+
+  tabSafe: { backgroundColor: C.card, borderTopWidth: 1, borderTopColor: C.line },
+  tabBar: { flexDirection: 'row', paddingTop: 8, paddingBottom: 6 },
+  tabItem: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 4 },
+  tabIcon: { fontSize: 17, color: C.dim, marginBottom: 3 },
+  tabLabel: { fontSize: 11, color: C.dim, fontWeight: '600' },
+});
