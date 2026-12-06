@@ -29,7 +29,7 @@ import { PortfolioScreen } from './src/screens/PortfolioScreen';
 import { AnalyticsScreen } from './src/screens/AnalyticsScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
 
-const APP_VERSION = '1.4.0';
+const APP_VERSION = '1.4.1';
 // Повторное «обновить» раньше, чем через 10 секунд, отдаёт уже загруженные данные
 const REFRESH_THROTTLE_MS = 10000;
 const AUTO_REFRESH_MS = 60000;

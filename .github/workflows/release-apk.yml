@@ -36,7 +36,6 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon -q
 
-      # Подпись: ключ хранится в секретах репозитория, а не в коде
       - name: Sign APK
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -62,19 +61,34 @@ jobs:
         run: |
           VERSION=$(node -p "require('./app.json').expo.version")
           CODE=$(node -p "require('./app.json').expo.android.versionCode")
+          TAG=$(node -p "const c=require('./changelog.json'); (c.entries.find(e=>e.version===require('./app.json').expo.version)||{}).title||''")
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "code=$CODE" >> "$GITHUB_OUTPUT"
+          echo "title=$TAG" >> "$GITHUB_OUTPUT"
 
-      # Имя файла TrueYieldi.apk постоянно — на него ссылается приложение
+      # Тело релиза берём из changelog.json — коротко и по делу
+      - name: Build release notes
+        id: notes
+        run: |
+          node -e "
+            const fs=require('fs');
+            const c=require('./changelog.json');
+            const v=require('./app.json').expo.version;
+            const e=c.entries.find(x=>x.version===v)||{items:[]};
+            const lines=['**'+v+'**'];
+            for (const it of e.items) lines.push('- '+it);
+            lines.push('');
+            lines.push('APK: https://github.com/ZVertyshkaV/yieldpulse/releases/latest/download/TrueYieldi.apk');
+            fs.writeFileSync('notes.md', lines.join('\n'));
+          "
+          cat notes.md
+
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_type == 'tag' && github.ref_name || format('v{0}', steps.ver.outputs.version) }}
-          name: True Yieldi ${{ steps.ver.outputs.version }}
-          body: |
-            Версия ${{ steps.ver.outputs.version }} (сборка ${{ steps.ver.outputs.code }}).
-
-            Скачать напрямую: https://github.com/ZVertyshkaV/yieldpulse/releases/latest/download/TrueYieldi.apk
+          name: ${{ steps.ver.outputs.title || format('True Yieldi {0}', steps.ver.outputs.version) }}
+          body_path: notes.md
           files: TrueYieldi.apk
           draft: false
           prerelease: false
