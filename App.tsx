@@ -13,7 +13,7 @@ import { PortfolioScreen } from './src/screens/PortfolioScreen';
 import { AnalyticsScreen } from './src/screens/AnalyticsScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
 
-const APP_VERSION = '1.0.1';
+const APP_VERSION = '1.0.2';
 
 const TABS: Array<{ key: Tab; label: string; icon: string }> = [
   { key: 'portfolio', label: 'Портфель', icon: '\u25A0' },

@@ -16,11 +16,24 @@ import { isCashPosition } from '../utils/instruments';
 
 // Актуальный домен API. Старые адреса tinkoff.ru перенаправляют сюда,
 // но напрямую надёжнее — без лишнего редиректа на каждом запросе.
-// Формат REST-пути: /rest/{пакет}.{Сервис}/{Метод} — имя сервиса через точку
-// ПОСЛЕ пакета и НЕ через слэш, иначе сервер отдаёт 404.
-export const BASE_URL = 'https://invest-public-api.tbank.ru/rest';
-export const V1 = '/tinkoff.public.invest.api.contract.v1';
+//
+// ВАЖНО про формат пути: /rest/{пакет}.{Сервис}/{Метод}
+// Имя сервиса присоединяется к пакету через ТОЧКУ, а слэш стоит только перед
+// именем метода.
+//   верно:   /rest/tinkoff.public.invest.api.contract.v1.UsersService/GetAccounts
+//   неверно: /rest/tinkoff.public.invest.api.contract.v1/UsersService/GetAccounts → 404
+//
+// Из-за этого нельзя пользоваться baseURL у axios: он всегда вставляет "/"
+// между базой и путём, а нам нужен слэш ПОСЛЕ точки. Поэтому адрес собирается
+// целиком в methodUrl(), а запросы идут по абсолютному URL.
+export const API_HOST = 'https://invest-public-api.tbank.ru';
+export const API_PREFIX = '/rest';
+export const API_PACKAGE = 'tinkoff.public.invest.api.contract.v1';
 const TIMEOUT = 20000;
+
+// Полный адрес метода: {хост}{/rest}/{пакет}.{Сервис}/{Метод}
+export const methodUrl = (service: string, method: string): string =>
+  `${API_HOST}${API_PREFIX}/${API_PACKAGE}.${service}/${method}`;
 
 // Ошибка, которую можно показать пользователю как есть
 export class ApiError extends Error {
@@ -38,8 +51,6 @@ export class ApiError extends Error {
 }
 
 const api = axios.create({
-  // Пакет дописываем через точку: .../rest/tinkoff.public.invest.api.contract.v1.UsersService/GetAccounts
-  baseURL: `${BASE_URL}${V1}.`,
   timeout: TIMEOUT,
   headers: { 'Content-Type': 'application/json' },
 });
@@ -94,12 +105,19 @@ const toApiError = (e: unknown): ApiError => {
   return new ApiError(describeError(e));
 };
 
-const post = async <T>(path: string, token: string, body: Record<string, unknown>): Promise<T> => {
-  // path приходит как '/UsersService/GetAccounts' — убираем ведущий слэш,
-  // чтобы axios не отбросил путь из baseURL
-  const clean = path.replace(/^\//, '');
+// Универсальный POST к любому сервису API по абсолютному адресу.
+// Абсолютный URL обязателен: относительный путь axios склеил бы через "/",
+// а T-Invest требует точку между пакетом и именем сервиса.
+const post = async <T>(
+  service: string,
+  method: string,
+  token: string,
+  body: Record<string, unknown>,
+): Promise<T> => {
   try {
-    const res = await api.post<T>(clean, body, { headers: authHeaders(token) });
+    const res = await api.post<T>(methodUrl(service, method), body, {
+      headers: authHeaders(token),
+    });
     return res.data;
   } catch (e) {
     throw toApiError(e);
@@ -109,7 +127,7 @@ const post = async <T>(path: string, token: string, body: Record<string, unknown
 // ---------- Счета ----------
 
 export const fetchAccounts = async (token: string): Promise<Account[]> => {
-  const data = await post<{ accounts?: Account[] }>('/UsersService/GetAccounts', token, {});
+  const data = await post<{ accounts?: Account[] }>('UsersService', 'GetAccounts', token, {});
   return (data.accounts ?? []).filter((a) => a && typeof a.id === 'string');
 };
 
@@ -198,7 +216,8 @@ const loadInstrumentDictionary = async (
   const { method } = methodByKind[kind];
   const body: Record<string, unknown> = {};
   const data = await post<Record<string, InstrumentInfo[]>>(
-    `/InstrumentsService/${method}`,
+    'InstrumentsService',
+    method,
     token,
     body,
   );
@@ -331,9 +350,12 @@ export const fetchPortfolio = async (
   const acc = account ?? { id: accountId as string };
   if (!acc.id) throw new ApiError('Не удалось определить счёт');
 
-  const data = await post<PortfolioResponse>('/OperationsService/GetPortfolio', token, {
-    accountId: acc.id,
-  });
+  const data = await post<PortfolioResponse>(
+    'OperationsService',
+    'GetPortfolio',
+    token,
+    { accountId: acc.id },
+  );
 
   const rawPositions = data.positions ?? [];
 
