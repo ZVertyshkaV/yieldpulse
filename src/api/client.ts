@@ -697,4 +697,75 @@ export const fetchPortfolioHistory = async (
   return { points, missing: missing.size };
 };
 
+// ---------- Детали позиции ----------
+// Свечи бумаги и её операции (фильтр по figi). Операции берём за год.
+export interface PositionOperation {
+  t: number;
+  kind: string;
+  quantity: number;
+  payment: number;
+  currency: string;
+}
+
+export interface PositionDetailData {
+  closes: Array<{ t: number; price: number }>;
+  operations: PositionOperation[];
+}
+
+const OPS_LOOKBACK_DAYS = 365;
+
+export const fetchPositionDetail = async (
+  token: string,
+  accountId: string,
+  figi: string,
+  days: number,
+  currentPrice: number,
+): Promise<PositionDetailData> => {
+  const now = Date.now();
+  const from = now - days * DAY_MS;
+  const opsFrom = now - OPS_LOOKBACK_DAYS * DAY_MS;
+
+  const [candleData, opsData] = await Promise.all([
+    post<{ candles?: Array<{ time?: string; close?: Quotation }> }>(
+      'MarketDataService',
+      'GetCandles',
+      token,
+      { instrumentId: figi, from: isoDate(from), to: isoDate(now), interval: 'CANDLE_INTERVAL_DAY' },
+    ),
+    post<{ operations?: RawOperation[] }>('OperationsService', 'GetOperations', token, {
+      accountId,
+      figi,
+      from: isoDate(opsFrom),
+      to: isoDate(now),
+    }),
+  ]);
+
+  const raw: Array<{ t: number; price: number }> = [];
+  for (const c of candleData.candles ?? []) {
+    const t = Date.parse(c.time ?? '');
+    const price = quotationToNumber(c.close);
+    if (Number.isFinite(t) && price > 0) raw.push({ t, price });
+  }
+  raw.sort((a, b) => a.t - b.t);
+
+  // Как в истории: свечи облигаций в % от номинала — подгоняем под текущую цену
+  const last = raw.length ? raw[raw.length - 1].price : 0;
+  const scale = currentPrice > 0 && last > 0 ? currentPrice / last : 1;
+  const closes = raw.map((p) => ({ t: p.t, price: p.price * scale }));
+
+  const operations = (opsData.operations ?? [])
+    .filter((o) => o && (!o.state || o.state === 'OPERATION_STATE_EXECUTED'))
+    .map((o) => ({
+      t: Date.parse(o.date ?? ''),
+      kind: opKind(o.operationType),
+      quantity: Math.abs(Number(o.quantity ?? 0)) || 0,
+      payment: quotationToNumber(o.payment),
+      currency: normalizeCurrency(o.payment?.currency) || 'RUB',
+    }))
+    .filter((o) => Number.isFinite(o.t))
+    .sort((a, b) => b.t - a.t);
+
+  return { closes, operations };
+};
+
 // ============================================================================

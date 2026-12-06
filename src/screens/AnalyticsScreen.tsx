@@ -7,6 +7,7 @@ import type { Portfolio, Position, Slice } from '../types';
 import { C, PALETTE } from '../theme';
 import { fmt, money, plural, signedPct } from '../utils/format';
 import { Donut } from '../components/ui';
+import { CryptoSection } from '../components/Crypto';
 import { s } from '../styles';
 
 // Сводка по позиции для блока «лучшая/худшая»
@@ -146,6 +147,8 @@ export const AnalyticsScreen: React.FC<{ data: Portfolio }> = ({ data }) => {
 
       <PositionCard title="Лучшая позиция" item={best} />
       <PositionCard title="Худшая позиция" item={worst} />
+
+      <CryptoSection />
 
       {!best && (
         <View style={s.empty}>

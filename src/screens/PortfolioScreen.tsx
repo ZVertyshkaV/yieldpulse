@@ -1,5 +1,5 @@
 // Экран «Портфель»: итоговая стоимость, график и список позиций
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Pressable,
   RefreshControl,
@@ -16,6 +16,7 @@ import { clock, fmt, money, plural, signedPct } from '../utils/format';
 import { instrumentLabel } from '../utils/instruments';
 import { HistoryChart, Pill } from '../components/ui';
 import { s } from '../styles';
+import { PositionDetail } from './PositionDetail';
 
 const PERIODS: ChartPeriod[] = [7, 30, 90];
 
@@ -75,6 +76,7 @@ const PositionRow: React.FC<{ item: Position; share: number; currency: string }>
 
 type Props = {
   data: Portfolio;
+  token: string;
   demo: boolean;
   refreshing: boolean;
   updatedAt: number | null;
@@ -92,6 +94,7 @@ type Props = {
 
 export const PortfolioScreen: React.FC<Props> = ({
   data,
+  token,
   demo,
   refreshing,
   updatedAt,
@@ -109,6 +112,7 @@ export const PortfolioScreen: React.FC<Props> = ({
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const chartWidth = Math.max(width - 64, 100);
+  const [selected, setSelected] = useState<Position | null>(null);
 
   const sorted = useMemo(
     () => [...data.positions].sort((a, b) => b.totalValue - a.totalValue),
@@ -123,6 +127,19 @@ export const PortfolioScreen: React.FC<Props> = ({
   const hiddenCount = sorted.length - visible.length;
 
   const up = data.totalYield >= 0;
+
+  if (selected) {
+    return (
+      <PositionDetail
+        token={token}
+        accountId={data.accountId}
+        position={selected}
+        demo={demo}
+        currency={data.currency}
+        onBack={() => setSelected(null)}
+      />
+    );
+  }
 
   return (
     <ScrollView
@@ -222,13 +239,19 @@ export const PortfolioScreen: React.FC<Props> = ({
 
       {!needsLoad &&
         visible.map((p) => (
-          <View key={`${p.figi}-${p.currency}`} style={s.card}>
+          <Pressable
+            key={`${p.figi}-${p.currency}`}
+            style={s.card}
+            onPress={() => setSelected(p)}
+            accessibilityRole="button"
+            accessibilityLabel={`Открыть ${p.name}`}
+          >
             <PositionRow
               item={p}
               share={data.totalValue > 0 ? p.totalValue / data.totalValue : 0}
               currency={data.currency}
             />
-          </View>
+          </Pressable>
         ))}
 
       {!needsLoad && visible.length === 0 && (
