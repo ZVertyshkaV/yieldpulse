@@ -163,6 +163,18 @@ const build = () => StyleSheet.create({
 
   footer: { color: '#5A6472', fontSize: 11, lineHeight: 16, marginTop: 14 },
 
+  // Сообщение об ошибке под блоком (например, не удалось проверить обновление)
+  description: { color: C.red, fontSize: 12, lineHeight: 17, marginBottom: 8 },
+  // Полоса прогресса скачивания обновления
+  progressTrack: {
+    height: 4,
+    backgroundColor: C.card2,
+    borderRadius: 2,
+    overflow: 'hidden',
+    marginBottom: 12,
+  },
+  progressFill: { height: 4, backgroundColor: C.accent, borderRadius: 2 },
+
   tabSafe: { backgroundColor: C.card, borderTopWidth: 1, borderTopColor: C.line },
   tabBar: { flexDirection: 'row', paddingTop: 8, paddingBottom: 6 },
   tabItem: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 4 },

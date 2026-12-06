@@ -1,8 +1,9 @@
-// Экран «Настройки»: токен, данные, внешний вид, порядок вкладок
-import React, { useEffect, useState } from 'react';
+// Экран «Настройки»: токен, данные, внешний вид, порядок вкладок, обновление
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Linking,
   Pressable,
   ScrollView,
   Switch,
@@ -16,6 +17,13 @@ import type { ChartPeriod, Prefs, Tab, ThemeMode, AccentKey, TextSize } from '..
 import { C } from '../theme';
 import { s } from '../styles';
 import { dateTime, fmt } from '../utils/format';
+import {
+  APK_URL,
+  checkForUpdate,
+  currentVersion,
+  updateApp,
+  type LatestRelease,
+} from '../api/updater';
 
 const TAB_LABELS: Record<Tab, string> = {
   portfolio: 'Портфель',
@@ -132,6 +140,71 @@ export const SettingsScreen: React.FC<Props> = ({
   const [draft, setDraft] = useState(token);
   const [visible, setVisible] = useState(false);
   const [checking, setChecking] = useState(false);
+
+  // Состояние обновления через GitHub Releases
+  const [latest, setLatest] = useState<LatestRelease | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+  const [downloadPhase, setDownloadPhase] = useState<number | null>(null);
+  const [updateError, setUpdateError] = useState<string | null>(null);
+
+  const runCheck = useCallback(async () => {
+    setCheckingUpdate(true);
+    setUpdateError(null);
+    try {
+      const rel = await checkForUpdate();
+      setLatest(rel);
+    } catch (e) {
+      setUpdateError(e instanceof Error ? e.message : 'не удалось проверить обновление');
+    } finally {
+      setCheckingUpdate(false);
+    }
+  }, []);
+
+  // Проверяем при открытии экрана — один раз
+  useEffect(() => {
+    void runCheck();
+  }, [runCheck]);
+
+  const beginDownload = useCallback(async () => {
+    setDownloading(true);
+    setDownloadPhase(0);
+    setUpdateError(null);
+    try {
+      await updateApp((v) => setDownloadPhase(v));
+      // Скачалось и установщик запущен — остальное делает Android
+      setUpdateError(null);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : 'не удалось скачать обновление';
+      setUpdateError(msg);
+      Alert.alert(
+        'Обновление не удалось',
+        `${msg}\n\nЕсли установка запрещена, разрешите приложению установку в настройках Android. Скачать вручную: ${APK_URL}`,
+        [
+          { text: 'Закрыть', style: 'cancel' },
+          { text: 'Открыть ссылку', onPress: () => void Linking.openURL(APK_URL) },
+        ],
+      );
+    } finally {
+      setDownloading(false);
+      setDownloadPhase(null);
+    }
+  }, []);
+
+  const onUpdatePress = useCallback(() => {
+    if (!latest) {
+      void runCheck();
+      return;
+    }
+    Alert.alert(
+      `Обновить до ${latest.version}?`,
+      `Скачается ${latest.sizeMb} МБ. После загрузки Android попросит подтвердить установку. Токен и настройки сохранятся.`,
+      [
+        { text: 'Отмена', style: 'cancel' },
+        { text: 'Скачать', onPress: () => void beginDownload() },
+      ],
+    );
+  }, [latest, beginDownload, runCheck]);
 
   // Если токен поменялся извне (загрузился из хранилища) — обновляем поле
   useEffect(() => setDraft(token), [token]);
@@ -294,6 +367,54 @@ export const SettingsScreen: React.FC<Props> = ({
             </View>
           </View>
         ))}
+      </View>
+
+      <Text style={s.sectionTitle}>Обновление</Text>
+      <View style={s.card}>
+        <View style={s.infoRow}>
+          <Text style={s.infoKey}>Установлено</Text>
+          <Text style={s.infoVal}>{currentVersion()}</Text>
+        </View>
+        <View style={s.infoRow}>
+          <Text style={s.infoKey}>Доступно</Text>
+          <Text style={s.infoVal}>
+            {checkingUpdate ? 'проверяю…' : latest ? latest.version : 'последняя'}
+          </Text>
+        </View>
+
+        {latest && (
+          <Text style={s.hint}>
+            Новее на {latest.sizeMb} МБ. Нажмите «Скачать» — Android спросит разрешение на установку.
+          </Text>
+        )}
+
+        {!latest && !checkingUpdate && updateError && (
+          <Text style={s.description}>{updateError}</Text>
+        )}
+
+        {downloadPhase !== null && (
+          <View style={s.progressTrack}>
+            <View style={[s.progressFill, { width: `${Math.round(downloadPhase * 100)}%` }]} />
+          </View>
+        )}
+
+        <Pressable
+          style={[s.btn, s.btnPrimary, (checkingUpdate || downloading) && s.btnDisabled]}
+          disabled={checkingUpdate || downloading}
+          onPress={onUpdatePress}
+        >
+          {checkingUpdate || downloading ? (
+            <ActivityIndicator color="#0B0E11" />
+          ) : (
+            <Text style={s.btnPrimaryText}>
+              {latest ? `Обновить до ${latest.version}` : 'Проверить обновление'}
+            </Text>
+          )}
+        </Pressable>
+
+        <Pressable style={[s.btn, s.btnGhost]} onPress={() => void runCheck()}>
+          <Text style={s.btnGhostText}>Проверить снова</Text>
+        </Pressable>
       </View>
 
       <Text style={s.sectionTitle}>О приложении</Text>
