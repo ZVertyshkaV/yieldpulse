@@ -1,41 +1,85 @@
-// Корневой файл приложения: состояние, загрузка портфеля, вкладки
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, StatusBar, Text, View } from 'react-native';
+// Корневой файл приложения: состояние, загрузка, настройки, вкладки
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  AppState,
+  Pressable,
+  StatusBar,
+  Text,
+  useColorScheme,
+  View,
+} from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import * as Updates from 'expo-updates';
 
-import { ApiError, checkToken, describeError, fetchPortfolio } from './src/api/client';
+import {
+  ApiError,
+  checkToken,
+  describeError,
+  fetchPortfolio,
+  fetchPortfolioHistory,
+} from './src/api/client';
 import { getMockPortfolio } from './src/api/mock';
-import { loadToken, removeToken, saveToken } from './src/api/storage';
-import type { Portfolio, Tab } from './src/types';
-import { C } from './src/theme';
-import { s } from './src/styles';
+import { DEFAULT_PREFS, loadPrefs, loadToken, removeToken, savePrefs, saveToken } from './src/api/storage';
+import type { ChartPeriod, HistoryResult, Portfolio, Prefs, Tab } from './src/types';
+import { ACCENTS, C } from './src/theme';
+import { applyTheme, s } from './src/styles';
 import { PortfolioScreen } from './src/screens/PortfolioScreen';
 import { AnalyticsScreen } from './src/screens/AnalyticsScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
 
-const APP_VERSION = '1.1.0';
+const APP_VERSION = '1.2.0';
+// Повторное «обновить» раньше, чем через 10 секунд, отдаёт уже загруженные данные
+const REFRESH_THROTTLE_MS = 10000;
+const AUTO_REFRESH_MS = 60000;
 
-const TABS: Array<{ key: Tab; label: string; icon: string }> = [
+const TABS_DEF: Array<{ key: Tab; label: string; icon: string }> = [
   { key: 'portfolio', label: 'Портфель', icon: '\u25A0' },
   { key: 'analytics', label: 'Аналитика', icon: '\u25D4' },
   { key: 'settings', label: 'Настройки', icon: '\u2699' },
 ];
 
+const EMPTY_PORTFOLIO: Portfolio = {
+  totalValue: 0,
+  totalYield: 0,
+  yieldPercent: 0,
+  currency: 'RUB',
+  positions: [],
+  accountId: '',
+  accountName: '',
+};
+
 const Root: React.FC = () => {
+  const scheme = useColorScheme();
   const [tab, setTab] = useState<Tab>('portfolio');
+  const [prefs, setPrefs] = useState<Prefs>(DEFAULT_PREFS);
   const [data, setData] = useState<Portfolio>(getMockPortfolio);
   const [demo, setDemo] = useState(true);
   const [token, setToken] = useState('');
   const [loading, setLoading] = useState(true);
+  const [needsLoad, setNeedsLoad] = useState(false);
   const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [updatedAt, setUpdatedAt] = useState<number | null>(null);
   const [accountName, setAccountName] = useState('');
+  const [fromCache, setFromCache] = useState(false);
+  const [period, setPeriod] = useState<ChartPeriod>(DEFAULT_PREFS.defaultPeriod);
+  const [history, setHistory] = useState<HistoryResult | null>(null);
+  const [historyLoading, setHistoryLoading] = useState(false);
+
+  // Тема: тёмная/светлая/системная, акцент и размер текста применяются до отрисовки экранов
+  const dark = prefs.themeMode === 'dark' || (prefs.themeMode === 'system' && scheme !== 'light');
+  useMemo(() => {
+    applyTheme(dark, ACCENTS[prefs.accent], prefs.textSize === 'large' ? 1.2 : 1);
+  }, [dark, prefs.accent, prefs.textSize]);
 
   // Номер текущей загрузки — чтобы поздний ответ не перетёр свежие данные
   const requestId = useRef(0);
   const alive = useRef(true);
+  // Когда и с каким токеном последний раз успешно загрузили портфель
+  const lastFetch = useRef<{ token: string; at: number } | null>(null);
 
   useEffect(() => {
     alive.current = true;
@@ -45,7 +89,13 @@ const Root: React.FC = () => {
   }, []);
 
   // Загрузка портфеля по токену. Пустой токен — демо-режим.
-  const load = useCallback(async (current: string, opts: { silent?: boolean } = {}) => {
+  const load = useCallback(async (current: string, opts: { silent?: boolean; force?: boolean } = {}) => {
+    const last = lastFetch.current;
+    if (!opts.force && current && last && last.token === current && Date.now() - last.at < REFRESH_THROTTLE_MS) {
+      setFromCache(true);
+      return;
+    }
+
     const id = ++requestId.current;
 
     if (!current) {
@@ -54,6 +104,7 @@ const Root: React.FC = () => {
       setError(null);
       setUpdatedAt(null);
       setAccountName('');
+      setFromCache(false);
       return;
     }
 
@@ -62,6 +113,9 @@ const Root: React.FC = () => {
       if (!alive.current || id !== requestId.current) return;
       setData(portfolio);
       setDemo(false);
+      setNeedsLoad(false);
+      setFromCache(false);
+      lastFetch.current = { token: current, at: Date.now() };
       setError(null);
       setUpdatedAt(Date.now());
       setAccountName(portfolio.accountName);
@@ -76,20 +130,76 @@ const Root: React.FC = () => {
     }
   }, []);
 
-  // Старт: читаем токен из защищённого хранилища
+  // Старт: настройки и токен из хранилища; при выключенном «обновлять при открытии» не грузим
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const stored = await loadToken();
+      const [p, stored] = await Promise.all([loadPrefs(), loadToken()]);
       if (cancelled) return;
+      setPrefs(p);
       setToken(stored);
-      await load(stored, { silent: true });
+      if (stored && !p.refreshOnOpen) {
+        setDemo(false);
+        setData(EMPTY_PORTFOLIO);
+        setNeedsLoad(true);
+      } else {
+        await load(stored, { silent: true });
+      }
       if (!cancelled) setLoading(false);
     })();
     return () => {
       cancelled = true;
     };
   }, [load]);
+
+  // Период по умолчанию из настроек
+  useEffect(() => {
+    setPeriod(prefs.defaultPeriod);
+  }, [prefs.defaultPeriod]);
+
+  // Автообновление: раз в минуту и при возвращении в приложение
+  useEffect(() => {
+    if (demo || !token || !prefs.autoRefresh) return;
+    const id = setInterval(() => {
+      if (AppState.currentState === 'active') void load(token, { silent: true });
+    }, AUTO_REFRESH_MS);
+    const sub = AppState.addEventListener('change', (st) => {
+      if (st === 'active') void load(token, { silent: true });
+    });
+    return () => {
+      clearInterval(id);
+      sub.remove();
+    };
+  }, [demo, token, prefs.autoRefresh, load]);
+
+  // OTA-обновления: если новая версия JS уже скачана, перезапускаем приложение
+  const updates = Updates.useUpdates();
+  useEffect(() => {
+    if (!__DEV__ && updates.isUpdatePending) void Updates.reloadAsync();
+  }, [updates.isUpdatePending]);
+
+  // График по операциям: пересчитываем при смене портфеля, периода или токена
+  useEffect(() => {
+    if (demo || !token || !data.accountId || data.accountId === 'DEMO') {
+      setHistory(null);
+      return;
+    }
+    let cancelled = false;
+    setHistoryLoading(true);
+    fetchPortfolioHistory(token, data.accountId, data.positions, period)
+      .then((res) => {
+        if (!cancelled) setHistory(res);
+      })
+      .catch(() => {
+        if (!cancelled) setHistory(null);
+      })
+      .finally(() => {
+        if (!cancelled) setHistoryLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [demo, token, data, period]);
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -107,7 +217,7 @@ const Root: React.FC = () => {
       try {
         await saveToken(clean);
         setToken(clean);
-        await load(clean);
+        await load(clean, { force: true });
         setTab('portfolio');
       } catch (e) {
         Alert.alert('Токен не сохранился', describeError(e));
@@ -143,6 +253,9 @@ const Root: React.FC = () => {
       // хранилище может быть недоступно — состояние всё равно сбрасываем
     }
     requestId.current++;
+    lastFetch.current = null;
+    setFromCache(false);
+    setNeedsLoad(false);
     setToken('');
     setData(getMockPortfolio());
     setDemo(true);
@@ -154,15 +267,40 @@ const Root: React.FC = () => {
   const onDemo = useCallback(() => {
     setData(getMockPortfolio());
     setDemo(true);
+    setNeedsLoad(false);
     setError(null);
     setUpdatedAt(null);
     setAccountName('');
   }, []);
 
+  const updatePrefs = useCallback((patch: Partial<Prefs>) => {
+    setPrefs((prev) => {
+      const next = { ...prev, ...patch };
+      void savePrefs(next);
+      return next;
+    });
+  }, []);
+
+  const onMoveTab = useCallback((index: number, dir: -1 | 1) => {
+    setPrefs((prev) => {
+      const order = [...prev.tabOrder];
+      const j = index + dir;
+      if (j < 0 || j >= order.length) return prev;
+      [order[index], order[j]] = [order[j], order[index]];
+      const next = { ...prev, tabOrder: order };
+      void savePrefs(next);
+      return next;
+    });
+  }, []);
+
+  const tabs = prefs.tabOrder
+    .map((k) => TABS_DEF.find((t) => t.key === k))
+    .filter((t): t is (typeof TABS_DEF)[number] => Boolean(t));
+
   if (loading) {
     return (
       <View style={[s.root, s.center]}>
-        <StatusBar barStyle="light-content" />
+        <StatusBar barStyle={dark ? 'light-content' : 'dark-content'} />
         <ActivityIndicator size="large" color={C.accent} />
         <Text style={s.loadingText}>Загрузка портфеля…</Text>
       </View>
@@ -171,7 +309,7 @@ const Root: React.FC = () => {
 
   return (
     <View style={s.root}>
-      <StatusBar barStyle="light-content" />
+      <StatusBar barStyle={dark ? 'light-content' : 'dark-content'} />
 
       <SafeAreaView edges={['top']} style={s.topSafe}>
         <View style={s.header}>
@@ -202,6 +340,14 @@ const Root: React.FC = () => {
             demo={demo}
             refreshing={refreshing}
             updatedAt={updatedAt}
+            fromCache={fromCache}
+            history={history}
+            historyLoading={historyLoading}
+            period={period}
+            onPeriodChange={setPeriod}
+            showBlocked={prefs.showBlocked}
+            hideBelow={prefs.hideBelow}
+            needsLoad={needsLoad}
             onRefresh={onRefresh}
             onReconnect={() => setTab('settings')}
           />
@@ -219,13 +365,16 @@ const Root: React.FC = () => {
             onDemo={onDemo}
             onCheck={onCheck}
             appVersion={APP_VERSION}
+            prefs={prefs}
+            onPrefs={updatePrefs}
+            onMoveTab={onMoveTab}
           />
         )}
       </View>
 
       <SafeAreaView edges={['bottom']} style={s.tabSafe}>
         <View style={s.tabBar} accessibilityRole="tablist">
-          {TABS.map((item) => {
+          {tabs.map((item) => {
             const active = tab === item.key;
             return (
               <Pressable
@@ -255,3 +404,5 @@ export default function App(): React.ReactElement {
     </SafeAreaProvider>
   );
 }
+
+// ============================================================================

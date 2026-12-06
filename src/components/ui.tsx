@@ -1,11 +1,18 @@
 // Небольшие переиспользуемые компоненты интерфейса
-import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
-import Svg, { Circle, Defs, LinearGradient, Path, Stop } from 'react-native-svg';
+import React, { useMemo, useState } from 'react';
+import {
+  GestureResponderEvent,
+  PanResponder,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import Svg, { Circle, Defs, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
 
-import type { Slice } from '../types';
+import type { HistoryPoint, Slice } from '../types';
 import { C } from '../theme';
-import { signedPct } from '../utils/format';
+import { money, signedPct } from '../utils/format';
 
 // Значок с процентом изменения
 export const Pill: React.FC<{ value: number }> = ({ value }) => {
@@ -111,7 +118,162 @@ export const Donut: React.FC<{ data: Slice[]; size: number }> = ({ data, size })
   );
 };
 
+// Индекс точки по горизонтальной координате касания
+const indexAt = (x: number, w: number, n: number): number => {
+  if (n < 2 || w <= 0) return 0;
+  const i = Math.round((x / w) * (n - 1));
+  return Math.min(Math.max(i, 0), n - 1);
+};
+
+const dmy = (t: number): string => {
+  const d = new Date(t);
+  const p = (x: number) => String(x).padStart(2, '0');
+  return `${p(d.getUTCDate())}.${p(d.getUTCMonth() + 1)}.${d.getUTCFullYear()}`;
+};
+
+// График истории: сплошная линия — стоимость, пунктир — вложено без прибыли.
+// Один палец — дата и значения в точке. Два пальца — диапазон между ними:
+// изменение в ₽ и %. Диапазон остаётся после отпускания, сбрасывается кнопкой.
+export const HistoryChart: React.FC<{
+  points: HistoryPoint[];
+  width: number;
+  height: number;
+  currency: string;
+}> = ({ points, width, height, currency }) => {
+  const [active, setActive] = useState<number | null>(null);
+  const [range, setRange] = useState<[number, number] | null>(null);
+  const n = points.length;
+
+  const pan = useMemo(() => {
+    const track = (e: GestureResponderEvent) => {
+      const ts = e.nativeEvent.touches;
+      if (ts.length >= 2) {
+        const a = indexAt(ts[0].locationX, width, n);
+        const b = indexAt(ts[1].locationX, width, n);
+        setRange([Math.min(a, b), Math.max(a, b)]);
+        setActive(null);
+      } else if (ts.length === 1) {
+        setActive(indexAt(ts[0].locationX, width, n));
+      }
+    };
+    return PanResponder.create({
+      // Второй палец захватывает жест; один палец — только горизонтальный свайп
+      onStartShouldSetPanResponder: (e) => e.nativeEvent.touches.length >= 2,
+      onMoveShouldSetPanResponder: (e, g) =>
+        e.nativeEvent.touches.length >= 2 || Math.abs(g.dx) > Math.abs(g.dy),
+      onPanResponderTerminationRequest: () => false,
+      onPanResponderGrant: track,
+      onPanResponderMove: track,
+      onPanResponderRelease: (e) => {
+        if (e.nativeEvent.touches.length === 0) setActive(null);
+      },
+      onPanResponderTerminate: () => setActive(null),
+    });
+  }, [width, n]);
+
+  if (n < 2) return null;
+
+  const all = points.flatMap((p) => [p.value, p.invested]);
+  const min = Math.min(...all);
+  const max = Math.max(...all);
+  const scaleRange = max - min || 1;
+  const xOf = (i: number) => (i / (n - 1)) * width;
+  const yOf = (v: number) => height - ((v - min) / scaleRange) * height;
+  const pathOf = (vals: number[]) =>
+    vals.map((v, i) => `${i === 0 ? 'M' : 'L'}${xOf(i).toFixed(1)} ${yOf(v).toFixed(1)}`).join(' ');
+
+  const valueLine = pathOf(points.map((p) => p.value));
+  const investLine = pathOf(points.map((p) => p.invested));
+  const area = `${valueLine} L${width} ${height} L0 ${height} Z`;
+  const lastPt = points[n - 1];
+  const color = lastPt.value >= lastPt.invested ? C.green : C.red;
+
+  const cur = active !== null ? points[active] : null;
+  const rA = range ? points[range[0]] : null;
+  const rB = range ? points[range[1]] : null;
+  const diff = rA && rB ? rB.value - rA.value : 0;
+  const diffPct = rA && rA.value > 0 ? (diff / rA.value) * 100 : 0;
+
+  let header = ' ';
+  if (rA && rB) {
+    header = `${dmy(rA.t)} — ${dmy(rB.t)} · ${diff >= 0 ? '+' : ''}${money(diff, 0, currency)} (${signedPct(diffPct)})`;
+  } else if (cur) {
+    header = `${dmy(cur.t)} · ${money(cur.value, 0, currency)} · вложено ${money(cur.invested, 0, currency)}`;
+  }
+
+  return (
+    <View>
+      <View style={{ flexDirection: 'row', alignItems: 'center', height: 20, marginBottom: 4 }}>
+        <Text
+          style={{
+            flex: 1,
+            fontSize: 12,
+            color: rA && rB ? (diff >= 0 ? C.green : C.red) : C.dim,
+            fontWeight: rA && rB ? '700' : '400',
+          }}
+          numberOfLines={1}
+        >
+          {header}
+        </Text>
+        {range && (
+          <Pressable onPress={() => setRange(null)} hitSlop={10} accessibilityRole="button">
+            <Text style={{ color: C.accent, fontSize: 12, fontWeight: '600' }}>сбросить</Text>
+          </Pressable>
+        )}
+      </View>
+      <View {...pan.panHandlers} style={{ width, height }}>
+        <Svg width={width} height={height}>
+          <Defs>
+            <LinearGradient id="histFill" x1="0" y1="0" x2="0" y2="1">
+              <Stop offset="0" stopColor={color} stopOpacity={0.3} />
+              <Stop offset="1" stopColor={color} stopOpacity={0} />
+            </LinearGradient>
+          </Defs>
+          {range && (
+            <Rect
+              x={xOf(range[0])}
+              y={0}
+              width={Math.max(xOf(range[1]) - xOf(range[0]), 0)}
+              height={height}
+              fill={C.accent}
+              fillOpacity={0.12}
+            />
+          )}
+          <Path d={area} fill="url(#histFill)" />
+          <Path d={investLine} stroke={C.dim} strokeWidth={1.5} strokeDasharray="4 4" fill="none" />
+          <Path
+            d={valueLine}
+            stroke={color}
+            strokeWidth={2.2}
+            fill="none"
+            strokeLinejoin="round"
+            strokeLinecap="round"
+          />
+          {range && (
+            <>
+              <Path d={`M${xOf(range[0])} 0 L${xOf(range[0])} ${height}`} stroke={C.accent} strokeWidth={1.5} />
+              <Path d={`M${xOf(range[1])} 0 L${xOf(range[1])} ${height}`} stroke={C.accent} strokeWidth={1.5} />
+            </>
+          )}
+          {cur && active !== null && !range && (
+            <>
+              <Path d={`M${xOf(active)} 0 L${xOf(active)} ${height}`} stroke={C.dim} strokeWidth={1} />
+              <Circle cx={xOf(active)} cy={yOf(cur.value)} r={4} fill={color} />
+            </>
+          )}
+        </Svg>
+      </View>
+      <View style={{ flexDirection: 'row', gap: 14, marginTop: 8 }}>
+        <Text style={{ color: C.dim, fontSize: 11 }}>— стоимость</Text>
+        <Text style={{ color: C.dim, fontSize: 11 }}>- - вложено (без прибыли)</Text>
+      </View>
+    </View>
+  );
+};
+
 const s = StyleSheet.create({
   pill: { paddingHorizontal: 9, paddingVertical: 4, borderRadius: 7 },
   pillText: { fontSize: 12.5, fontWeight: '700' },
 });
+
+// ============================================================================

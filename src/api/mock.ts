@@ -56,17 +56,4 @@ export const getMockPortfolio = (): Portfolio => {
   };
 };
 
-// Псевдоистория стоимости для декоративного графика.
-// Явно помечается в интерфейсе как «оценка», а не реальные данные.
-export const buildHistory = (total: number, points = 32): number[] => {
-  if (!Number.isFinite(total) || total <= 0) return [];
-  const out: number[] = [];
-  for (let i = 0; i < points; i++) {
-    const t = i / (points - 1);
-    const trend = total * (0.88 + 0.12 * t);
-    const wave = Math.sin(i * 0.7) * total * 0.018 + Math.cos(i * 1.9) * total * 0.01;
-    out.push(Math.max(total * 0.8, trend + wave));
-  }
-  out[points - 1] = total;
-  return out;
-};
+// ============================================================================

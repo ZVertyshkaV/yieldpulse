@@ -1,9 +1,9 @@
 // Общие стили приложения
 import { StyleSheet } from 'react-native';
 
-import { C } from './theme';
+import { C, buildPalette } from './theme';
 
-export const s = StyleSheet.create({
+const build = () => StyleSheet.create({
   root: { flex: 1, backgroundColor: C.bg },
   center: { alignItems: 'center', justifyContent: 'center' },
   loadingText: { color: C.dim, marginTop: 14, fontSize: 14 },
@@ -169,3 +169,26 @@ export const s = StyleSheet.create({
   tabIcon: { fontSize: 17, color: C.dim, marginBottom: 3 },
   tabLabel: { fontSize: 11, color: C.dim, fontWeight: '600' },
 });
+
+const base = build();
+
+// Текущие стили. applyTheme переприсваивает s; экраны читают s.* при каждом рендере
+export let s: typeof base = base;
+
+const scaleFonts = (src: typeof base, k: number): typeof base => {
+  if (k === 1) return src;
+  const out: Record<string, unknown> = {};
+  for (const [name, style] of Object.entries(src)) {
+    const st = style as { fontSize?: number };
+    out[name] = typeof st.fontSize === 'number' ? { ...st, fontSize: st.fontSize * k } : style;
+  }
+  return out as typeof base;
+};
+
+// Применяет тему: тёмная/светлая, цвет акцента и масштаб текста
+export const applyTheme = (dark: boolean, accent: string, textScale: number): void => {
+  Object.assign(C, buildPalette(dark, accent));
+  s = scaleFonts(build(), textScale);
+};
+
+// ============================================================================

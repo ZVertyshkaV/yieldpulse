@@ -1,10 +1,14 @@
 // Клиент T-Invest API (Т-Инвестиции)
 // REST поверх gRPC-контрактов: POST {база}/{Сервис}/{Метод} с JSON-телом.
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import axios, { AxiosError } from 'axios';
 
 import type {
   Account,
+  HistoryPoint,
+  HistoryResult,
   InstrumentInfo,
+  MoneyValue,
   Portfolio,
   PortfolioResponse,
   Position,
@@ -202,38 +206,95 @@ const metaToInfo = (kind: InstrumentKind, meta: InstrumentMeta): InstrumentInfo 
   };
 };
 
-// Кэш списков инструментов на время жизни приложения: справочники большие,
-// но меняются редко, а портфель обновляется часто.
-// Хранится промис, а не готовый результат: позиции одного типа грузятся параллельно,
-// и иначе каждая из них качает один и тот же справочник заново.
-const instrumentsCache = new Map<string, Promise<Map<string, InstrumentInfo>>>();
+// Кэш справочников: в памяти (промис, чтобы параллельные запросы не дублировались)
+// и на диске (AsyncStorage) на 24 часа. Справочники большие (~2 МБ JSON),
+// поэтому на диск сохраняем только нужные поля.
+const DICT_TTL_MS = 24 * 60 * 60 * 1000;
+const DICT_KEY_PREFIX = 'instr-dict-v1:';
+const DICT_FIELDS = ['figi', 'uid', 'ticker', 'name', 'lot', 'currency'] as const;
+
+type DictEntry = { at: number; promise: Promise<Map<string, InstrumentInfo>> };
+const instrumentsCache = new Map<string, DictEntry>();
+
+type StoredDict = { savedAt: number; items: InstrumentInfo[] };
+
+const compactItem = (item: InstrumentInfo): InstrumentInfo => {
+  const out: Record<string, unknown> = {};
+  for (const f of DICT_FIELDS) {
+    const v = item[f];
+    if (v !== undefined && v !== null && v !== '') out[f] = v;
+  }
+  return out as InstrumentInfo;
+};
+
+const buildDictMap = (items: InstrumentInfo[]): Map<string, InstrumentInfo> => {
+  const map = new Map<string, InstrumentInfo>();
+  for (const item of items) {
+    if (!item) continue;
+    if (item.figi) map.set(item.figi, item);
+    if (item.uid) map.set(item.uid, item);
+  }
+  return map;
+};
+
+const readStoredDict = async (kind: InstrumentKind): Promise<StoredDict | null> => {
+  try {
+    const raw = await AsyncStorage.getItem(DICT_KEY_PREFIX + kind);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as StoredDict;
+    return parsed && Array.isArray(parsed.items) ? parsed : null;
+  } catch {
+    return null;
+  }
+};
+
+const writeStoredDict = async (kind: InstrumentKind, items: InstrumentInfo[]): Promise<void> => {
+  try {
+    const value: StoredDict = { savedAt: Date.now(), items };
+    await AsyncStorage.setItem(DICT_KEY_PREFIX + kind, JSON.stringify(value));
+  } catch {
+    // Хранилище недоступно или переполнено — работаем без дискового кэша
+  }
+};
+
+const fetchDictionaryFromApi = async (token: string, kind: InstrumentKind): Promise<InstrumentInfo[]> => {
+  const { method } = methodByKind[kind];
+  const data = await post<Record<string, InstrumentInfo[]>>('InstrumentsService', method, token, {});
+  const listKey = method.charAt(0).toLowerCase() + method.slice(1);
+  const list: InstrumentInfo[] =
+    (data.instruments as InstrumentInfo[]) ?? (data[listKey] as InstrumentInfo[]) ?? [];
+  return list.filter(Boolean).map(compactItem);
+};
 
 const loadInstrumentDictionary = (
   token: string,
   kind: InstrumentKind,
 ): Promise<Map<string, InstrumentInfo>> => {
   const cached = instrumentsCache.get(kind);
-  if (cached) return cached;
+  if (cached && Date.now() - cached.at < DICT_TTL_MS) return cached.promise;
 
-  const { method } = methodByKind[kind];
-  const request = post<Record<string, InstrumentInfo[]>>('InstrumentsService', method, token, {}).then(
-    (data) => {
-      const listKey = method.charAt(0).toLowerCase() + method.slice(1);
-      const list: InstrumentInfo[] =
-        (data.instruments as InstrumentInfo[]) ?? (data[listKey] as InstrumentInfo[]) ?? [];
+  const request = (async () => {
+    // Сначала диск: если справочник свежий, сеть не нужна
+    const stored = await readStoredDict(kind);
+    if (stored && Date.now() - stored.savedAt < DICT_TTL_MS) {
+      return buildDictMap(stored.items);
+    }
+    try {
+      const items = await fetchDictionaryFromApi(token, kind);
+      void writeStoredDict(kind, items);
+      return buildDictMap(items);
+    } catch (e) {
+      // Сеть недоступна, но старый справочник на диске есть — он лучше, чем ничего
+      if (stored) return buildDictMap(stored.items);
+      throw e;
+    }
+  })();
 
-      const map = new Map<string, InstrumentInfo>();
-      for (const item of list) {
-        if (!item) continue;
-        if (item.figi) map.set(item.figi, item);
-        if (item.uid) map.set(item.uid, item);
-      }
-      return map;
-    },
-  );
-  instrumentsCache.set(kind, request);
+  instrumentsCache.set(kind, { at: Date.now(), promise: request });
   // Неудачную загрузку не запоминаем: следующее обновление снова попросит справочник
-  request.catch(() => instrumentsCache.delete(kind));
+  request.catch(() => {
+    if (instrumentsCache.get(kind)?.promise === request) instrumentsCache.delete(kind);
+  });
   return request;
 };
 
@@ -289,8 +350,11 @@ const buildPosition = (
         ? totalValue - quantity * avgPriceRaw
         : 0;
 
-  // Вложено = текущая стоимость минус прибыль; так числа всегда сходятся
-  const invested = totalValue - yieldProfit;
+  // Нет текущей цены — прибыль неизвестна: показываем 0, а не −100 %
+  const priceKnown = currentPrice > 0;
+  const profit = priceKnown ? yieldProfit : 0;
+  // Вложено = текущая стоимость минус прибыль; без цены берём среднюю покупку
+  const invested = priceKnown ? totalValue - profit : quantity * avgPriceRaw;
 
   const figi = raw.figi || raw.instrumentUid || '';
   const rawTicker = info?.ticker || raw.ticker || '';
@@ -310,8 +374,8 @@ const buildPosition = (
     currentPrice,
     totalValue,
     invested: cash ? totalValue : Math.max(invested, 0),
-    yieldProfit: cash ? 0 : yieldProfit,
-    yieldPercent: cash || invested <= 0 ? 0 : (yieldProfit / invested) * 100,
+    yieldProfit: cash ? 0 : profit,
+    yieldPercent: cash || invested <= 0 ? 0 : (profit / invested) * 100,
     type: raw.instrumentType || (cash ? 'currency' : ''),
     currency: normalizeCurrency(info?.currency) || normalizeCurrency(posCurrency(raw)) || 'RUB',
     blocked: Boolean(raw.blocked),
@@ -420,3 +484,217 @@ export const checkToken = async (token: string): Promise<{ accounts: number; acc
   const accounts = await fetchAccounts(token);
   return { accounts: accounts.length, account: pickAccount(accounts) };
 };
+
+// ---------- История портфеля (график) ----------
+// Стоимость по дням восстанавливаем НАЗАД от сегодняшнего состояния:
+// сегодня известны количество бумаг и остаток рублей (GetPortfolio),
+// а операции за период (GetOperations) говорят, что менялось каждый день.
+// Цены закрытия по дням берём из GetCandles.
+// Не проверено на живом счёте: количество в операциях считаем штуками.
+
+const CASH_FIGI = 'RUB000UTSTOM';
+const DAY_MS = 24 * 60 * 60 * 1000;
+const MAX_PARALLEL_CANDLES = 5;
+
+const dayKey = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
+const isoDate = (ms: number): string => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
+const round2 = (v: number): number => Math.round(v * 100) / 100;
+
+// Тип операции может прийти как OPERATION_TYPE_BUY или как BUY — приводим к короткому виду
+const opKind = (type?: string): string => (type || '').toUpperCase().replace('OPERATION_TYPE_', '');
+
+const SECURITY_PLUS = new Set(['BUY', 'BUY_CARD', 'INPUT_SECURITIES']);
+const SECURITY_MINUS = new Set(['SELL', 'SELL_CARD', 'OUTPUT_SECURITIES']);
+
+interface RawOperation {
+  figi?: string;
+  operationType?: string;
+  state?: string;
+  date?: string;
+  quantity?: string | number;
+  payment?: MoneyValue;
+}
+
+const fetchOperations = async (
+  token: string,
+  accountId: string,
+  from: number,
+  to: number,
+): Promise<RawOperation[]> => {
+  const data = await post<{ operations?: RawOperation[] }>('OperationsService', 'GetOperations', token, {
+    accountId,
+    from: isoDate(from),
+    to: isoDate(to),
+  });
+  // Отменённые и незавершённые операции в историю не берём
+  return (data.operations ?? []).filter(
+    (o) => o && (!o.state || o.state === 'OPERATION_STATE_EXECUTED'),
+  );
+};
+
+const fetchDailyCloses = async (
+  token: string,
+  figi: string,
+  from: number,
+  to: number,
+): Promise<Map<string, number>> => {
+  const data = await post<{ candles?: Array<{ time?: string; close?: Quotation }> }>(
+    'MarketDataService',
+    'GetCandles',
+    token,
+    { instrumentId: figi, from: isoDate(from), to: isoDate(to), interval: 'CANDLE_INTERVAL_DAY' },
+  );
+  const map = new Map<string, number>();
+  for (const c of data.candles ?? []) {
+    if (!c.time) continue;
+    const ms = Date.parse(c.time);
+    const price = quotationToNumber(c.close);
+    if (Number.isFinite(ms) && price > 0) map.set(dayKey(ms), price);
+  }
+  return map;
+};
+
+// Выполняет fn для всех элементов, но не больше limit запросов одновременно
+const mapLimit = async <T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> => {
+  const out = new Array<R>(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++;
+      out[i] = await fn(items[i]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return out;
+};
+
+export const fetchPortfolioHistory = async (
+  token: string,
+  accountId: string,
+  positions: Position[],
+  days: number,
+): Promise<HistoryResult> => {
+  const now = Date.now();
+  const from = now - days * DAY_MS;
+  const ops = await fetchOperations(token, accountId, from, now);
+
+  // Сетка дней: от начала периода до сегодня включительно
+  const keys: string[] = [];
+  for (let t = Date.parse(dayKey(from) + 'T00:00:00Z'); t <= now; t += DAY_MS) keys.push(dayKey(t));
+  const n = keys.length;
+  if (n < 2) return { points: [], missing: 0 };
+  const indexOf = new Map(keys.map((k, i) => [k, i] as const));
+
+  // Бумаги: всё, что сейчас в портфеле, плюс проданное за период
+  const posByFigi = new Map<string, Position>();
+  for (const p of positions) if (p.figi && p.figi !== CASH_FIGI) posByFigi.set(p.figi, p);
+  const figis = new Set(posByFigi.keys());
+  for (const o of ops) {
+    const kind = opKind(o.operationType);
+    if (o.figi && (SECURITY_PLUS.has(kind) || SECURITY_MINUS.has(kind))) figis.add(o.figi);
+  }
+
+  // Изменения за каждый день: бумаги (штуки), рубли и пополнения/выводы
+  const qtyChange = new Map<string, Float64Array>();
+  const cashChange = new Float64Array(n);
+  const depChange = new Float64Array(n);
+  const changeFor = (figi: string): Float64Array => {
+    let arr = qtyChange.get(figi);
+    if (!arr) {
+      arr = new Float64Array(n);
+      qtyChange.set(figi, arr);
+    }
+    return arr;
+  };
+
+  for (const o of ops) {
+    const ms = Date.parse(o.date ?? '');
+    if (!Number.isFinite(ms)) continue;
+    const i = indexOf.get(dayKey(ms));
+    if (i === undefined) continue;
+
+    const kind = opKind(o.operationType);
+    // Денежные движения только в рублях: валютные операции в этом расчёте не учитываем
+    const payment =
+      o.payment && normalizeCurrency(o.payment.currency) === 'RUB' ? quotationToNumber(o.payment) : 0;
+    cashChange[i] += payment;
+    if (kind === 'INPUT') depChange[i] += Math.abs(payment);
+    if (kind === 'OUTPUT') depChange[i] -= Math.abs(payment);
+
+    if (o.figi && (SECURITY_PLUS.has(kind) || SECURITY_MINUS.has(kind))) {
+      const q = Math.abs(Number(o.quantity ?? 0)) || 0;
+      changeFor(o.figi)[i] += SECURITY_PLUS.has(kind) ? q : -q;
+    }
+  }
+
+  // Рубли: сегодня известны, назад вычитаем движения
+  const cashNow = positions.find((p) => p.figi === CASH_FIGI)?.totalValue ?? 0;
+  const cash = new Float64Array(n);
+  cash[n - 1] = cashNow;
+  for (let i = n - 1; i >= 1; i--) cash[i - 1] = cash[i] - cashChange[i];
+
+  // Пополнения с начала периода (накопительно)
+  const dep = new Float64Array(n);
+  let depAcc = 0;
+  for (let i = 0; i < n; i++) {
+    depAcc += depChange[i];
+    dep[i] = depAcc;
+  }
+
+  // Цены закрытия по каждой бумаге (с защитой: одна бумага не ломает весь график)
+  const figiList = [...figis];
+  const closesList = await mapLimit(figiList, MAX_PARALLEL_CANDLES, async (figi) => {
+    try {
+      return await fetchDailyCloses(token, figi, from, now);
+    } catch {
+      return new Map<string, number>();
+    }
+  });
+
+  const total = Float64Array.from(cash);
+  const missing = new Set<string>();
+
+  figiList.forEach((figi, idx) => {
+    const pos = posByFigi.get(figi);
+    const change = qtyChange.get(figi) ?? new Float64Array(n);
+
+    // Количество на конец каждого дня
+    const qty = new Float64Array(n);
+    qty[n - 1] = pos?.quantity ?? 0;
+    for (let i = n - 1; i >= 1; i--) qty[i - 1] = qty[i] - change[i];
+    if (!qty.some((q) => Math.abs(q) > 1e-9)) return; // в периоде не держали
+
+    // Цена на каждый день: без свечи — последняя известная, до первой свечи — первая
+    const closes = closesList[idx];
+    const raw = keys.map((k) => closes.get(k));
+    const first = raw.find((v) => v !== undefined);
+    if (first === undefined) {
+      missing.add(figi);
+      return;
+    }
+    const prices = new Float64Array(n);
+    let cur = first;
+    for (let i = 0; i < n; i++) {
+      const v = raw[i];
+      if (v !== undefined) cur = v;
+      prices[i] = cur;
+    }
+
+    // Сверяем цену свечи с текущей ценой из портфеля: у облигаций свечи в % от номинала
+    const lastPrice = prices[n - 1];
+    const scale = pos && pos.currentPrice > 0 && lastPrice > 0 ? pos.currentPrice / lastPrice : 1;
+
+    for (let i = 0; i < n; i++) total[i] += qty[i] * prices[i] * scale;
+  });
+
+  const points: HistoryPoint[] = keys.map((k, i) => ({
+    t: Date.parse(k + 'T00:00:00Z'),
+    value: round2(total[i]),
+    // Вложено без прибыли: стоимость на старте периода плюс пополнения минус выводы
+    invested: round2(total[0] + dep[i] - dep[0]),
+  }));
+
+  return { points, missing: missing.size };
+};
+
+// ============================================================================

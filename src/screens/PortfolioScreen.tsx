@@ -1,5 +1,5 @@
 // Экран «Портфель»: итоговая стоимость, график и список позиций
-import React, { useMemo, useState } from 'react';
+import React, { useMemo } from 'react';
 import {
   Pressable,
   RefreshControl,
@@ -10,12 +10,11 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import type { ChartPeriod, Portfolio, Position } from '../types';
+import type { ChartPeriod, HistoryResult, Portfolio, Position } from '../types';
 import { C } from '../theme';
 import { clock, fmt, money, plural, signedPct } from '../utils/format';
 import { instrumentLabel } from '../utils/instruments';
-import { buildHistory } from '../api/mock';
-import { Pill, Sparkline } from '../components/ui';
+import { HistoryChart, Pill } from '../components/ui';
 import { s } from '../styles';
 
 const PERIODS: ChartPeriod[] = [7, 30, 90];
@@ -31,7 +30,7 @@ const PositionRow: React.FC<{ item: Position; share: number; currency: string }>
   const cur = item.currency || currency;
 
   return (
-    <View style={s.row}>
+    <View style={[s.row, item.blocked && { opacity: 0.6 }]}>
       <View style={s.rowTop}>
         <View style={s.tickerBadge}>
           <Text style={s.tickerText} numberOfLines={1}>
@@ -79,6 +78,14 @@ type Props = {
   demo: boolean;
   refreshing: boolean;
   updatedAt: number | null;
+  fromCache?: boolean;
+  history: HistoryResult | null;
+  historyLoading: boolean;
+  period: ChartPeriod;
+  onPeriodChange: (p: ChartPeriod) => void;
+  showBlocked: boolean;
+  hideBelow: number;
+  needsLoad: boolean;
   onRefresh: () => void;
   onReconnect: () => void;
 };
@@ -88,24 +95,33 @@ export const PortfolioScreen: React.FC<Props> = ({
   demo,
   refreshing,
   updatedAt,
+  fromCache = false,
+  history,
+  historyLoading,
+  period,
+  onPeriodChange,
+  showBlocked,
+  hideBelow,
+  needsLoad,
   onRefresh,
   onReconnect,
 }) => {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const chartWidth = Math.max(width - 64, 100);
-  const [period, setPeriod] = useState<ChartPeriod>(30);
-
-  // График — оценочная кривая, а не реальная история котировок
-  const history = useMemo(
-    () => buildHistory(data.totalValue, period === 7 ? 12 : period === 90 ? 90 : 32),
-    [data.totalValue, period],
-  );
 
   const sorted = useMemo(
     () => [...data.positions].sort((a, b) => b.totalValue - a.totalValue),
     [data.positions],
   );
+
+  // Фильтры из настроек: заблокированные и мелкие позиции (итоги при этом не меняются)
+  const visible = useMemo(
+    () => sorted.filter((p) => (showBlocked || !p.blocked) && p.totalValue >= hideBelow),
+    [sorted, showBlocked, hideBelow],
+  );
+  const hiddenCount = sorted.length - visible.length;
+
   const up = data.totalYield >= 0;
 
   return (
@@ -147,21 +163,38 @@ export const PortfolioScreen: React.FC<Props> = ({
       </View>
 
       <View style={s.chartCard}>
-        <Sparkline data={history} width={chartWidth} height={130} />
+        {demo ? (
+          <Text style={s.emptyHint}>График появится после подключения токена</Text>
+        ) : history ? (
+          history.points.length > 1 ? (
+            <HistoryChart
+              points={history.points}
+              width={chartWidth}
+              height={150}
+              currency={data.currency}
+            />
+          ) : (
+            <Text style={s.emptyHint}>Недостаточно данных за период</Text>
+          )
+        ) : historyLoading ? (
+          <Text style={s.emptyHint}>Считаем историю портфеля…</Text>
+        ) : (
+          <Text style={s.emptyHint}>История не загрузилась</Text>
+        )}
         <View style={s.chartAxis}>
           <Text style={s.axisText}>
-            {period} дней · оценка ·{' '}
-            {data.positions.length > 0
-              ? `${data.positions.length} ${plural(data.positions.length, ['позиция', 'позиции', 'позиций'])}`
-              : 'пусто'}
+            {period} дней ·{' '}
+            {history && history.missing > 0 ? `без цен: ${history.missing}` : 'по операциям'}
           </Text>
-          <Text style={s.axisText}>{updatedAt ? `обновлено ${clock(updatedAt)}` : '—'}</Text>
+          <Text style={s.axisText}>
+            {updatedAt ? `${fromCache ? 'из кэша · ' : ''}обновлено ${clock(updatedAt)}` : '—'}
+          </Text>
         </View>
         <View style={s.periodRow}>
           {PERIODS.map((p) => (
             <Pressable
               key={p}
-              onPress={() => setPeriod(p)}
+              onPress={() => onPeriodChange(p)}
               style={[s.periodBtn, period === p && s.periodBtnActive]}
               accessibilityRole="button"
               accessibilityLabel={`Период ${p} дней`}
@@ -174,23 +207,34 @@ export const PortfolioScreen: React.FC<Props> = ({
 
       <View style={s.sectionHead}>
         <Text style={s.sectionTitle}>Позиции</Text>
-        <Text style={s.sectionSub}>{data.positions.length}</Text>
+        <Text style={s.sectionSub}>
+          {visible.length}
+          {hiddenCount > 0 ? ` · скрыто ${hiddenCount}` : ''}
+        </Text>
       </View>
 
-      {sorted.map((p) => (
-        <View key={`${p.figi}-${p.currency}`} style={s.card}>
-          <PositionRow
-            item={p}
-            share={data.totalValue > 0 ? p.totalValue / data.totalValue : 0}
-            currency={data.currency}
-          />
+      {needsLoad && (
+        <View style={s.empty}>
+          <Text style={s.emptyText}>Портфель не загружен</Text>
+          <Text style={s.emptyHint}>Потяните вниз, чтобы обновить</Text>
         </View>
-      ))}
+      )}
 
-      {sorted.length === 0 && (
+      {!needsLoad &&
+        visible.map((p) => (
+          <View key={`${p.figi}-${p.currency}`} style={s.card}>
+            <PositionRow
+              item={p}
+              share={data.totalValue > 0 ? p.totalValue / data.totalValue : 0}
+              currency={data.currency}
+            />
+          </View>
+        ))}
+
+      {!needsLoad && visible.length === 0 && (
         <View style={s.empty}>
           <Text style={s.emptyText}>Позиций нет</Text>
-          <Text style={s.emptyHint}>Купите бумагу или проверьте, что токен даёт доступ к счёту</Text>
+          <Text style={s.emptyHint}>Купите бумагу, проверьте фильтры в настройках или токен</Text>
           {!demo && (
             <Pressable style={[s.btn, s.btnGhost, s.emptyBtn]} onPress={onReconnect}>
               <Text style={s.btnGhostText}>Переподключиться</Text>
@@ -201,3 +245,5 @@ export const PortfolioScreen: React.FC<Props> = ({
     </ScrollView>
   );
 };
+
+// ============================================================================

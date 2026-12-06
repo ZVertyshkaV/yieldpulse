@@ -39,7 +39,7 @@ export const isCashPosition = (figi?: string, ticker?: string, name?: string): b
   const t = (ticker || '').toUpperCase();
   const n = (name || '').toLowerCase();
   if (f === 'RUB000UTSTOM' || t === 'RUB000UTSTOM') return true;
-  return n.includes('рубль') || n.includes('руб`)');
+  return n.includes('рубль') || n.includes('руб.');
 };
 
 // К какой секции диаграммы отнести инструмент
@@ -47,3 +47,5 @@ export const isCash = (type?: string): boolean => {
   const t = (type || '').toUpperCase().replace('INSTRUMENT_TYPE_', '');
   return t === 'CURRENCY' || t === 'BOND';
 };
+
+// ============================================================================

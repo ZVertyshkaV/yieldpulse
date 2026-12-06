@@ -95,3 +95,36 @@ export interface Slice {
 export type Tab = 'portfolio' | 'analytics' | 'settings';
 
 export type ChartPeriod = 7 | 30 | 90;
+
+// Точка истории стоимости: value — портфель (бумаги + рубли), invested — вложено без прибыли
+export interface HistoryPoint {
+  t: number;
+  value: number;
+  invested: number;
+}
+
+export interface HistoryResult {
+  points: HistoryPoint[];
+  // Сколько бумаг не удалось оценить (нет свечей) — честно показываем на графике
+  missing: number;
+}
+
+export type ThemeMode = 'dark' | 'light' | 'system';
+export type AccentKey = 'gold' | 'green' | 'blue' | 'purple';
+export type TextSize = 'normal' | 'large';
+
+// Настройки приложения, хранятся в AsyncStorage
+export interface Prefs {
+  defaultPeriod: ChartPeriod;
+  showBlocked: boolean;
+  // Прятать позиции дешевле этой суммы в ₽; 0 — не прятать
+  hideBelow: number;
+  refreshOnOpen: boolean;
+  autoRefresh: boolean;
+  themeMode: ThemeMode;
+  accent: AccentKey;
+  textSize: TextSize;
+  tabOrder: Tab[];
+}
+
+// ============================================================================
