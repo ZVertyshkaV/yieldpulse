@@ -78,17 +78,16 @@ jobs:
             const lines=['**'+v+'**'];
             for (const it of e.items) lines.push('- '+it);
             lines.push('');
-            lines.push('APK: https://github.com/ZVertyshkaV/yieldpulse/releases/latest/download/TrueYieldi.apk');
+            lines.push('APK: https://github.com/ZVertyshkaV/trueyieldi-releases/releases/latest/download/TrueYieldi.apk');
             fs.writeFileSync('notes.md', lines.join('\n'));
           "
           cat notes.md
 
-      - name: Publish release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || format('v{0}', steps.ver.outputs.version) }}
-          name: ${{ steps.ver.outputs.title || format('True Yieldi {0}', steps.ver.outputs.version) }}
-          body_path: notes.md
-          files: TrueYieldi.apk
-          draft: false
-          prerelease: false
+      # Релиз публикуется в ПУБЛИЧНЫЙ репозиторий trueyieldi-releases,
+      # чтобы приложение могло проверять обновления без токена.
+      - name: Publish release to public repo
+        env:
+          RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          RELEASES_REPO: ZVertyshkaV/trueyieldi-releases
+          APK_FILE: TrueYieldi.apk
+        run: node scripts/publish-release.js

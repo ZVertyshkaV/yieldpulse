@@ -1,16 +1,15 @@
-// Детали позиции: график бумаги, средняя цена, прибыль и последние операции
+// Детали позиции: график с подписями, доход (дивиденды или купоны), операции
 import React, { useEffect, useState } from 'react';
-import {
-  ActivityIndicator,
-  Pressable,
-  ScrollView,
-  Text,
-  useWindowDimensions,
-  View,
-} from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { fetchPositionDetail, type PositionDetailData } from '../api/client';
+import {
+  fetchBondCoupons,
+  fetchDividends,
+  fetchPositionDetail,
+  type PayoutItem,
+  type PositionDetailData,
+} from '../api/client';
 import type { ChartPeriod, Position } from '../types';
 import { C } from '../theme';
 import { fmt, money, signedPct } from '../utils/format';
@@ -19,18 +18,28 @@ import { Pill, Sparkline } from '../components/ui';
 import { s } from '../styles';
 
 const PERIODS: ChartPeriod[] = [7, 30, 90];
+const DAY = 24 * 60 * 60 * 1000;
+const NDFL = 0.13;
 
+// Подписи операций: налоги и выплаты на понятном языке
 const OP_LABELS: Record<string, string> = {
   BUY: 'Покупка',
   BUY_CARD: 'Покупка',
   SELL: 'Продажа',
   SELL_CARD: 'Продажа',
   COUPON: 'Купон',
-  DIVIDEND: 'Дивиденд',
-  BROKER_FEE: 'Комиссия',
+  DIVIDEND: 'Дивиденды',
+  DIVIDEND_TAX: 'Налог с дивидендов',
+  TAX_DIVIDEND: 'Налог с дивидендов',
+  COUPON_TAX: 'Налог с купона',
+  TAX_COUPON: 'Налог с купона',
+  BROKER_FEE: 'Комиссия брокера',
   TAX: 'Налог',
+  TAX_BENEFIT: 'Возврат налога',
   INPUT_SECURITIES: 'Зачисление бумаг',
   OUTPUT_SECURITIES: 'Списание бумаг',
+  INPUT: 'Пополнение',
+  OUTPUT: 'Вывод',
 };
 
 const dmy = (t: number): string => {
@@ -38,6 +47,8 @@ const dmy = (t: number): string => {
   const p = (x: number) => String(x).padStart(2, '0');
   return `${p(d.getDate())}.${p(d.getMonth() + 1)}.${d.getFullYear()}`;
 };
+
+type Tab = 'price' | 'income' | 'ops';
 
 type Props = {
   token: string;
@@ -48,21 +59,24 @@ type Props = {
   onBack: () => void;
 };
 
-export const PositionDetail: React.FC<Props> = ({
-  token,
-  accountId,
-  position,
-  demo,
-  currency,
-  onBack,
-}) => {
+export const PositionDetail: React.FC<Props> = ({ token, accountId, position, demo, currency, onBack }) => {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
+  const [tab, setTab] = useState<Tab>('price');
   const [period, setPeriod] = useState<ChartPeriod>(30);
   const [detail, setDetail] = useState<PositionDetailData | null>(null);
+  const [payouts, setPayouts] = useState<PayoutItem[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
 
+  const isBond = /bond/i.test(position.type);
+  const isShare = /share/i.test(position.type);
+  const cur = position.currency || currency;
+  const digits = position.quantity % 1 === 0 ? 0 : 2;
+  const avg = position.quantity > 0 ? position.invested / position.quantity : 0;
+  const up = position.yieldProfit >= 0;
+
+  // График и операции
   useEffect(() => {
     if (demo || !accountId) return;
     let cancelled = false;
@@ -86,15 +100,56 @@ export const PositionDetail: React.FC<Props> = ({
     };
   }, [token, accountId, position.figi, position.currentPrice, period, demo]);
 
-  const cur = position.currency || currency;
-  const digits = position.quantity % 1 === 0 ? 0 : 2;
-  const avg = position.quantity > 0 ? position.invested / position.quantity : 0;
-  const up = position.yieldProfit >= 0;
+  // Дивиденды (акции) или купоны (облигации) за три года и год вперёд
+  useEffect(() => {
+    if (demo || (!isShare && !isBond)) return;
+    let cancelled = false;
+    setPayouts(null);
+    const now = Date.now();
+    const load = isBond ? fetchBondCoupons : fetchDividends;
+    load(token, position.figi, now - 3 * 365 * DAY, now + 365 * DAY)
+      .then((items) => {
+        if (!cancelled) setPayouts(items);
+      })
+      .catch(() => {
+        if (!cancelled) setPayouts([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [token, position.figi, demo, isShare, isBond]);
+
+  const first = detail && detail.closes.length ? detail.closes[0].price : 0;
+  const last = detail && detail.closes.length ? detail.closes[detail.closes.length - 1].price : 0;
+  const chgRub = last - first;
+  const chgPct = first > 0 ? (chgRub / first) * 100 : 0;
+
+  // Выплаты за последние 12 месяцев (факт) и в ближайший год (план)
+  const now = Date.now();
+  const paidYear = (payouts ?? []).filter((x) => x.t <= now && x.t >= now - 365 * DAY);
+  const plannedYear = (payouts ?? []).filter((x) => x.t > now && x.t <= now + 365 * DAY);
+  const paidSum = paidYear.reduce((a, x) => a + x.amount, 0);
+  const yieldPct = position.currentPrice > 0 && position.quantity > 0 ? (paidSum / position.currentPrice) * 100 : 0;
+  const plannedYieldPct =
+    position.currentPrice > 0
+      ? (plannedYear.reduce((a, x) => a + x.amount, 0) / position.currentPrice) * 100
+      : 0;
+
+  const tabBtn = (k: Tab, label: string) => (
+    <Pressable
+      key={k}
+      onPress={() => setTab(k)}
+      style={[s.periodBtn, tab === k && s.periodBtnActive]}
+      accessibilityRole="button"
+    >
+      <Text style={[s.periodText, tab === k && s.periodTextActive]}>{label}</Text>
+    </Pressable>
+  );
 
   return (
     <ScrollView contentContainerStyle={[s.page, { paddingBottom: 28 + insets.bottom }]}>
       <Pressable onPress={onBack} hitSlop={12} style={{ paddingVertical: 10 }} accessibilityRole="button">
-        <Text style={[s.eye, { fontSize: 14 }]}>← Назад</Text>
+        <Text style={[s.eye, { fontSize: 14 }]}>← К позициям</Text>
       </Pressable>
 
       <View style={[s.rowTop, { marginBottom: 6 }]}>
@@ -119,89 +174,179 @@ export const PositionDetail: React.FC<Props> = ({
         <Pill value={position.yieldPercent} />
         <Text style={[s.heroProfit, { color: up ? C.green : C.red }]}>
           {up ? '+' : ''}
-          {money(position.yieldProfit, 2, cur)}
+          {money(position.yieldProfit, 2, cur)} · всего, с покупки
         </Text>
       </View>
 
-      <View style={s.chartCard}>
-        {demo ? (
-          <Text style={s.emptyHint}>График доступен после подключения токена</Text>
-        ) : loading && !detail ? (
-          <ActivityIndicator color={C.accent} />
-        ) : failed || !detail ? (
-          <Text style={s.emptyHint}>Не удалось загрузить свечи</Text>
-        ) : detail.closes.length > 1 ? (
-          <Sparkline
-            data={detail.closes.map((c) => c.price)}
-            width={Math.max(width - 64, 100)}
-            height={130}
-          />
-        ) : (
-          <Text style={s.emptyHint}>Нет свечей за период</Text>
-        )}
-        <View style={s.periodRow}>
-          {PERIODS.map((p) => (
-            <Pressable
-              key={p}
-              onPress={() => setPeriod(p)}
-              style={[s.periodBtn, period === p && s.periodBtnActive]}
-              accessibilityRole="button"
-            >
-              <Text style={[s.periodText, period === p && s.periodTextActive]}>{p} д</Text>
-            </Pressable>
-          ))}
-        </View>
+      <View style={s.periodRow}>
+        {tabBtn('price', 'Цена')}
+        {tabBtn('income', isBond ? 'Купоны' : isShare ? 'Дивиденды' : 'Доход')}
+        {tabBtn('ops', 'Операции')}
       </View>
 
-      <Text style={s.sectionTitle}>Позиция</Text>
-      <View style={s.card}>
-        <View style={s.infoRow}>
-          <Text style={s.infoKey}>Количество</Text>
-          <Text style={s.infoVal}>{fmt(position.quantity, digits)} шт</Text>
-        </View>
-        <View style={s.infoRow}>
-          <Text style={s.infoKey}>Средняя цена</Text>
-          <Text style={s.infoVal}>{money(avg, 2, cur)}</Text>
-        </View>
-        <View style={s.infoRow}>
-          <Text style={s.infoKey}>Вложено</Text>
-          <Text style={s.infoVal}>{money(position.invested, 0, cur)}</Text>
-        </View>
-        <View style={s.infoRow}>
-          <Text style={s.infoKey}>Стоимость</Text>
-          <Text style={s.infoVal}>{money(position.totalValue, 0, cur)}</Text>
-        </View>
-        <View style={s.infoRow}>
-          <Text style={s.infoKey}>Прибыль</Text>
-          <Text style={[s.infoVal, { color: up ? C.green : C.red }]}>
-            {up ? '+' : ''}
-            {money(position.yieldProfit, 0, cur)} · {signedPct(position.yieldPercent)}
-          </Text>
-        </View>
-      </View>
+      {tab === 'price' && (
+        <>
+          <View style={[s.chartCard, { marginTop: 12 }]}>
+            <Text style={{ color: chgRub >= 0 ? C.green : C.red, fontSize: 14, fontWeight: '800' }}>
+              за {period} дней: {chgRub >= 0 ? '+' : ''}
+              {money(chgRub, 2, cur)} ({signedPct(chgPct)})
+            </Text>
+            <Text style={s.axisText}>
+              {first > 0 ? `от ${money(first, 2, cur)} до ${money(last, 2, cur)} · цена закрытия` : 'Цена закрытия по дням'}
+            </Text>
+            <View style={{ marginTop: 8 }}>
+              {demo ? (
+                <Text style={s.emptyHint}>График доступен после подключения токена</Text>
+              ) : loading && !detail ? (
+                <ActivityIndicator color={C.accent} />
+              ) : failed || !detail ? (
+                <Text style={s.emptyHint}>Не удалось загрузить свечи</Text>
+              ) : detail.closes.length > 1 ? (
+                <Sparkline data={detail.closes.map((c) => c.price)} width={Math.max(width - 64, 100)} height={130} />
+              ) : (
+                <Text style={s.emptyHint}>Нет свечей за период</Text>
+              )}
+            </View>
+            <View style={s.periodRow}>
+              {PERIODS.map((p) => (
+                <Pressable
+                  key={p}
+                  onPress={() => setPeriod(p)}
+                  style={[s.periodBtn, period === p && s.periodBtnActive]}
+                  accessibilityRole="button"
+                >
+                  <Text style={[s.periodText, period === p && s.periodTextActive]}>{p} д</Text>
+                </Pressable>
+              ))}
+            </View>
+          </View>
 
-      <Text style={s.sectionTitle}>Последние операции</Text>
-      <View style={s.card}>
-        {demo ? (
-          <Text style={s.emptyHint}>Доступно после подключения токена</Text>
-        ) : !detail ? (
-          <Text style={s.emptyHint}>{loading ? 'Загружаем операции…' : 'Операции не загрузились'}</Text>
-        ) : detail.operations.length === 0 ? (
-          <Text style={s.emptyHint}>Операций за последний год нет</Text>
-        ) : (
-          detail.operations.slice(0, 20).map((o, i) => (
-            <View key={`${o.t}-${i}`} style={s.infoRow}>
-              <Text style={s.infoKey}>
-                {dmy(o.t)} · {OP_LABELS[o.kind] ?? o.kind.toLowerCase()}
-                {o.quantity > 0 ? ` · ${fmt(o.quantity, 0)} шт` : ''}
-              </Text>
-              <Text style={[s.infoVal, { color: o.payment >= 0 ? C.green : C.text }]}>
-                {money(o.payment, 2, o.currency)}
+          <Text style={s.sectionTitle}>Позиция</Text>
+          <View style={s.card}>
+            <View style={s.infoRow}>
+              <Text style={s.infoKey}>Количество</Text>
+              <Text style={s.infoVal}>{fmt(position.quantity, digits)} шт</Text>
+            </View>
+            <View style={s.infoRow}>
+              <Text style={s.infoKey}>Средняя цена покупки</Text>
+              <Text style={s.infoVal}>{money(avg, 2, cur)}</Text>
+            </View>
+            <View style={s.infoRow}>
+              <Text style={s.infoKey}>Вложено</Text>
+              <Text style={s.infoVal}>{money(position.invested, 0, cur)}</Text>
+            </View>
+            <View style={s.infoRow}>
+              <Text style={s.infoKey}>Стоимость сейчас</Text>
+              <Text style={s.infoVal}>{money(position.totalValue, 0, cur)}</Text>
+            </View>
+            <View style={s.infoRow}>
+              <Text style={s.infoKey}>Прибыль (₽ и %)</Text>
+              <Text style={[s.infoVal, { color: up ? C.green : C.red }]}>
+                {up ? '+' : ''}
+                {money(position.yieldProfit, 0, cur)} · {signedPct(position.yieldPercent)}
               </Text>
             </View>
-          ))
-        )}
-      </View>
+          </View>
+        </>
+      )}
+
+      {tab === 'income' && (
+        <>
+          <Text style={[s.sectionTitle, { marginTop: 12 }]}>
+            {isBond ? 'Купоны и доходность' : isShare ? 'Дивиденды и доходность' : 'Доход'}
+          </Text>
+          {demo ? (
+            <View style={s.card}>
+              <Text style={s.emptyHint}>Доступно после подключения токена</Text>
+            </View>
+          ) : !isShare && !isBond ? (
+            <View style={s.card}>
+              <Text style={s.emptyHint}>Для этого типа бумаг выплаты не отображаются</Text>
+            </View>
+          ) : payouts === null ? (
+            <View style={s.card}>
+              <ActivityIndicator color={C.accent} />
+            </View>
+          ) : (
+            <>
+              <View style={s.card}>
+                <View style={s.infoRow}>
+                  <Text style={s.infoKey}>{isBond ? 'Купонов за 12 мес.' : 'Дивидендов за 12 мес.'}</Text>
+                  <Text style={s.infoVal}>{money(paidSum, 2, cur)}</Text>
+                </View>
+                <View style={s.infoRow}>
+                  <Text style={s.infoKey}>Доходность за 12 мес.</Text>
+                  <Text style={s.infoVal}>{fmt(yieldPct, 2)}%</Text>
+                </View>
+                <View style={s.infoRow}>
+                  <Text style={s.infoKey}>Запланировано на год</Text>
+                  <Text style={s.infoVal}>
+                    {money(plannedYear.reduce((a, x) => a + x.amount, 0), 2, cur)} · {fmt(plannedYieldPct, 2)}%
+                  </Text>
+                </View>
+                <View style={s.infoRow}>
+                  <Text style={s.infoKey}>После налога 13% (ориентировочно)</Text>
+                  <Text style={s.infoVal}>{money(paidSum * (1 - NDFL), 2, cur)}</Text>
+                </View>
+              </View>
+
+              <Text style={s.sectionTitle}>{isBond ? 'График купонов' : 'История выплат'}</Text>
+              <View style={s.card}>
+                {payouts.length === 0 ? (
+                  <Text style={s.emptyHint}>Выплат в данных API не найдено</Text>
+                ) : (
+                  [...payouts]
+                    .reverse()
+                    .slice(0, 30)
+                    .map((x, i) => (
+                      <View key={`${x.t}-${i}`} style={s.infoRow}>
+                        <Text style={s.infoKey}>
+                          {dmy(x.t)}
+                          {x.t > now ? ' · план' : ''}
+                        </Text>
+                        <Text style={[s.infoVal, { color: x.t > now ? C.dim : C.green }]}>
+                          {money(x.amount, 2, x.currency)} на бумагу
+                        </Text>
+                      </View>
+                    ))
+                )}
+              </View>
+              <Text style={s.footer}>
+                Налог удерживается брокером. Сумма после налога — ориентировочный расчёт по ставке 13%.
+              </Text>
+            </>
+          )}
+        </>
+      )}
+
+      {tab === 'ops' && (
+        <>
+          <Text style={[s.sectionTitle, { marginTop: 12 }]}>Операции за год</Text>
+          <View style={s.card}>
+            {demo ? (
+              <Text style={s.emptyHint}>Доступно после подключения токена</Text>
+            ) : !detail ? (
+              <Text style={s.emptyHint}>{loading ? 'Загружаем операции…' : 'Операции не загрузились'}</Text>
+            ) : detail.operations.length === 0 ? (
+              <Text style={s.emptyHint}>Операций за последний год нет</Text>
+            ) : (
+              detail.operations.slice(0, 30).map((o, i) => (
+                <View key={`${o.t}-${i}`} style={s.infoRow}>
+                  <Text style={s.infoKey}>
+                    {dmy(o.t)} · {OP_LABELS[o.kind] ?? o.kind.toLowerCase()}
+                    {o.quantity > 0 ? ` · ${fmt(o.quantity, 0)} шт` : ''}
+                  </Text>
+                  <Text style={[s.infoVal, { color: o.payment >= 0 ? C.green : C.text }]}>
+                    {money(o.payment, 2, o.currency)}
+                  </Text>
+                </View>
+              ))
+            )}
+          </View>
+        </>
+      )}
     </ScrollView>
   );
 };
+
+// ============================================================================

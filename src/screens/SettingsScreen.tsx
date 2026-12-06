@@ -1,4 +1,4 @@
-// Экран «Настройки»: токен, данные, внешний вид, порядок вкладок, обновление
+// Экран «Настройки»: токен, данные, внешний вид, порядок вкладок, документы
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
@@ -13,10 +13,12 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import type { ChartPeriod, Prefs, Tab, ThemeMode, AccentKey, TextSize } from '../types';
-import { C } from '../theme';
+import type { AccentKey, ChartPeriod, Prefs, Tab, TextSize, ThemeMode } from '../types';
+import { C, ACCENTS } from '../theme';
 import { s } from '../styles';
 import { dateTime, fmt } from '../utils/format';
+import { Dialog, LegalModal, type DialogButton } from '../components/Dialog';
+import { PRIVACY_TEXT, PRIVACY_TITLE, SUPPORT_EMAIL, TERMS_TEXT, TERMS_TITLE } from '../legal';
 import {
   APK_URL,
   checkForUpdate,
@@ -26,7 +28,7 @@ import {
 } from '../api/updater';
 
 const TAB_LABELS: Record<Tab, string> = {
-  portfolio: 'Портфель',
+  portfolio: 'Позиции',
   analytics: 'Аналитика',
   settings: 'Настройки',
 };
@@ -40,14 +42,15 @@ type Props = {
   onSave: (token: string) => void;
   onClear: () => void;
   onDemo: () => void;
-  onCheck: (token: string) => Promise<boolean>;
+  onCheck: (token: string) => Promise<{ title: string; message: string }>;
   appVersion: string;
   prefs: Prefs;
   onPrefs: (patch: Partial<Prefs>) => void;
   onMoveTab: (index: number, dir: -1 | 1) => void;
+  onClearCache: () => Promise<void>;
+  onResetPrefs: () => void;
 };
 
-// Ряд кнопок-выбора (как периоды на графике)
 const Chips = <T extends string | number>({
   options,
   value,
@@ -96,17 +99,20 @@ const PERIOD_OPTIONS: Array<{ v: ChartPeriod; label: string }> = [
   { v: 90, label: '90 д' },
 ];
 
+const CUSTOM = -1;
 const HIDE_OPTIONS: Array<{ v: number; label: string }> = [
   { v: 0, label: 'выкл' },
-  { v: 1000, label: `${fmt(1000, 0)} ₽` },
-  { v: 5000, label: `${fmt(5000, 0)} ₽` },
-  { v: 10000, label: `${fmt(10000, 0)} ₽` },
+  { v: 500, label: '500 ₽' },
+  { v: 1000, label: '1 000 ₽' },
+  { v: 5000, label: '5 000 ₽' },
+  { v: CUSTOM, label: 'Своя' },
 ];
 
 const THEME_OPTIONS: Array<{ v: ThemeMode; label: string }> = [
   { v: 'dark', label: 'Тёмная' },
   { v: 'light', label: 'Светлая' },
   { v: 'system', label: 'Системная' },
+  { v: 'glass', label: 'Стекло' },
 ];
 
 const ACCENT_OPTIONS: Array<{ v: AccentKey; label: string }> = [
@@ -114,12 +120,19 @@ const ACCENT_OPTIONS: Array<{ v: AccentKey; label: string }> = [
   { v: 'green', label: 'Зелёный' },
   { v: 'blue', label: 'Синий' },
   { v: 'purple', label: 'Фиолетовый' },
+  { v: 'red', label: 'Красный' },
+  { v: 'orange', label: 'Оранжевый' },
+  { v: 'teal', label: 'Бирюзовый' },
+  { v: 'pink', label: 'Розовый' },
 ];
 
 const TEXT_OPTIONS: Array<{ v: TextSize; label: string }> = [
+  { v: 'small', label: 'Мелкий' },
   { v: 'normal', label: 'Обычный' },
   { v: 'large', label: 'Крупный' },
 ];
+
+type DialogState = { title: string; message?: string; buttons: DialogButton[] } | null;
 
 export const SettingsScreen: React.FC<Props> = ({
   token,
@@ -135,11 +148,15 @@ export const SettingsScreen: React.FC<Props> = ({
   prefs,
   onPrefs,
   onMoveTab,
+  onClearCache,
+  onResetPrefs,
 }) => {
   const insets = useSafeAreaInsets();
   const [draft, setDraft] = useState(token);
   const [visible, setVisible] = useState(false);
   const [checking, setChecking] = useState(false);
+  const [dlg, setDlg] = useState<DialogState>(null);
+  const [legal, setLegal] = useState<'privacy' | 'terms' | null>(null);
 
   // Состояние обновления через GitHub Releases
   const [latest, setLatest] = useState<LatestRelease | null>(null);
@@ -206,39 +223,61 @@ export const SettingsScreen: React.FC<Props> = ({
     );
   }, [latest, beginDownload, runCheck]);
 
-  // Если токен поменялся извне (загрузился из хранилища) — обновляем поле
   useEffect(() => setDraft(token), [token]);
 
   const trimmed = draft.trim();
   const canSave = trimmed.length >= 20 && !busy;
 
-  const handleSave = () => {
-    Alert.alert(
-      'Сохранить токен?',
-      'Токен хранится только на этом устройстве в зашифрованном виде и никуда не отправляется, кроме серверов Т-Инвестиций.',
-      [
-        { text: 'Отмена', style: 'cancel' },
-        { text: 'Сохранить', onPress: () => onSave(trimmed) },
-      ],
-    );
-  };
+  const isPreset = HIDE_OPTIONS.some((o) => o.v === prefs.hideBelow && o.v !== CUSTOM);
+  const hideValue = isPreset ? prefs.hideBelow : CUSTOM;
+
+  const handleSave = () =>
+    setDlg({
+      title: 'Сохранить токен?',
+      message:
+        'Токен хранится только на этом устройстве в зашифрованном виде и никуда не отправляется, кроме серверов Т-Инвестиций.',
+      buttons: [{ text: 'Отмена' }, { text: 'Сохранить', onPress: () => onSave(trimmed) }],
+    });
 
   const handleCheck = async () => {
     if (!trimmed) return;
     setChecking(true);
     try {
-      await onCheck(trimmed);
+      const r = await onCheck(trimmed);
+      setDlg({ title: r.title, message: r.message, buttons: [{ text: 'Понятно' }] });
     } finally {
       setChecking(false);
     }
   };
 
-  const handleClear = () => {
-    Alert.alert('Удалить токен?', 'Приложение вернётся в демо-режим.', [
-      { text: 'Отмена', style: 'cancel' },
-      { text: 'Удалить', style: 'destructive', onPress: onClear },
-    ]);
-  };
+  const handleClear = () =>
+    setDlg({
+      title: 'Удалить токен?',
+      message: 'Приложение вернётся в демо-режим.',
+      buttons: [{ text: 'Отмена' }, { text: 'Удалить', destructive: true, onPress: onClear }],
+    });
+
+  const handleClearCache = () =>
+    setDlg({
+      title: 'Очистить кэш?',
+      message: 'Справочники инструментов загрузятся заново при следующем обновлении.',
+      buttons: [
+        { text: 'Отмена' },
+        {
+          text: 'Очистить',
+          onPress: () => {
+            void onClearCache();
+          },
+        },
+      ],
+    });
+
+  const handleReset = () =>
+    setDlg({
+      title: 'Сбросить настройки?',
+      message: 'Все настройки вернутся к значениям по умолчанию. Токен не удаляется.',
+      buttons: [{ text: 'Отмена' }, { text: 'Сбросить', destructive: true, onPress: onResetPrefs }],
+    });
 
   return (
     <ScrollView
@@ -249,8 +288,8 @@ export const SettingsScreen: React.FC<Props> = ({
       <Text style={s.sectionTitle}>Подключение</Text>
       <Text style={s.hint}>
         Нужен токен только для чтения. Т-Инвестиции → Настройки → Токены для API → выпустить
-        токен с доступом «только чтение». Приложение читает портфель и ничего не покупает и
-        не продаёт.
+        токен с доступом «только чтение». Приложение читает портфель и ничего не покупает и не
+        продаёт.
       </Text>
 
       <View style={s.card}>
@@ -280,30 +319,14 @@ export const SettingsScreen: React.FC<Props> = ({
           disabled={!trimmed || checking}
           onPress={handleCheck}
         >
-          {checking ? (
-            <ActivityIndicator color={C.text} />
-          ) : (
-            <Text style={s.btnGhostText}>Проверить токен</Text>
-          )}
+          {checking ? <ActivityIndicator color={C.text} /> : <Text style={s.btnGhostText}>Проверить токен</Text>}
         </Pressable>
 
-        <Pressable
-          style={[s.btn, s.btnPrimary, !canSave && s.btnDisabled]}
-          disabled={!canSave}
-          onPress={handleSave}
-        >
-          {busy ? (
-            <ActivityIndicator color="#0B0E11" />
-          ) : (
-            <Text style={s.btnPrimaryText}>Сохранить и загрузить</Text>
-          )}
+        <Pressable style={[s.btn, s.btnPrimary, !canSave && s.btnDisabled]} disabled={!canSave} onPress={handleSave}>
+          {busy ? <ActivityIndicator color="#0B0E11" /> : <Text style={s.btnPrimaryText}>Сохранить и загрузить</Text>}
         </Pressable>
 
-        <Pressable
-          style={[s.btn, s.btnGhost, !token && s.btnDisabled]}
-          onPress={handleClear}
-          disabled={!token}
-        >
+        <Pressable style={[s.btn, s.btnGhost, !token && s.btnDisabled]} onPress={handleClear} disabled={!token}>
           <Text style={[s.btnGhostText, !token && { color: C.dim }]}>Удалить токен</Text>
         </Pressable>
 
@@ -321,7 +344,27 @@ export const SettingsScreen: React.FC<Props> = ({
 
         <View style={{ height: 12 }} />
         <Text style={s.inputLabel}>Скрывать позиции дешевле</Text>
-        <Chips options={HIDE_OPTIONS} value={prefs.hideBelow} onChange={(v) => onPrefs({ hideBelow: v })} />
+        <Chips
+          options={HIDE_OPTIONS}
+          value={hideValue}
+          onChange={(v) => {
+            if (v === CUSTOM) onPrefs({ hideBelow: isPreset ? 2000 : prefs.hideBelow });
+            else onPrefs({ hideBelow: v });
+          }}
+        />
+        {!isPreset && (
+          <View style={{ marginTop: 10 }}>
+            <Text style={s.inputLabel}>Сумма в ₽</Text>
+            <TextInput
+              style={s.input}
+              keyboardType="number-pad"
+              value={prefs.hideBelow ? String(prefs.hideBelow) : ''}
+              onChangeText={(t) => onPrefs({ hideBelow: Number(t.replace(/\D/g, '')) || 0 })}
+              placeholder="например, 3000"
+              placeholderTextColor="#5A6472"
+            />
+          </View>
+        )}
 
         <View style={{ height: 8 }} />
         <SwitchRow label="Показывать заблокированные" value={prefs.showBlocked} onChange={(v) => onPrefs({ showBlocked: v })} />
@@ -337,6 +380,11 @@ export const SettingsScreen: React.FC<Props> = ({
         <View style={{ height: 12 }} />
         <Text style={s.inputLabel}>Акцентный цвет</Text>
         <Chips options={ACCENT_OPTIONS} value={prefs.accent} onChange={(v) => onPrefs({ accent: v })} />
+        <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
+          {Object.values(ACCENTS).map((c) => (
+            <View key={c} style={{ width: 16, height: 16, borderRadius: 8, backgroundColor: c }} />
+          ))}
+        </View>
 
         <View style={{ height: 12 }} />
         <Text style={s.inputLabel}>Размер текста</Text>
@@ -384,7 +432,7 @@ export const SettingsScreen: React.FC<Props> = ({
 
         {latest && (
           <Text style={s.hint}>
-            Новее на {latest.sizeMb} МБ. Нажмите «Скачать» — Android спросит разрешение на установку.
+            Новее на {latest.sizeMb} МБ. Нажмите кнопку — Android спросит разрешение на установку.
           </Text>
         )}
 
@@ -398,13 +446,14 @@ export const SettingsScreen: React.FC<Props> = ({
           </View>
         )}
 
+        {/* Одна кнопка на всё: проверить, скачать, обновить */}
         <Pressable
           style={[s.btn, s.btnPrimary, (checkingUpdate || downloading) && s.btnDisabled]}
           disabled={checkingUpdate || downloading}
           onPress={onUpdatePress}
         >
           {checkingUpdate || downloading ? (
-            <ActivityIndicator color="#0B0E11" />
+            <ActivityIndicator color={C.bg} />
           ) : (
             <Text style={s.btnPrimaryText}>
               {latest ? `Обновить до ${latest.version}` : 'Проверить обновление'}
@@ -412,9 +461,13 @@ export const SettingsScreen: React.FC<Props> = ({
           )}
         </Pressable>
 
-        <Pressable style={[s.btn, s.btnGhost]} onPress={() => void runCheck()}>
-          <Text style={s.btnGhostText}>Проверить снова</Text>
-        </Pressable>
+        <Text style={s.updateFootnote}>
+          {downloading
+            ? 'Скачиваем и передаём установщику Android…'
+            : latest
+              ? 'Токен и настройки сохранятся.'
+              : 'Проверка выполняется автоматически при открытии настроек.'}
+        </Text>
       </View>
 
       <Text style={s.sectionTitle}>О приложении</Text>
@@ -445,12 +498,44 @@ export const SettingsScreen: React.FC<Props> = ({
           <Text style={s.infoKey}>Обновлено</Text>
           <Text style={s.infoVal}>{dateTime(updatedAt)}</Text>
         </View>
+
+        <Pressable style={[s.btn, s.btnGhost]} onPress={handleClearCache}>
+          <Text style={s.btnGhostText}>Очистить кэш</Text>
+        </Pressable>
+        <Pressable style={[s.btn, s.btnGhost]} onPress={handleReset}>
+          <Text style={s.btnGhostText}>Сбросить настройки</Text>
+        </Pressable>
+        <Pressable style={[s.btn, s.btnGhost]} onPress={() => setLegal('privacy')}>
+          <Text style={s.btnGhostText}>{PRIVACY_TITLE}</Text>
+        </Pressable>
+        <Pressable style={[s.btn, s.btnGhost]} onPress={() => setLegal('terms')}>
+          <Text style={s.btnGhostText}>{TERMS_TITLE}</Text>
+        </Pressable>
+        <Pressable style={[s.btn, s.btnGhost]} onPress={() => void Linking.openURL(`mailto:${SUPPORT_EMAIL}`)}>
+          <Text style={s.btnGhostText}>Связаться с разработчиком</Text>
+        </Pressable>
       </View>
 
       <Text style={s.footer}>
         Данные предоставляются Т-Инвестициями. Не является инвестиционной рекомендацией.
-        Приложение не передаёт токен третьим лицам.
+        Приложение не связано с Т-Банком и не является его официальным продуктом.
+        Все данные хранятся только на устройстве. Токен отправляется только в API Т-Инвестиций.
+        Запросы к CoinGecko не содержат персональных данных.
       </Text>
+
+      <Dialog
+        visible={dlg !== null}
+        title={dlg?.title ?? ''}
+        message={dlg?.message}
+        buttons={dlg?.buttons ?? []}
+        onClose={() => setDlg(null)}
+      />
+      <LegalModal
+        visible={legal !== null}
+        title={legal === 'privacy' ? PRIVACY_TITLE : TERMS_TITLE}
+        paragraphs={legal === 'privacy' ? PRIVACY_TEXT : TERMS_TEXT}
+        onClose={() => setLegal(null)}
+      />
     </ScrollView>
   );
 };

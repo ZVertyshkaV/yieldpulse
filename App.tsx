@@ -2,7 +2,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   AppState,
   Pressable,
   StatusBar,
@@ -16,9 +15,14 @@ import * as Updates from 'expo-updates';
 import {
   ApiError,
   checkToken,
+  clearDictionaries,
   describeError,
+  fetchIncome,
   fetchPortfolio,
   fetchPortfolioHistory,
+  fetchUpcomingDividends,
+  type IncomeSummary,
+  type UpcomingDividend,
 } from './src/api/client';
 import { getMockPortfolio } from './src/api/mock';
 import { DEFAULT_PREFS, loadPrefs, loadToken, removeToken, savePrefs, saveToken } from './src/api/storage';
@@ -29,13 +33,12 @@ import { PortfolioScreen } from './src/screens/PortfolioScreen';
 import { AnalyticsScreen } from './src/screens/AnalyticsScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
 
-const APP_VERSION = '1.4.2';
-// Повторное «обновить» раньше, чем через 10 секунд, отдаёт уже загруженные данные
+const APP_VERSION = '1.5.0';
 const REFRESH_THROTTLE_MS = 10000;
 const AUTO_REFRESH_MS = 60000;
 
 const TABS_DEF: Array<{ key: Tab; label: string; icon: string }> = [
-  { key: 'portfolio', label: 'Портфель', icon: '\u25A0' },
+  { key: 'portfolio', label: 'Позиции', icon: '\u25A0' },
   { key: 'analytics', label: 'Аналитика', icon: '\u25D4' },
   { key: 'settings', label: 'Настройки', icon: '\u2699' },
 ];
@@ -49,6 +52,8 @@ const EMPTY_PORTFOLIO: Portfolio = {
   accountId: '',
   accountName: '',
 };
+
+const TEXT_SCALE: Record<string, number> = { small: 0.88, normal: 1, large: 1.2 };
 
 const Root: React.FC = () => {
   const scheme = useColorScheme();
@@ -68,17 +73,19 @@ const Root: React.FC = () => {
   const [period, setPeriod] = useState<ChartPeriod>(DEFAULT_PREFS.defaultPeriod);
   const [history, setHistory] = useState<HistoryResult | null>(null);
   const [historyLoading, setHistoryLoading] = useState(false);
+  const [income, setIncome] = useState<IncomeSummary | null>(null);
+  const [upcoming, setUpcoming] = useState<UpcomingDividend[]>([]);
 
-  // Тема: тёмная/светлая/системная, акцент и размер текста применяются до отрисовки экранов
-  const dark = prefs.themeMode === 'dark' || (prefs.themeMode === 'system' && scheme !== 'light');
+  // Тема: тёмная/светлая/системная/стекло, акцент, размер текста — до отрисовки экранов
+  const glass = prefs.themeMode === 'glass';
+  const dark =
+    prefs.themeMode === 'dark' || glass || (prefs.themeMode === 'system' && scheme !== 'light');
   useMemo(() => {
-    applyTheme(dark, ACCENTS[prefs.accent], prefs.textSize === 'large' ? 1.2 : 1);
-  }, [dark, prefs.accent, prefs.textSize]);
+    applyTheme(dark, ACCENTS[prefs.accent] ?? ACCENTS.gold, TEXT_SCALE[prefs.textSize] ?? 1, glass);
+  }, [dark, glass, prefs.accent, prefs.textSize]);
 
-  // Номер текущей загрузки — чтобы поздний ответ не перетёр свежие данные
   const requestId = useRef(0);
   const alive = useRef(true);
-  // Когда и с каким токеном последний раз успешно загрузили портфель
   const lastFetch = useRef<{ token: string; at: number } | null>(null);
 
   useEffect(() => {
@@ -88,7 +95,6 @@ const Root: React.FC = () => {
     };
   }, []);
 
-  // Загрузка портфеля по токену. Пустой токен — демо-режим.
   const load = useCallback(async (current: string, opts: { silent?: boolean; force?: boolean } = {}) => {
     const last = lastFetch.current;
     if (!opts.force && current && last && last.token === current && Date.now() - last.at < REFRESH_THROTTLE_MS) {
@@ -121,22 +127,20 @@ const Root: React.FC = () => {
       setAccountName(portfolio.accountName);
     } catch (e) {
       if (!alive.current || id !== requestId.current) return;
-      // Не затираем уже загруженный портфель демо-данными: показываем ошибку баннером
-      const message = describeError(e);
-      setError(`Не удалось обновить портфель: ${message}`);
+      setError(`Не удалось обновить портфель: ${describeError(e)}`);
       if (e instanceof ApiError && e.isAuth && !opts.silent) {
         setTab('settings');
       }
     }
   }, []);
 
-  // Старт: настройки и токен из хранилища; при выключенном «обновлять при открытии» не грузим
   useEffect(() => {
     let cancelled = false;
     (async () => {
       const [p, stored] = await Promise.all([loadPrefs(), loadToken()]);
       if (cancelled) return;
       setPrefs(p);
+      setPeriod(p.defaultPeriod);
       setToken(stored);
       if (stored && !p.refreshOnOpen) {
         setDemo(false);
@@ -151,11 +155,6 @@ const Root: React.FC = () => {
       cancelled = true;
     };
   }, [load]);
-
-  // Период по умолчанию из настроек
-  useEffect(() => {
-    setPeriod(prefs.defaultPeriod);
-  }, [prefs.defaultPeriod]);
 
   // Автообновление: раз в минуту и при возвращении в приложение
   useEffect(() => {
@@ -172,13 +171,12 @@ const Root: React.FC = () => {
     };
   }, [demo, token, prefs.autoRefresh, load]);
 
-  // OTA-обновления: если новая версия JS уже скачана, перезапускаем приложение
   const updates = Updates.useUpdates();
   useEffect(() => {
     if (!__DEV__ && updates.isUpdatePending) void Updates.reloadAsync();
   }, [updates.isUpdatePending]);
 
-  // График по операциям: пересчитываем при смене портфеля, периода или токена
+  // График по операциям: при смене портфеля, периода или токена
   useEffect(() => {
     if (demo || !token || !data.accountId || data.accountId === 'DEMO') {
       setHistory(null);
@@ -201,6 +199,37 @@ const Root: React.FC = () => {
     };
   }, [demo, token, data, period]);
 
+  // Доход за год и календарь дивидендов по акциям
+  useEffect(() => {
+    if (demo || !token || !data.accountId || data.accountId === 'DEMO') {
+      setIncome(null);
+      setUpcoming([]);
+      return;
+    }
+    let cancelled = false;
+    fetchIncome(token, data.accountId)
+      .then((r) => {
+        if (!cancelled) setIncome(r);
+      })
+      .catch(() => {
+        if (!cancelled) setIncome(null);
+      });
+    fetchUpcomingDividends(token, data.positions)
+      .then((r) => {
+        if (!cancelled) setUpcoming(r);
+      })
+      .catch(() => {
+        if (!cancelled) setUpcoming([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [demo, token, data]);
+
+  useEffect(() => {
+    setPeriod(prefs.defaultPeriod);
+  }, [prefs.defaultPeriod]);
+
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
     try {
@@ -220,7 +249,7 @@ const Root: React.FC = () => {
         await load(clean, { force: true });
         setTab('portfolio');
       } catch (e) {
-        Alert.alert('Токен не сохранился', describeError(e));
+        setError(`Токен не сохранился: ${describeError(e)}`);
       } finally {
         setBusy(false);
       }
@@ -228,21 +257,18 @@ const Root: React.FC = () => {
     [load],
   );
 
-  const onCheck = useCallback(async (value: string): Promise<boolean> => {
+  const onCheck = useCallback(async (value: string): Promise<{ title: string; message: string }> => {
     try {
       const res = await checkToken(value);
       if (!res.accounts) {
-        Alert.alert('Токен рабочий', 'Но на аккаунте нет брокерских счетов — показывать нечего.');
-        return true;
+        return { title: 'Токен рабочий', message: 'Но на аккаунте нет брокерских счетов — показывать нечего.' };
       }
-      Alert.alert(
-        'Токен рабочий',
-        `Найдено счетов: ${res.accounts}. Основной: ${res.account?.name || res.account?.id || '—'}`,
-      );
-      return true;
+      return {
+        title: 'Токен рабочий',
+        message: `Найдено счетов: ${res.accounts}. Основной: ${res.account?.name || res.account?.id || '—'}`,
+      };
     } catch (e) {
-      Alert.alert('Токен не работает', describeError(e));
-      return false;
+      return { title: 'Токен не работает', message: describeError(e) };
     }
   }, []);
 
@@ -281,6 +307,16 @@ const Root: React.FC = () => {
     });
   }, []);
 
+  const resetPrefs = useCallback(() => {
+    setPrefs(DEFAULT_PREFS);
+    void savePrefs(DEFAULT_PREFS);
+  }, []);
+
+  const onClearCache = useCallback(async () => {
+    await clearDictionaries();
+    lastFetch.current = null;
+  }, []);
+
   const onMoveTab = useCallback((index: number, dir: -1 | 1) => {
     setPrefs((prev) => {
       const order = [...prev.tabOrder];
@@ -316,16 +352,23 @@ const Root: React.FC = () => {
           <View style={s.logoMark} />
           <Text style={s.logo}>True Yieldi</Text>
           <View style={{ flex: 1 }} />
-          <View style={[s.statusDot, { backgroundColor: demo ? C.accent : C.green }]} />
-          <Text style={s.statusText}>{demo ? 'демо' : 'live'}</Text>
+          <Pressable
+            onPress={onRefresh}
+            disabled={demo || refreshing}
+            hitSlop={10}
+            style={{ flexDirection: 'row', alignItems: 'center' }}
+            accessibilityRole="button"
+            accessibilityLabel="Обновить портфель"
+          >
+            <View style={[s.statusDot, { backgroundColor: demo ? C.accent : C.green }]} />
+            <Text style={s.statusText}>
+              {demo ? 'демо' : refreshing ? 'обновляем…' : 'live · обновить'}
+            </Text>
+          </Pressable>
         </View>
 
         {error && (
-          <Pressable
-            onPress={() => setError(null)}
-            style={s.errorBar}
-            accessibilityLabel="Закрыть сообщение об ошибке"
-          >
+          <Pressable onPress={() => setError(null)} style={s.errorBar} accessibilityLabel="Закрыть сообщение об ошибке">
             <Text style={s.errorText} numberOfLines={3}>
               {error}
             </Text>
@@ -353,7 +396,9 @@ const Root: React.FC = () => {
             onReconnect={() => setTab('settings')}
           />
         )}
-        {tab === 'analytics' && <AnalyticsScreen data={data} />}
+        {tab === 'analytics' && (
+          <AnalyticsScreen data={data} demo={demo} income={income} upcoming={upcoming} />
+        )}
         {tab === 'settings' && (
           <SettingsScreen
             token={token}
@@ -369,6 +414,8 @@ const Root: React.FC = () => {
             prefs={prefs}
             onPrefs={updatePrefs}
             onMoveTab={onMoveTab}
+            onClearCache={onClearCache}
+            onResetPrefs={resetPrefs}
           />
         )}
       </View>

@@ -13,11 +13,15 @@ export type Palette = {
   grey: string;
 };
 
-export const ACCENTS: Record<'gold' | 'green' | 'blue' | 'purple', string> = {
+export const ACCENTS: Record<string, string> = {
   gold: '#FCD535',
   green: '#0ECB81',
   blue: '#3B82F6',
   purple: '#A855F7',
+  red: '#F6465D',
+  orange: '#F97316',
+  teal: '#14B8A6',
+  pink: '#EC4899',
 };
 
 const hexToRgba = (hex: string, a: number): string => {
@@ -25,11 +29,12 @@ const hexToRgba = (hex: string, a: number): string => {
   return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
 };
 
-export const buildPalette = (dark: boolean, accent: string): Palette => ({
-  bg: dark ? '#0B0E11' : '#F4F5F7',
-  card: dark ? '#161A1E' : '#FFFFFF',
-  card2: dark ? '#1E2329' : '#EEF0F3',
-  line: dark ? '#262B33' : '#DDE1E6',
+// glass — полупрозрачные карточки с светлой обводкой (имитация «жидкого стекла»)
+export const buildPalette = (dark: boolean, accent: string, glass = false): Palette => ({
+  bg: glass ? '#070A12' : dark ? '#0B0E11' : '#F4F5F7',
+  card: glass ? 'rgba(255,255,255,0.08)' : dark ? '#161A1E' : '#FFFFFF',
+  card2: glass ? 'rgba(255,255,255,0.14)' : dark ? '#1E2329' : '#EEF0F3',
+  line: glass ? 'rgba(255,255,255,0.25)' : dark ? '#262B33' : '#DDE1E6',
   text: dark ? '#EAECEF' : '#1A1D21',
   dim: dark ? '#848E9C' : '#6B7280',
   green: dark ? '#0ECB81' : '#0B9A63',
@@ -41,6 +46,6 @@ export const buildPalette = (dark: boolean, accent: string): Palette => ({
 
 export const C: Palette = buildPalette(true, ACCENTS.gold);
 
-export const PALETTE = ['#FCD535', '#0ECB81', '#3B82F6', '#A855F7', '#F97316', '#14B8A6'];
+export const PALETTE = ['#FCD535', '#0ECB81', '#3B82F6', '#A855F7', '#F97316', '#14B8A6', '#EC4899', '#F6465D'];
 
 // ============================================================================

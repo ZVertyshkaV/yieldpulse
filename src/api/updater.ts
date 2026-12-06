@@ -1,22 +1,26 @@
-// Обновление приложения "в один тап": скачиваем свежий APK с GitHub Releases
+// Обновление приложения «в один тап»: скачиваем свежий APK с GitHub Releases
 // и запускаем системный установщик Android.
+//
+// ВАЖНО: релизы лежат в ПУБЛИЧНОМ репозитории trueyieldi-releases.
+// Основной код — в приватном репозитории, но анонимно его API не читается,
+// поэтому обновления не приходили. Публичный репозиторий содержит только APK.
 //
 // Для установки APK из приложения нужны разрешения:
 //   - INTERNET                        — скачать файл
 //   - REQUEST_INSTALL_PACKAGES        — запустить установщик (выдаётся в настройках)
-// Пользователь один раз разрешает «Установка из неизвестных источников» для
-// этого приложения, дальше обновление проходит в два тапа.
 import { Platform } from 'react-native';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as IntentLauncher from 'expo-intent-launcher';
 import * as Application from 'expo-application';
 
+// Репозиторий только для релизов APK (публичный — читается без токена)
+const RELEASES_REPO = 'ZVertyshkaV/trueyieldi-releases';
+
 // Постоянная ссылка на последний APK в GitHub Releases
-export const APK_URL =
-  'https://github.com/ZVertyshkaV/yieldpulse/releases/latest/download/TrueYieldi.apk';
+export const APK_URL = `https://github.com/${RELEASES_REPO}/releases/latest/download/TrueYieldi.apk`;
 
 // GitHub API: последний релиз (для сравнения версий и показа «что нового»)
-const LATEST_API = 'https://api.github.com/repos/ZVertyshkaV/yieldpulse/releases/latest';
+const LATEST_API = `https://api.github.com/repos/${RELEASES_REPO}/releases/latest`;
 
 const APK_PATH = `${FileSystem.cacheDirectory}TrueYieldi-update.apk`;
 
@@ -53,7 +57,11 @@ export const currentVersion = (): string =>
 export const checkForUpdate = async (): Promise<LatestRelease | null> => {
   try {
     const res = await fetch(LATEST_API, {
-      headers: { Accept: 'application/vnd.github+json' },
+      headers: {
+        Accept: 'application/vnd.github+json',
+        // Без User-Agent GitHub может отклонить запрос
+        'User-Agent': 'TrueYieldi-App',
+      },
     });
     if (!res.ok) return null;
     const data = (await res.json()) as {

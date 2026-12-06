@@ -57,6 +57,7 @@ export interface InstrumentInfo {
   instrumentType?: string;
   lot?: number;
   currency?: string;
+  sector?: string;
 }
 
 // Готовая позиция для отображения
@@ -74,6 +75,7 @@ export interface Position {
   type: string;
   currency: string;
   blocked: boolean;
+  sector: string;
 }
 
 export interface Portfolio {
@@ -109,9 +111,9 @@ export interface HistoryResult {
   missing: number;
 }
 
-export type ThemeMode = 'dark' | 'light' | 'system';
-export type AccentKey = 'gold' | 'green' | 'blue' | 'purple';
-export type TextSize = 'normal' | 'large';
+export type ThemeMode = 'dark' | 'light' | 'system' | 'glass';
+export type AccentKey = 'gold' | 'green' | 'blue' | 'purple' | 'red' | 'orange' | 'teal' | 'pink';
+export type TextSize = 'small' | 'normal' | 'large';
 
 // Настройки приложения, хранятся в AsyncStorage
 export interface Prefs {

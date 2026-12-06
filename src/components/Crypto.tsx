@@ -75,11 +75,14 @@ export const CryptoSection: React.FC = () => {
     };
   }, [coin, days]);
 
-  const change7 = chart ? changeSince(chart.data, 7 * DAY_MS) : null;
+  const change7 = chart ? changeSince(chart.data, days * DAY_MS) : null;
 
   return (
     <>
       <Text style={s.sectionTitle}>Криптовалюты</Text>
+      <Text style={s.hint}>
+        Курсы справочные, источник CoinGecko. Криптовалюты — высокорискованный актив, возможна полная потеря вложенных средств. Это не инвестиционная рекомендация.
+      </Text>
 
       {!quotes && !quotesError && <Text style={s.hint}>Загружаем котировки…</Text>}
       {!quotes && quotesError && (
@@ -137,7 +140,7 @@ export const CryptoSection: React.FC = () => {
             {chart?.stale ? ' · данные устарели' : ''}
           </Text>
           <Text style={[s.axisText, { color: change7 === null ? C.dim : change7 >= 0 ? C.green : C.red }]}>
-            за 7 дней: {change7 === null ? '—' : signedPct(change7)}
+            за {days} дней: {change7 === null ? '—' : signedPct(change7)}
           </Text>
         </View>
 

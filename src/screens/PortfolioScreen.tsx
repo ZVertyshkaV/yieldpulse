@@ -1,4 +1,4 @@
-// Экран «Портфель»: итоговая стоимость, график и список позиций
+// Экран «Позиции»: стоимость, график, список бумаг и криптовалюты
 import React, { useMemo, useState } from 'react';
 import {
   Pressable,
@@ -14,7 +14,8 @@ import type { ChartPeriod, HistoryResult, Portfolio, Position } from '../types';
 import { C } from '../theme';
 import { clock, fmt, money, plural, signedPct } from '../utils/format';
 import { instrumentLabel } from '../utils/instruments';
-import { HistoryChart, Pill } from '../components/ui';
+import { HistoryChart, Pill, smoothPoints } from '../components/ui';
+import { CryptoSection } from '../components/Crypto';
 import { s } from '../styles';
 import { PositionDetail } from './PositionDetail';
 
@@ -119,12 +120,14 @@ export const PortfolioScreen: React.FC<Props> = ({
     [data.positions],
   );
 
-  // Фильтры из настроек: заблокированные и мелкие позиции (итоги при этом не меняются)
   const visible = useMemo(
     () => sorted.filter((p) => (showBlocked || !p.blocked) && p.totalValue >= hideBelow),
     [sorted, showBlocked, hideBelow],
   );
   const hiddenCount = sorted.length - visible.length;
+
+  // Сглаженная линия для показа; начало и конец периода берём из сырых данных
+  const smooth = useMemo(() => (history ? smoothPoints(history.points, 5) : null), [history]);
 
   const up = data.totalYield >= 0;
 
@@ -175,24 +178,23 @@ export const PortfolioScreen: React.FC<Props> = ({
         <Pill value={data.yieldPercent} />
         <Text style={[s.heroProfit, { color: up ? C.green : C.red }]} numberOfLines={1}>
           {up ? '+' : ''}
-          {money(data.totalYield, 2, data.currency)}
+          {money(data.totalYield, 2, data.currency)} · всего, с покупки
         </Text>
       </View>
 
       <View style={s.chartCard}>
         {demo ? (
           <Text style={s.emptyHint}>График появится после подключения токена</Text>
-        ) : history ? (
-          history.points.length > 1 ? (
-            <HistoryChart
-              points={history.points}
-              width={chartWidth}
-              height={150}
-              currency={data.currency}
-            />
-          ) : (
-            <Text style={s.emptyHint}>Недостаточно данных за период</Text>
-          )
+        ) : smooth && history && smooth.length > 1 ? (
+          <HistoryChart
+            points={smooth}
+            width={chartWidth}
+            height={150}
+            currency={data.currency}
+            startValue={history.points[0].value}
+            endValue={history.points[history.points.length - 1].value}
+            periodLabel={`${period} дней`}
+          />
         ) : historyLoading ? (
           <Text style={s.emptyHint}>Считаем историю портфеля…</Text>
         ) : (
@@ -200,10 +202,7 @@ export const PortfolioScreen: React.FC<Props> = ({
         )}
         <View style={s.chartAxis}>
           <Text style={s.axisText}>
-            {period} дней ·{' '}
-            {history && history.missing > 0 ? `без цен: ${history.missing}` : 'по операциям'}
-          </Text>
-          <Text style={s.axisText}>
+            {history && history.missing > 0 ? `без цен: ${history.missing} · ` : ''}
             {updatedAt ? `${fromCache ? 'из кэша · ' : ''}обновлено ${clock(updatedAt)}` : '—'}
           </Text>
         </View>
@@ -265,6 +264,8 @@ export const PortfolioScreen: React.FC<Props> = ({
           )}
         </View>
       )}
+
+      <CryptoSection />
     </ScrollView>
   );
 };

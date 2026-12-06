@@ -163,9 +163,8 @@ const build = () => StyleSheet.create({
 
   footer: { color: '#5A6472', fontSize: 11, lineHeight: 16, marginTop: 14 },
 
-  // Сообщение об ошибке под блоком (например, не удалось проверить обновление)
+  // Обновление приложения: ошибка, прогресс, пояснение
   description: { color: C.red, fontSize: 12, lineHeight: 17, marginBottom: 8 },
-  // Полоса прогресса скачивания обновления
   progressTrack: {
     height: 4,
     backgroundColor: C.card2,
@@ -174,6 +173,13 @@ const build = () => StyleSheet.create({
     marginBottom: 12,
   },
   progressFill: { height: 4, backgroundColor: C.accent, borderRadius: 2 },
+  updateFootnote: {
+    color: C.dim,
+    fontSize: 12,
+    lineHeight: 17,
+    marginTop: 10,
+    textAlign: 'center',
+  },
 
   tabSafe: { backgroundColor: C.card, borderTopWidth: 1, borderTopColor: C.line },
   tabBar: { flexDirection: 'row', paddingTop: 8, paddingBottom: 6 },
@@ -198,8 +204,8 @@ const scaleFonts = (src: typeof base, k: number): typeof base => {
 };
 
 // Применяет тему: тёмная/светлая, цвет акцента и масштаб текста
-export const applyTheme = (dark: boolean, accent: string, textScale: number): void => {
-  Object.assign(C, buildPalette(dark, accent));
+export const applyTheme = (dark: boolean, accent: string, textScale: number, glass = false): void => {
+  Object.assign(C, buildPalette(dark, accent, glass));
   s = scaleFonts(build(), textScale);
 };
 

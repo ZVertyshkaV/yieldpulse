@@ -27,6 +27,7 @@ const mockPosition = (
     type,
     currency: 'RUB',
     blocked: false,
+    sector: '',
   };
 };
 

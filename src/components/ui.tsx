@@ -131,15 +131,36 @@ const dmy = (t: number): string => {
   return `${p(d.getUTCDate())}.${p(d.getUTCMonth() + 1)}.${d.getUTCFullYear()}`;
 };
 
-// График истории: сплошная линия — стоимость, пунктир — вложено без прибыли.
-// Один палец — дата и значения в точке. Два пальца — диапазон между ними:
-// изменение в ₽ и %. Диапазон остаётся после отпускания, сбрасывается кнопкой.
+// Скользящее среднее: гасит дневные колебания, чтобы линия не дёргалась
+export const smoothPoints = (pts: HistoryPoint[], k = 5): HistoryPoint[] => {
+  if (pts.length < 3 || k <= 1) return pts;
+  const h = Math.floor(k / 2);
+  return pts.map((p, i) => {
+    const from = Math.max(0, i - h);
+    const to = Math.min(pts.length - 1, i + h);
+    let sv = 0;
+    let si = 0;
+    let c = 0;
+    for (let j = from; j <= to; j++) {
+      sv += pts[j].value;
+      si += pts[j].invested;
+      c++;
+    }
+    return { t: p.t, value: sv / c, invested: si / c };
+  });
+};
+
+// График: сплошная линия — стоимость портфеля, пунктир — вложено без прибыли.
+// Вверху — изменение за период. Касание: дата и значения. Два пальца: диапазон.
 export const HistoryChart: React.FC<{
   points: HistoryPoint[];
   width: number;
   height: number;
   currency: string;
-}> = ({ points, width, height, currency }) => {
+  startValue: number;
+  endValue: number;
+  periodLabel: string;
+}> = ({ points, width, height, currency, startValue, endValue, periodLabel }) => {
   const [active, setActive] = useState<number | null>(null);
   const [range, setRange] = useState<[number, number] | null>(null);
   const n = points.length;
@@ -157,7 +178,6 @@ export const HistoryChart: React.FC<{
       }
     };
     return PanResponder.create({
-      // Второй палец захватывает жест; один палец — только горизонтальный свайп
       onStartShouldSetPanResponder: (e) => e.nativeEvent.touches.length >= 2,
       onMoveShouldSetPanResponder: (e, g) =>
         e.nativeEvent.touches.length >= 2 || Math.abs(g.dx) > Math.abs(g.dy),
@@ -185,35 +205,34 @@ export const HistoryChart: React.FC<{
   const valueLine = pathOf(points.map((p) => p.value));
   const investLine = pathOf(points.map((p) => p.invested));
   const area = `${valueLine} L${width} ${height} L0 ${height} Z`;
-  const lastPt = points[n - 1];
-  const color = lastPt.value >= lastPt.invested ? C.green : C.red;
+
+  const up = endValue >= startValue;
+  const color = up ? C.green : C.red;
+  const diff = endValue - startValue;
+  const diffPct = startValue > 0 ? (diff / startValue) * 100 : 0;
 
   const cur = active !== null ? points[active] : null;
   const rA = range ? points[range[0]] : null;
   const rB = range ? points[range[1]] : null;
-  const diff = rA && rB ? rB.value - rA.value : 0;
-  const diffPct = rA && rA.value > 0 ? (diff / rA.value) * 100 : 0;
+  const rDiff = rA && rB ? rB.value - rA.value : 0;
+  const rPct = rA && rA.value > 0 ? (rDiff / rA.value) * 100 : 0;
 
-  let header = ' ';
+  let hint = 'Проведите пальцем по графику или двумя пальцами выберите диапазон';
   if (rA && rB) {
-    header = `${dmy(rA.t)} — ${dmy(rB.t)} · ${diff >= 0 ? '+' : ''}${money(diff, 0, currency)} (${signedPct(diffPct)})`;
+    hint = `${dmy(rA.t)} — ${dmy(rB.t)}: ${rDiff >= 0 ? '+' : ''}${money(rDiff, 0, currency)} (${signedPct(rPct)})`;
   } else if (cur) {
-    header = `${dmy(cur.t)} · ${money(cur.value, 0, currency)} · вложено ${money(cur.invested, 0, currency)}`;
+    hint = `${dmy(cur.t)} · стоимость ${money(cur.value, 0, currency)} · вложено ${money(cur.invested, 0, currency)}`;
   }
 
   return (
     <View>
-      <View style={{ flexDirection: 'row', alignItems: 'center', height: 20, marginBottom: 4 }}>
-        <Text
-          style={{
-            flex: 1,
-            fontSize: 12,
-            color: rA && rB ? (diff >= 0 ? C.green : C.red) : C.dim,
-            fontWeight: rA && rB ? '700' : '400',
-          }}
-          numberOfLines={1}
-        >
-          {header}
+      <Text style={{ color, fontSize: 14, fontWeight: '800' }}>
+        за {periodLabel}: {diff >= 0 ? '+' : ''}
+        {money(diff, 0, currency)} ({signedPct(diffPct)})
+      </Text>
+      <View style={{ flexDirection: 'row', alignItems: 'center', height: 20, marginVertical: 4 }}>
+        <Text style={{ flex: 1, fontSize: 12, color: C.dim }} numberOfLines={1}>
+          {hint}
         </Text>
         {range && (
           <Pressable onPress={() => setRange(null)} hitSlop={10} accessibilityRole="button">
@@ -264,8 +283,8 @@ export const HistoryChart: React.FC<{
         </Svg>
       </View>
       <View style={{ flexDirection: 'row', gap: 14, marginTop: 8 }}>
-        <Text style={{ color: C.dim, fontSize: 11 }}>— стоимость</Text>
-        <Text style={{ color: C.dim, fontSize: 11 }}>- - вложено (без прибыли)</Text>
+        <Text style={{ color, fontSize: 11 }}>━ стоимость портфеля</Text>
+        <Text style={{ color: C.dim, fontSize: 11 }}>┅ вложено без прибыли</Text>
       </View>
     </View>
   );

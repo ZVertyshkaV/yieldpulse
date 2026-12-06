@@ -210,8 +210,8 @@ const metaToInfo = (kind: InstrumentKind, meta: InstrumentMeta): InstrumentInfo 
 // и на диске (AsyncStorage) на 24 часа. Справочники большие (~2 МБ JSON),
 // поэтому на диск сохраняем только нужные поля.
 const DICT_TTL_MS = 24 * 60 * 60 * 1000;
-const DICT_KEY_PREFIX = 'instr-dict-v1:';
-const DICT_FIELDS = ['figi', 'uid', 'ticker', 'name', 'lot', 'currency'] as const;
+const DICT_KEY_PREFIX = 'instr-dict-v2:';
+const DICT_FIELDS = ['figi', 'uid', 'ticker', 'name', 'lot', 'currency', 'sector'] as const;
 
 type DictEntry = { at: number; promise: Promise<Map<string, InstrumentInfo>> };
 const instrumentsCache = new Map<string, DictEntry>();
@@ -379,6 +379,7 @@ const buildPosition = (
     type: raw.instrumentType || (cash ? 'currency' : ''),
     currency: normalizeCurrency(info?.currency) || normalizeCurrency(posCurrency(raw)) || 'RUB',
     blocked: Boolean(raw.blocked),
+    sector: info?.sector || '',
   };
 };
 
@@ -766,6 +767,127 @@ export const fetchPositionDetail = async (
     .sort((a, b) => b.t - a.t);
 
   return { closes, operations };
+};
+
+// ---------- Доход, дивиденды, купоны, календарь ----------
+export interface IncomeSummary {
+  dividends: number;
+  coupons: number;
+  taxes: number;
+}
+
+export interface PayoutItem {
+  t: number;
+  amount: number;
+  currency: string;
+}
+
+export interface UpcomingDividend {
+  figi: string;
+  ticker: string;
+  name: string;
+  t: number;
+  perShare: number;
+  quantity: number;
+  total: number;
+  currency: string;
+}
+
+const YEAR_MS = 365 * DAY_MS;
+
+// Доход за последние 12 месяцев по операциям счёта
+export const fetchIncome = async (token: string, accountId: string): Promise<IncomeSummary> => {
+  const now = Date.now();
+  const ops = await fetchOperations(token, accountId, now - YEAR_MS, now);
+  const out: IncomeSummary = { dividends: 0, coupons: 0, taxes: 0 };
+  for (const o of ops) {
+    const kind = opKind(o.operationType);
+    const payment = o.payment && normalizeCurrency(o.payment.currency) === 'RUB' ? quotationToNumber(o.payment) : 0;
+    if (kind.includes('TAX')) {
+      if (payment < 0) out.taxes += Math.abs(payment);
+    } else if (kind.startsWith('DIVIDEND') && payment > 0) {
+      out.dividends += payment;
+    } else if (kind.startsWith('COUPON') && payment > 0) {
+      out.coupons += payment;
+    }
+  }
+  out.dividends = round2(out.dividends);
+  out.coupons = round2(out.coupons);
+  out.taxes = round2(out.taxes);
+  return out;
+};
+
+// Дивиденды по бумаге за период (дата выплаты, сумма на одну бумагу)
+export const fetchDividends = async (token: string, figi: string, from: number, to: number): Promise<PayoutItem[]> => {
+  const data = await post<{ dividends?: Array<{ paymentDate?: string; dividendNet?: MoneyValue }> }>(
+    'InstrumentsService',
+    'GetDividends',
+    token,
+    { figi, from: isoDate(from), to: isoDate(to) },
+  );
+  return (data.dividends ?? [])
+    .map((d) => ({
+      t: Date.parse(d.paymentDate ?? ''),
+      amount: quotationToNumber(d.dividendNet),
+      currency: normalizeCurrency(d.dividendNet?.currency) || 'RUB',
+    }))
+    .filter((d) => Number.isFinite(d.t) && d.amount > 0)
+    .sort((a, b) => a.t - b.t);
+};
+
+// Купоны по облигации за период (дата купона, сумма на одну облигацию)
+export const fetchBondCoupons = async (token: string, figi: string, from: number, to: number): Promise<PayoutItem[]> => {
+  const data = await post<{ events?: Array<{ couponDate?: string; payOneBond?: MoneyValue }> }>(
+    'InstrumentsService',
+    'GetBondCoupons',
+    token,
+    { figi, from: isoDate(from), to: isoDate(to) },
+  );
+  return (data.events ?? [])
+    .map((c) => ({
+      t: Date.parse(c.couponDate ?? ''),
+      amount: quotationToNumber(c.payOneBond),
+      currency: normalizeCurrency(c.payOneBond?.currency) || 'RUB',
+    }))
+    .filter((c) => Number.isFinite(c.t) && c.amount > 0)
+    .sort((a, b) => a.t - b.t);
+};
+
+// Ближайшие дивиденды по акциям портфеля (календарь на год вперёд)
+export const fetchUpcomingDividends = async (token: string, positions: Position[]): Promise<UpcomingDividend[]> => {
+  const now = Date.now();
+  const shares = positions.filter((p) => /share/i.test(p.type) && p.figi && p.quantity > 0);
+  const lists = await Promise.all(
+    shares.map(async (p) => {
+      try {
+        const items = await fetchDividends(token, p.figi, now, now + YEAR_MS);
+        return items.map((d) => ({
+          figi: p.figi,
+          ticker: p.ticker,
+          name: p.name,
+          t: d.t,
+          perShare: d.amount,
+          quantity: p.quantity,
+          total: round2(d.amount * p.quantity),
+          currency: d.currency,
+        }));
+      } catch {
+        return [];
+      }
+    }),
+  );
+  return lists.flat().filter((d) => d.t >= now).sort((a, b) => a.t - b.t);
+};
+
+// Очистка кэша справочников инструментов (кнопка «Очистить кэш»)
+export const clearDictionaries = async (): Promise<void> => {
+  const keys = ['share', 'bond', 'etf', 'currency', 'futures', 'option'].map((k) => DICT_KEY_PREFIX + k);
+  try {
+    await AsyncStorage.multiRemove(keys);
+  } catch {
+    // хранилище недоступно — кэш просто останется
+  }
+  instrumentsCache.clear();
 };
 
 // ============================================================================

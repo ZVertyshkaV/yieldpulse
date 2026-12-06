@@ -1,21 +1,44 @@
-// Экран «Аналитика»: распределение по позициям и ключевые показатели
-import React, { useMemo } from 'react';
-import { ScrollView, Text, useWindowDimensions, View } from 'react-native';
+// Экран «Аналитика»: структура портфеля, отрасли, доход, календарь дивидендов
+import React, { useMemo, useState } from 'react';
+import { Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import type { IncomeSummary, UpcomingDividend } from '../api/client';
 import type { Portfolio, Position, Slice } from '../types';
 import { C, PALETTE } from '../theme';
-import { fmt, money, plural, signedPct } from '../utils/format';
+import { dateTime, fmt, money, plural, signedPct } from '../utils/format';
 import { Donut } from '../components/ui';
-import { CryptoSection } from '../components/Crypto';
 import { s } from '../styles';
 
-// Сводка по позиции для блока «лучшая/худшая»
-const PositionCard: React.FC<{
-  title: string;
-  item: Position | null;
-  color?: string;
-}> = ({ title, item, color }) => {
+type View3 = 'positions' | 'sectors' | 'income' | 'calendar';
+
+const SECTOR_RU: Record<string, string> = {
+  financial: 'Финансы',
+  energy: 'Энергетика',
+  it: 'IT',
+  consumer: 'Потребительский сектор',
+  telecom: 'Телеком',
+  materials: 'Материалы',
+  industrials: 'Промышленность',
+  real_estate: 'Недвижимость',
+  healthcare: 'Здравоохранение',
+  utilities: 'Коммунальные услуги',
+  transport: 'Транспорт',
+  other: 'Прочее',
+};
+
+const sectorName = (x?: string): string => {
+  if (!x) return 'Не указано';
+  return SECTOR_RU[x.toLowerCase()] ?? x;
+};
+
+const dmy = (t: number): string => {
+  const d = new Date(t);
+  const p = (x: number) => String(x).padStart(2, '0');
+  return `${p(d.getDate())}.${p(d.getMonth() + 1)}.${d.getFullYear()}`;
+};
+
+const PositionCard: React.FC<{ title: string; item: Position | null }> = ({ title, item }) => {
   if (!item) return null;
   return (
     <View style={s.card}>
@@ -24,12 +47,7 @@ const PositionCard: React.FC<{
         <Text style={s.bestName} numberOfLines={1}>
           {item.ticker} · {item.name}
         </Text>
-        <Text
-          style={[
-            s.bestPct,
-            { color: color ?? (item.yieldPercent >= 0 ? C.green : C.red) },
-          ]}
-        >
+        <Text style={[s.bestPct, { color: item.yieldPercent >= 0 ? C.green : C.red }]}>
           {signedPct(item.yieldPercent)}
         </Text>
       </View>
@@ -37,123 +55,224 @@ const PositionCard: React.FC<{
   );
 };
 
-export const AnalyticsScreen: React.FC<{ data: Portfolio }> = ({ data }) => {
+const VIEWS: Array<{ v: View3; label: string }> = [
+  { v: 'positions', label: 'Позиции' },
+  { v: 'sectors', label: 'Отрасли' },
+  { v: 'income', label: 'Доход' },
+  { v: 'calendar', label: 'Календарь' },
+];
+
+type Props = {
+  data: Portfolio;
+  demo: boolean;
+  income: IncomeSummary | null;
+  upcoming: UpcomingDividend[];
+};
+
+export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, upcoming }) => {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const donutSize = Math.max(Math.min(width - 96, 220), 120);
+  const [view, setView] = useState<View3>('positions');
+  const [picked, setPicked] = useState<number | null>(null);
 
   const sorted = useMemo(
     () => [...data.positions].sort((a, b) => b.totalValue - a.totalValue),
     [data.positions],
   );
 
-  // В кольце показываем до 6 позиций, остальное — сектор «Прочее»
-  const slices: Slice[] = useMemo(() => {
+  const positionSlices: Slice[] = useMemo(() => {
     const head = sorted.slice(0, 6);
-    const tailValue = sorted.slice(6).reduce((acc, p) => acc + p.totalValue, 0);
-    const base = head.map((p, i) => ({
-      label: p.ticker,
-      value: p.totalValue,
-      color: PALETTE[i % PALETTE.length],
-    }));
-    return tailValue > 0
-      ? [...base, { label: 'Прочее', value: tailValue, color: C.grey }]
-      : base;
+    const tail = sorted.slice(6).reduce((acc, p) => acc + p.totalValue, 0);
+    const base = head.map((p, i) => ({ label: p.ticker, value: p.totalValue, color: PALETTE[i % PALETTE.length] }));
+    return tail > 0 ? [...base, { label: 'Прочее', value: tail, color: C.grey }] : base;
   }, [sorted]);
 
-  // Лучшая и худшая — только по позициям с ненулевой вложенной суммой
-  const rated = useMemo(
-    () => sorted.filter((p) => p.invested > 0 && p.quantity > 0),
-    [sorted],
-  );
+  const sectorSlices: Slice[] = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const p of data.positions) {
+      if (p.totalValue <= 0) continue;
+      const k = sectorName(p.sector);
+      map.set(k, (map.get(k) ?? 0) + p.totalValue);
+    }
+    return [...map.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .map(([label, value], i) => ({ label, value, color: PALETTE[i % PALETTE.length] }));
+  }, [data.positions]);
 
-  const best = rated.reduce<Position | null>(
-    (acc, p) => (!acc || p.yieldPercent > acc.yieldPercent ? p : acc),
-    null,
-  );
-  const worst = rated.reduce<Position | null>(
-    (acc, p) => (!acc || p.yieldPercent < acc.yieldPercent ? p : acc),
-    null,
-  );
+  const incomeSlices: Slice[] = useMemo(() => {
+    if (!income) return [];
+    return [
+      { label: 'Дивиденды', value: income.dividends, color: C.green },
+      { label: 'Купоны', value: income.coupons, color: C.accent },
+    ].filter((x) => x.value > 0);
+  }, [income]);
 
-  const total = slices.reduce((acc, sl) => acc + sl.value, 0);
+  const slices = view === 'positions' ? positionSlices : view === 'sectors' ? sectorSlices : incomeSlices;
+  const sliceTotal = slices.reduce((acc, x) => acc + x.value, 0);
+  const sel = picked !== null ? slices[picked] : null;
+
+  const rated = useMemo(() => sorted.filter((p) => p.invested > 0 && p.quantity > 0), [sorted]);
+  const best = rated.reduce<Position | null>((acc, p) => (!acc || p.yieldPercent > acc.yieldPercent ? p : acc), null);
+  const worst = rated.reduce<Position | null>((acc, p) => (!acc || p.yieldPercent < acc.yieldPercent ? p : acc), null);
   const investValue = data.positions.reduce((acc, p) => acc + p.invested, 0);
   const winnerColor = data.totalYield >= 0 ? C.green : C.red;
 
+  const now = Date.now();
+  const soonCut = now + 14 * 24 * 60 * 60 * 1000;
+
   return (
     <ScrollView contentContainerStyle={[s.page, { paddingBottom: 28 + insets.bottom }]}>
-      <Text style={s.sectionTitle}>Распределение</Text>
-
-      <View style={[s.card, s.donutCard]}>
-        <Donut data={slices} size={donutSize} />
-
-        <View style={s.legend}>
-          {slices.length === 0 && <Text style={s.emptyText}>Нет данных</Text>}
-          {slices.map((sl, i) => (
-            <View key={`${sl.label}-${i}`} style={s.legendRow}>
-              <View style={[s.dot, { backgroundColor: sl.color }]} />
-              <Text style={s.legendLabel} numberOfLines={1}>
-                {sl.label}
-              </Text>
-              <Text style={s.legendValue}>
-                {money(sl.value, 0, data.currency)} ·{' '}
-                {total > 0 ? fmt((sl.value / total) * 100, 1) : '0,0'}%
-              </Text>
-            </View>
-          ))}
-        </View>
-      </View>
-
       <View style={s.statRow}>
         <View style={[s.card, s.statCard]}>
-          <Text style={s.statLabel}>Доходность</Text>
-          <Text style={[s.statValue, { color: winnerColor }]}>{signedPct(data.yieldPercent)}</Text>
-        </View>
-        <View style={[s.card, s.statCard]}>
           <Text style={s.statLabel}>Прибыль</Text>
-          <Text
-            style={[s.statValue, { color: winnerColor }]}
-            numberOfLines={1}
-            adjustsFontSizeToFit
-            minimumFontScale={0.7}
-          >
+          <Text style={[s.statValue, { color: winnerColor }]} numberOfLines={1} adjustsFontSizeToFit>
             {money(data.totalYield, 0, data.currency)}
           </Text>
         </View>
-      </View>
-
-      <View style={s.statRow}>
         <View style={[s.card, s.statCard]}>
           <Text style={s.statLabel}>Вложено</Text>
-          <Text
-            style={s.statValue}
-            numberOfLines={1}
-            adjustsFontSizeToFit
-            minimumFontScale={0.7}
-          >
+          <Text style={s.statValue} numberOfLines={1} adjustsFontSizeToFit>
             {money(investValue, 0, data.currency)}
           </Text>
         </View>
-        <View style={[s.card, s.statCard]}>
-          <Text style={s.statLabel}>Позиций</Text>
-          <Text style={s.statValue}>
-            {data.positions.length}{' '}
-            <Text style={s.statHint}>
-              {plural(data.positions.length, ['позиция', 'позиции', 'позиций'])}
-            </Text>
-          </Text>
-        </View>
       </View>
 
-      <PositionCard title="Лучшая позиция" item={best} />
-      <PositionCard title="Худшая позиция" item={worst} />
+      <View style={s.periodRow}>
+        {VIEWS.map((x) => (
+          <Pressable
+            key={x.v}
+            onPress={() => {
+              setView(x.v);
+              setPicked(null);
+            }}
+            style={[s.periodBtn, view === x.v && s.periodBtnActive]}
+            accessibilityRole="button"
+          >
+            <Text style={[s.periodText, view === x.v && s.periodTextActive]}>{x.label}</Text>
+          </Pressable>
+        ))}
+      </View>
 
-      <CryptoSection />
+      {(view === 'positions' || view === 'sectors' || (view === 'income' && income && slices.length > 0)) && (
+        <View style={[s.card, s.donutCard, { marginTop: 12 }]}>
+          <View style={{ width: donutSize, height: donutSize, alignItems: 'center', justifyContent: 'center' }}>
+            <Donut data={slices} size={donutSize} />
+            <View style={{ position: 'absolute', alignItems: 'center', paddingHorizontal: 30 }}>
+              <Text style={{ color: C.dim, fontSize: 12 }} numberOfLines={1}>
+                {sel ? sel.label : 'Всего'}
+              </Text>
+              <Text style={{ color: C.text, fontSize: 16, fontWeight: '800' }} numberOfLines={1} adjustsFontSizeToFit>
+                {sel ? money(sel.value, 0, data.currency) : money(sliceTotal, 0, data.currency)}
+              </Text>
+              {sel && sliceTotal > 0 && (
+                <Text style={{ color: C.dim, fontSize: 12 }}>{fmt((sel.value / sliceTotal) * 100, 1)}%</Text>
+              )}
+            </View>
+          </View>
 
-      {!best && (
-        <View style={s.empty}>
-          <Text style={s.emptyText}>Пока нечего анализировать</Text>
+          <View style={s.legend}>
+            {slices.map((sl, i) => (
+              <Pressable key={`${sl.label}-${i}`} style={s.legendRow} onPress={() => setPicked(picked === i ? null : i)}>
+                <View style={[s.dot, { backgroundColor: sl.color }]} />
+                <Text style={[s.legendLabel, picked === i && { color: C.accent }]} numberOfLines={1}>
+                  {sl.label}
+                </Text>
+                <Text style={s.legendValue}>
+                  {money(sl.value, 0, data.currency)} · {sliceTotal > 0 ? fmt((sl.value / sliceTotal) * 100, 1) : '0'}%
+                </Text>
+              </Pressable>
+            ))}
+          </View>
         </View>
+      )}
+
+      {view === 'income' && (
+        <View style={[s.card, { marginTop: 12 }]}>
+          {demo ? (
+            <Text style={s.emptyHint}>Доход доступен после подключения токена</Text>
+          ) : !income ? (
+            <Text style={s.emptyHint}>Доход не загрузился</Text>
+          ) : (
+            <>
+              <Text style={s.statLabel}>За последние 12 месяцев</Text>
+              <View style={s.infoRow}>
+                <Text style={s.infoKey}>Дивиденды</Text>
+                <Text style={[s.infoVal, { color: C.green }]}>{money(income.dividends, 0, 'RUB')}</Text>
+              </View>
+              <View style={s.infoRow}>
+                <Text style={s.infoKey}>Купоны</Text>
+                <Text style={[s.infoVal, { color: C.accent }]}>{money(income.coupons, 0, 'RUB')}</Text>
+              </View>
+              <View style={s.infoRow}>
+                <Text style={s.infoKey}>Налоги удержано</Text>
+                <Text style={[s.infoVal, { color: C.red }]}>−{money(income.taxes, 0, 'RUB')}</Text>
+              </View>
+              <View style={s.infoRow}>
+                <Text style={s.infoKey}>Итого после налогов</Text>
+                <Text style={s.infoVal}>
+                  {money(income.dividends + income.coupons - income.taxes, 0, 'RUB')}
+                </Text>
+              </View>
+            </>
+          )}
+        </View>
+      )}
+
+      {view === 'calendar' && (
+        <View style={{ marginTop: 12 }}>
+          <Text style={s.sectionTitle}>Дивиденды по вашим акциям</Text>
+          {demo ? (
+            <View style={s.card}>
+              <Text style={s.emptyHint}>Календарь доступен после подключения токена</Text>
+            </View>
+          ) : upcoming.length === 0 ? (
+            <View style={s.card}>
+              <Text style={s.emptyHint}>
+                В ближайший год по вашим акциям выплат в данных API не найдено
+              </Text>
+            </View>
+          ) : (
+            upcoming.map((d, i) => {
+              const soon = d.t <= soonCut;
+              const days = Math.max(0, Math.ceil((d.t - now) / (24 * 60 * 60 * 1000)));
+              return (
+                <View key={`${d.figi}-${d.t}-${i}`} style={[s.card, soon && { borderColor: C.accent }]}>
+                  <View style={s.bestRow}>
+                    <Text style={s.bestName} numberOfLines={1}>
+                      {d.ticker} · {d.name}
+                    </Text>
+                    {soon && <Text style={{ color: C.accent, fontWeight: '800', fontSize: 12 }}>скоро</Text>}
+                  </View>
+                  <View style={s.infoRow}>
+                    <Text style={s.infoKey}>{dmy(d.t)} · через {days} дн.</Text>
+                    <Text style={s.infoVal}>
+                      {money(d.total, 2, d.currency)} ({fmt(d.quantity, 0)} шт × {money(d.perShare, 2, d.currency)})
+                    </Text>
+                  </View>
+                </View>
+              );
+            })
+          )}
+          <Text style={s.footer}>
+            Даты и суммы по данным API Т-Инвестиций. Налог на дивиденды удерживается брокером.
+          </Text>
+        </View>
+      )}
+
+      {view === 'positions' && (
+        <>
+          <View style={s.sectionHead}>
+            <Text style={s.sectionTitle}>Лучшая и худшая</Text>
+          </View>
+          <PositionCard title="Лучшая позиция" item={best} />
+          <PositionCard title="Худшая позиция" item={worst} />
+          {!best && (
+            <View style={s.empty}>
+              <Text style={s.emptyText}>Пока нечего анализировать</Text>
+            </View>
+          )}
+        </>
       )}
     </ScrollView>
   );
