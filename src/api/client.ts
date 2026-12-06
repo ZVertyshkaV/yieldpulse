@@ -12,6 +12,7 @@ import type {
   RawPosition,
 } from '../types';
 import { quotationToNumber } from '../utils/format';
+import { isCashPosition } from '../utils/instruments';
 
 // Актуальный домен API. Старые адреса tinkoff.ru перенаправляют сюда,
 // но напрямую надёжнее — без лишнего редиректа на каждом запросе.
@@ -63,9 +64,12 @@ export const describeError = (e: unknown): string => {
   if (axios.isAxiosError(e)) {
     const ax = e as AxiosError<{ message?: string; code?: number; description?: string }>;
     if (ax.code === 'ECONNABORTED' || /timeout/i.test(ax.message)) {
-      return 'сервер не ответил вовремя — проверьте интернет';
+      return 'сервер не ответил вовремя — попробуйте ещё раз';
     }
-    if (ax.code === 'ERR_NETWORK') return 'нет соединения с интернетом';
+    // Ошибка сети в RN почти всегда означает не «нет интернета», а сбой TLS/DNS
+    if (ax.code === 'ERR_NETWORK' || /network error/i.test(ax.message)) {
+      return 'не удалось установить защищённое соединение с сервером Т-Инвестиций (проверьте интернет или VPN)';
+    }
     const status = ax.response?.status;
     const code = Number(ax.response?.data?.code);
     if (ERROR_CODES[code]) return ERROR_CODES[code];
@@ -74,7 +78,7 @@ export const describeError = (e: unknown): string => {
     if (status && status >= 500) return 'сервер брокера временно недоступен';
     const msg = ax.response?.data?.message;
     if (msg) return msg;
-    return ax.message || 'сетевая ошибка';
+    return ax.message || 'ошибка запроса';
   }
   if (e instanceof Error) return e.message;
   return 'неизвестная ошибка';
@@ -125,12 +129,14 @@ export const pickAccount = (accounts: Account[]): Account | null => {
 type InstrumentKind = 'share' | 'bond' | 'etf' | 'currency' | 'futures' | 'option';
 
 const methodByKind: Record<InstrumentKind, { method: string; idField: string }> = {
-  share: { method: 'ShareBy', idField: 'figi' },
-  bond: { method: 'BondBy', idField: 'figi' },
-  etf: { method: 'EtfBy', idField: 'figi' },
-  currency: { method: 'CurrencyBy', idField: 'figi' },
-  futures: { method: 'FutureBy', idField: 'figi' },
-  option: { method: 'OptionBy', idField: 'figi' },
+  // Методы ...By на этом API недоступны (возвращают пустые поля или 400),
+  // поэтому используем полные списки инструментов с кэшем в памяти.
+  share: { method: 'Shares', idField: 'figi' },
+  bond: { method: 'Bonds', idField: 'figi' },
+  etf: { method: 'Etfs', idField: 'figi' },
+  currency: { method: 'Currencies', idField: 'figi' },
+  futures: { method: 'Futures', idField: 'figi' },
+  option: { method: 'Options', idField: 'figi' },
 };
 
 const kindByType = (type?: string): InstrumentKind | null => {
@@ -178,34 +184,70 @@ const metaToInfo = (kind: InstrumentKind, meta: InstrumentMeta): InstrumentInfo 
   };
 };
 
-// Подтягиваем тикер, название, лот и валюту, которых нет в ответе GetPortfolio
+// Кэш списков инструментов на время жизни приложения: справочники большие,
+// но меняются редко, а портфель обновляется часто.
+const instrumentsCache = new Map<string, Map<string, InstrumentInfo>>();
+
+const loadInstrumentDictionary = async (
+  token: string,
+  kind: InstrumentKind,
+): Promise<Map<string, InstrumentInfo>> => {
+  const cached = instrumentsCache.get(kind);
+  if (cached) return cached;
+
+  const { method } = methodByKind[kind];
+  const body: Record<string, unknown> = {};
+  const data = await post<Record<string, InstrumentInfo[]>>(
+    `/InstrumentsService/${method}`,
+    token,
+    body,
+  );
+
+  const listKey = method.charAt(0).toLowerCase() + method.slice(1);
+  const list: InstrumentInfo[] =
+    (data.instruments as InstrumentInfo[]) ?? (data[listKey] as InstrumentInfo[]) ?? [];
+
+  const map = new Map<string, InstrumentInfo>();
+  for (const item of list) {
+    if (!item) continue;
+    if (item.figi) map.set(item.figi, item);
+    if (item.uid) map.set(item.uid, item);
+  }
+  instrumentsCache.set(kind, map);
+  return map;
+};
+
+// Подтягиваем тикер, название, лот и валюту, которых нет в ответе GetPortfolio.
+// Берём из справочника — метод ...By на этом API отдаёт пустые значения.
 const fetchInstrumentInfo = async (
   token: string,
   position: RawPosition,
 ): Promise<InstrumentInfo | null> => {
   const kind = kindByType(position.instrumentType);
   if (!kind) return null;
-  const { method } = methodByKind[kind];
-  const idField = position.instrumentUid ? 'id' : 'figi';
-  const idType = position.instrumentUid ? 'INSTRUMENT_ID_TYPE_UID' : 'INSTRUMENT_ID_TYPE_FIGI';
-  const body: Record<string, unknown> = {
-    idType,
-    classCode: position.classCode || '',
-    [idField]: position.instrumentUid || position.figi,
-  };
   try {
-    const data = await post<InstrumentMeta>(`/InstrumentsService/${method}`, token, body);
-    return metaToInfo(kind, data);
+    const map = await loadInstrumentDictionary(token, kind);
+    const key = position.figi || position.instrumentUid;
+    if (key) {
+      const found = map.get(key) || (position.instrumentUid ? map.get(position.instrumentUid) : undefined);
+      if (found) return found;
+    }
   } catch {
-    // Название из GetPortfolio уже есть — тикер подтянем позже, ошибка не критична
-    return null;
+    // Справочник недоступен — приложение покажет тикер из GetPortfolio
   }
+  return null;
 };
 
 // ---------- Портфель ----------
 
 const posCurrency = (p: RawPosition): string =>
   p.currentPrice?.currency || p.averagePositionPrice?.currency || 'RUB';
+
+// Три буквы валюты → верхний регистр. API отдаёт "rub", приложению нужен "RUB".
+const normalizeCurrency = (c?: string): string => {
+  const v = (c || '').trim().toUpperCase();
+  return v.length === 3 ? v : '';
+};
 
 const buildPosition = (
   raw: RawPosition,
@@ -231,8 +273,12 @@ const buildPosition = (
   const invested = totalValue - yieldProfit;
 
   const figi = raw.figi || raw.instrumentUid || '';
-  const ticker = (info?.ticker || raw.ticker || '').toUpperCase();
-  const name = info?.name || raw.name || raw.ticker || figi || 'Без названия';
+  const rawTicker = info?.ticker || raw.ticker || '';
+  const ticker = rawTicker.toUpperCase();
+  const name = info?.name || raw.name || rawTicker || figi || 'Без названия';
+
+  // Остаток рублей приходит отдельной позицией без записи в справочниках
+  const cash = isCashPosition(figi, rawTicker, name);
 
   return {
     figi,
@@ -242,11 +288,11 @@ const buildPosition = (
     lot: info?.lot || 1,
     currentPrice,
     totalValue,
-    invested: Math.max(invested, 0),
-    yieldProfit,
-    yieldPercent: invested > 0 ? (yieldProfit / invested) * 100 : 0,
-    type: raw.instrumentType || '',
-    currency: info?.currency || posCurrency(raw),
+    invested: cash ? totalValue : Math.max(invested, 0),
+    yieldProfit: cash ? 0 : yieldProfit,
+    yieldPercent: cash || invested <= 0 ? 0 : (yieldProfit / invested) * 100,
+    type: raw.instrumentType || (cash ? 'currency' : ''),
+    currency: normalizeCurrency(info?.currency) || normalizeCurrency(posCurrency(raw)) || 'RUB',
     blocked: Boolean(raw.blocked),
   };
 };
@@ -335,7 +381,7 @@ export const fetchPortfolio = async (
     totalValue: +totalValue.toFixed(2),
     totalYield: +totalYield.toFixed(2),
     yieldPercent: investedTotal > 0 ? +((totalYield / investedTotal) * 100).toFixed(2) : 0,
-    currency: data.totalAmountPortfolio?.currency || section.currency || 'RUB',
+    currency: normalizeCurrency(data.totalAmountPortfolio?.currency) || normalizeCurrency(section.currency) || 'RUB',
     positions,
     accountId: acc.id,
     accountName: acc.name || acc.id,

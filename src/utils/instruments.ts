@@ -32,8 +32,18 @@ export const instrumentLabel = (type?: string): string => {
   return INSTRUMENT_LABELS[type] ?? INSTRUMENT_LABELS[type.toUpperCase()] ?? 'Инструмент';
 };
 
+// Признак денежной позиции, которой нет в справочниках валют.
+// Пример из реального портфеля: figi=RUB000UTSTOM, ticker=RUB000UTSTOM — остаток рублей.
+export const isCashPosition = (figi?: string, ticker?: string, name?: string): boolean => {
+  const f = (figi || '').toUpperCase();
+  const t = (ticker || '').toUpperCase();
+  const n = (name || '').toLowerCase();
+  if (f === 'RUB000UTSTOM' || t === 'RUB000UTSTOM') return true;
+  return n.includes('рубль') || n.includes('руб`)');
+};
+
 // К какой секции диаграммы отнести инструмент
 export const isCash = (type?: string): boolean => {
-  const t = (type || '').toUpperCase();
-  return t === 'INSTRUMENT_TYPE_CURRENCY' || t === 'CURRENCY' || t === 'INSTRUMENT_TYPE_BOND' || t === 'BOND';
+  const t = (type || '').toUpperCase().replace('INSTRUMENT_TYPE_', '');
+  return t === 'CURRENCY' || t === 'BOND';
 };

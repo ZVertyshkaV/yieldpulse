@@ -1,8 +1,8 @@
 {
   "expo": {
-    "name": "YieldPulse",
-    "slug": "yieldpulse",
-    "version": "1.0.0",
+    "name": "True Yieldi",
+    "slug": "true-yieldi",
+    "version": "1.0.1",
     "orientation": "portrait",
     "backgroundColor": "#0B0E11",
     "userInterfaceStyle": "dark",
@@ -13,8 +13,8 @@
       "backgroundColor": "#0B0E11"
     },
     "android": {
-      "package": "com.narezany.yieldpulse",
-      "versionCode": 1,
+      "package": "com.vertyshka.trueyieldi",
+      "versionCode": 2,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#0B0E11"
@@ -25,7 +25,8 @@
       "favicon": "./assets/favicon.png"
     },
     "plugins": [
-      "expo-secure-store"
+      "expo-secure-store",
+      "./plugins/with-russian-trusted-ca.js"
     ]
   }
 }

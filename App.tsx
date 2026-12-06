@@ -13,7 +13,7 @@ import { PortfolioScreen } from './src/screens/PortfolioScreen';
 import { AnalyticsScreen } from './src/screens/AnalyticsScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
 
-const APP_VERSION = '1.0.0';
+const APP_VERSION = '1.0.1';
 
 const TABS: Array<{ key: Tab; label: string; icon: string }> = [
   { key: 'portfolio', label: 'Портфель', icon: '\u25A0' },
@@ -176,7 +176,7 @@ const Root: React.FC = () => {
       <SafeAreaView edges={['top']} style={s.topSafe}>
         <View style={s.header}>
           <View style={s.logoMark} />
-          <Text style={s.logo}>YieldPulse</Text>
+          <Text style={s.logo}>True Yieldi</Text>
           <View style={{ flex: 1 }} />
           <View style={[s.statusDot, { backgroundColor: demo ? C.accent : C.green }]} />
           <Text style={s.statusText}>{demo ? 'демо' : 'live'}</Text>
