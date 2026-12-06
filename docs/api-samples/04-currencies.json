@@ -1,0 +1,160 @@
+{
+  "instruments": [
+    {
+      "figi": "BBG0013J7Y00",
+      "ticker": "KGSRUB_TOM",
+      "classCode": "CETS",
+      "isin": "",
+      "lot": 1000,
+      "currency": "rub",
+      "shortEnabledFlag": false,
+      "name": "Киргизский сом",
+      "exchange": "FX",
+      "nominal": {
+        "currency": "kgs",
+        "units": "100",
+        "nano": 0
+      },
+      "countryOfRisk": "",
+      "countryOfRiskName": "",
+      "tradingStatus": "SECURITY_TRADING_STATUS_NOT_AVAILABLE_FOR_TRADING",
+      "otcFlag": false,
+      "buyAvailableFlag": true,
+      "sellAvailableFlag": true,
+      "isoCurrencyName": "kgs",
+      "minPriceIncrement": {
+        "units": "0",
+        "nano": 2500000
+      },
+      "apiTradeAvailableFlag": true,
+      "uid": "984b69f9-f617-4a4b-92eb-826f6c68a19d",
+      "realExchange": "REAL_EXCHANGE_MOEX",
+      "positionUid": "18a88814-9e99-4c7e-ae30-c173e2078a61",
+      "requiredTests": [],
+      "assetUid": "eabf676b-ed21-40b0-a007-6331eb9c85de",
+      "forIisFlag": true,
+      "forQualInvestorFlag": false,
+      "weekendFlag": false,
+      "blockedTcaFlag": false,
+      "first1minCandleDate": "2022-11-03T11:57:00Z",
+      "first1dayCandleDate": "2022-11-03T07:00:00Z",
+      "brand": {
+        "logoName": "kgsrub.png",
+        "logoBaseColor": "#ff0000",
+        "textColor": "#ffffff"
+      }
+    },
+    {
+      "figi": "BBG0013J11P1",
+      "ticker": "TJSRUB_TOM",
+      "classCode": "CETS",
+      "isin": "",
+      "lot": 10000,
+      "currency": "rub",
+      "shortEnabledFlag": false,
+      "name": "Таджикский сомони",
+      "exchange": "FX",
+      "nominal": {
+        "currency": "tjs",
+        "units": "10",
+        "nano": 0
+      },
+      "countryOfRisk": "",
+      "countryOfRiskName": "",
+      "tradingStatus": "SECURITY_TRADING_STATUS_NOT_AVAILABLE_FOR_TRADING",
+      "otcFlag": false,
+      "buyAvailableFlag": true,
+      "sellAvailableFlag": true,
+      "isoCurrencyName": "tjs",
+      "minPriceIncrement": {
+        "units": "0",
+        "nano": 2500000
+      },
+      "apiTradeAvailableFlag": true,
+      "uid": "b16f3037-0910-4d3c-b688-124d96ff8558",
+      "realExchange": "REAL_EXCHANGE_MOEX",
+      "positionUid": "3ca4c3fb-a9ac-4426-ae21-1727c8d3c1e8",
+      "requiredTests": [],
+      "assetUid": "767421bd-eabf-4d75-b099-627b24e1bc81",
+      "forIisFlag": true,
+      "forQualInvestorFlag": false,
+      "weekendFlag": false,
+      "blockedTcaFlag": false,
+      "first1minCandleDate": "2022-11-07T10:29:00Z",
+      "first1dayCandleDate": "2022-11-07T07:00:00Z",
+      "brand": {
+        "logoName": "tjsrub.png",
+        "logoBaseColor": "#006600",
+        "textColor": "#ffffff"
+      }
+    },
+    {
+      "figi": "BBG000VJ5YR4",
+      "ticker": "GLDRUB_TOM",
+      "classCode": "CETS",
+      "isin": "",
+      "lot": 1,
+      "currency": "rub",
+      "dlong": {
+        "units": "0",
+        "nano": 250000000
+      },
+      "dshort": {
+        "units": "0",
+        "nano": 350000000
+      },
+      "dlongMin": {
+        "units": "0",
+        "nano": 200000000
+      },
+      "dshortMin": {
+        "units": "0",
+        "nano": 300000000
+      },
+      "shortEnabledFlag": true,
+      "name": "Золото",
+      "exchange": "FX_MTL",
+      "nominal": {
+        "currency": "xau",
+        "units": "1",
+        "nano": 0
+      },
+      "countryOfRisk": "RU",
+      "countryOfRiskName": "Российская Федерация",
+      "tradingStatus": "SECURITY_TRADING_STATUS_NOT_AVAILABLE_FOR_TRADING",
+      "otcFlag": false,
+      "buyAvailableFlag": true,
+      "sellAvailableFlag": true,
+      "isoCurrencyName": "xau",
+      "minPriceIncrement": {
+        "units": "0",
+        "nano": 500000000
+      },
+      "apiTradeAvailableFlag": true,
+      "uid": "258e2b93-54e8-4f2d-ba3d-a507c47e3ae2",
+      "realExchange": "REAL_EXCHANGE_MOEX",
+      "positionUid": "cf4fde41-c553-415c-82a6-cd2cdffd5e27",
+      "requiredTests": [],
+      "assetUid": "21f7e66e-2209-48f7-9fb8-04ea969f7244",
+      "forIisFlag": true,
+      "forQualInvestorFlag": false,
+      "weekendFlag": false,
+      "blockedTcaFlag": false,
+      "first1minCandleDate": "2018-03-07T21:54:00Z",
+      "first1dayCandleDate": "2018-03-07T07:00:00Z",
+      "brand": {
+        "logoName": "Gold1.png",
+        "logoBaseColor": "#be9b5c",
+        "textColor": "#ffffff"
+      },
+      "dlongClient": {
+        "units": "0",
+        "nano": 331500000
+      },
+      "dshortClient": {
+        "units": "0",
+        "nano": 522200000
+      }
+    }
+  ]
+}

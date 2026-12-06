@@ -1,0 +1,13 @@
+{
+  "accounts": [
+    {
+      "id": "2025054091",
+      "type": "ACCOUNT_TYPE_TINKOFF",
+      "name": "Пассивный Расход",
+      "status": "ACCOUNT_STATUS_OPEN",
+      "openedDate": "2026-07-30T00:00:00Z",
+      "closedDate": "1970-01-01T00:00:00Z",
+      "accessLevel": "ACCOUNT_ACCESS_LEVEL_READ_ONLY"
+    }
+  ]
+}

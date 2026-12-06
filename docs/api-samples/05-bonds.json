@@ -1,0 +1,294 @@
+{
+  "instruments": [
+    {
+      "figi": "BBG00XH4W3N3",
+      "ticker": "RU000A101RZ3",
+      "classCode": "TQCB",
+      "isin": "RU000A101RZ3",
+      "lot": 1,
+      "currency": "rub",
+      "dlong": {
+        "units": "0",
+        "nano": 285700000
+      },
+      "dlongMin": {
+        "units": "0",
+        "nano": 250000000
+      },
+      "shortEnabledFlag": false,
+      "name": "Республика Казахстан 11",
+      "exchange": "moex_weekend_plus_bonds",
+      "couponQuantityPerYear": 2,
+      "maturityDate": "2030-09-11T00:00:00Z",
+      "nominal": {
+        "currency": "rub",
+        "units": "1000",
+        "nano": 0
+      },
+      "initialNominal": {
+        "currency": "rub",
+        "units": "1000",
+        "nano": 0
+      },
+      "stateRegDate": "2020-07-16T00:00:00Z",
+      "placementDate": "2020-09-23T00:00:00Z",
+      "placementPrice": {
+        "currency": "",
+        "units": "0",
+        "nano": 0
+      },
+      "aciValue": {
+        "currency": "rub",
+        "units": "15",
+        "nano": 920000000
+      },
+      "countryOfRisk": "KZ",
+      "countryOfRiskName": "Республика Казахстан",
+      "sector": "government",
+      "issueKind": "non_documentary",
+      "issueSize": "10000000",
+      "issueSizePlan": "10000000",
+      "tradingStatus": "SECURITY_TRADING_STATUS_NOT_AVAILABLE_FOR_TRADING",
+      "otcFlag": false,
+      "buyAvailableFlag": true,
+      "sellAvailableFlag": true,
+      "floatingCouponFlag": false,
+      "perpetualFlag": false,
+      "amortizationFlag": false,
+      "minPriceIncrement": {
+        "units": "0",
+        "nano": 10000000
+      },
+      "apiTradeAvailableFlag": true,
+      "uid": "2dd3b003-aca2-4920-89ce-8d827c637372",
+      "realExchange": "REAL_EXCHANGE_MOEX",
+      "positionUid": "2c354d2c-98d0-4705-8370-92e604e31ece",
+      "assetUid": "28887b0a-20a8-409d-b895-e9831a56152e",
+      "requiredTests": [],
+      "forIisFlag": false,
+      "forQualInvestorFlag": false,
+      "weekendFlag": false,
+      "blockedTcaFlag": false,
+      "subordinatedFlag": false,
+      "liquidityFlag": true,
+      "first1minCandleDate": "2020-09-23T11:09:00Z",
+      "first1dayCandleDate": "2020-09-23T07:00:00Z",
+      "riskLevel": "RISK_LEVEL_MODERATE",
+      "brand": {
+        "logoName": "RU000A101RP4.png",
+        "logoBaseColor": "#000000",
+        "textColor": "#ffffff"
+      },
+      "bondType": "BOND_TYPE_UNSPECIFIED",
+      "dlongClient": {
+        "units": "0",
+        "nano": 375600000
+      },
+      "ratings": []
+    },
+    {
+      "figi": "TCS00A10BW88",
+      "ticker": "RU000A10BW88",
+      "classCode": "TQCB",
+      "isin": "RU000A10BW88",
+      "lot": 1,
+      "currency": "rub",
+      "shortEnabledFlag": false,
+      "name": "АйДи Коллект 001P-05",
+      "exchange": "moex_weekend_plus_bonds",
+      "couponQuantityPerYear": 12,
+      "maturityDate": "2029-06-06T00:00:00Z",
+      "nominal": {
+        "currency": "rub",
+        "units": "1000",
+        "nano": 0
+      },
+      "initialNominal": {
+        "currency": "rub",
+        "units": "1000",
+        "nano": 0
+      },
+      "stateRegDate": "2025-06-16T00:00:00Z",
+      "placementDate": "2025-06-27T00:00:00Z",
+      "placementPrice": {
+        "currency": "rub",
+        "units": "1000",
+        "nano": 0
+      },
+      "aciValue": {
+        "currency": "rub",
+        "units": "13",
+        "nano": 140000000
+      },
+      "countryOfRisk": "",
+      "countryOfRiskName": "",
+      "sector": "financial",
+      "issueKind": "non_documentary",
+      "issueSize": "750000",
+      "issueSizePlan": "750000",
+      "tradingStatus": "SECURITY_TRADING_STATUS_NOT_AVAILABLE_FOR_TRADING",
+      "otcFlag": false,
+      "buyAvailableFlag": true,
+      "sellAvailableFlag": true,
+      "floatingCouponFlag": false,
+      "perpetualFlag": false,
+      "amortizationFlag": false,
+      "minPriceIncrement": {
+        "units": "0",
+        "nano": 10000000
+      },
+      "apiTradeAvailableFlag": true,
+      "uid": "04842d34-6354-4ffd-9448-03a452e4c248",
+      "realExchange": "REAL_EXCHANGE_MOEX",
+      "positionUid": "793543f1-d28e-42b6-8132-02aa7f120d86",
+      "assetUid": "b93ca73c-15bb-4179-a5c8-4cbf3998154e",
+      "requiredTests": [],
+      "forIisFlag": true,
+      "forQualInvestorFlag": false,
+      "weekendFlag": false,
+      "blockedTcaFlag": false,
+      "subordinatedFlag": false,
+      "liquidityFlag": true,
+      "first1minCandleDate": "2025-06-27T13:30:00Z",
+      "first1dayCandleDate": "2025-06-27T00:00:00Z",
+      "riskLevel": "RISK_LEVEL_HIGH",
+      "brand": {
+        "logoName": "RU000A103HG0.png",
+        "logoBaseColor": "#000000",
+        "textColor": "#ffffff"
+      },
+      "bondType": "BOND_TYPE_UNSPECIFIED",
+      "callDate": "2027-06-17T00:00:00Z",
+      "ratings": []
+    },
+    {
+      "figi": "TCS00A10DT08",
+      "ticker": "RU000A10DT08",
+      "classCode": "TQCB",
+      "isin": "RU000A10DT08",
+      "lot": 1,
+      "currency": "rub",
+      "dlong": {
+        "units": "0",
+        "nano": 370000000
+      },
+      "dlongMin": {
+        "units": "0",
+        "nano": 333300000
+      },
+      "shortEnabledFlag": false,
+      "name": "Газпром капитал БО-003Р-20",
+      "exchange": "moex_weekend_plus_bonds",
+      "couponQuantityPerYear": 12,
+      "maturityDate": "2029-02-27T00:00:00Z",
+      "nominal": {
+        "currency": "cny",
+        "units": "1000",
+        "nano": 0
+      },
+      "initialNominal": {
+        "currency": "cny",
+        "units": "1000",
+        "nano": 0
+      },
+      "stateRegDate": "2025-12-04T00:00:00Z",
+      "placementDate": "2025-12-15T00:00:00Z",
+      "placementPrice": {
+        "currency": "",
+        "units": "0",
+        "nano": 0
+      },
+      "aciValue": {
+        "currency": "cny",
+        "units": "5",
+        "nano": 680000000
+      },
+      "countryOfRisk": "RU",
+      "countryOfRiskName": "Российская Федерация",
+      "sector": "financial",
+      "issueKind": "non_documentary",
+      "issueSize": "3000000",
+      "issueSizePlan": "3000000",
+      "tradingStatus": "SECURITY_TRADING_STATUS_NOT_AVAILABLE_FOR_TRADING",
+      "otcFlag": false,
+      "buyAvailableFlag": true,
+      "sellAvailableFlag": true,
+      "floatingCouponFlag": false,
+      "perpetualFlag": false,
+      "amortizationFlag": false,
+      "minPriceIncrement": {
+        "units": "0",
+        "nano": 100000
+      },
+      "apiTradeAvailableFlag": true,
+      "uid": "8a559159-c5bf-490c-a8a7-58b2f0094189",
+      "realExchange": "REAL_EXCHANGE_MOEX",
+      "positionUid": "c19ece58-572c-4509-b2b4-1b9883dcba84",
+      "assetUid": "4a1b4a36-4902-470b-9ca2-8a5744334a60",
+      "requiredTests": [],
+      "forIisFlag": true,
+      "forQualInvestorFlag": false,
+      "weekendFlag": false,
+      "blockedTcaFlag": false,
+      "subordinatedFlag": false,
+      "liquidityFlag": true,
+      "first1minCandleDate": "2025-12-15T11:45:00Z",
+      "first1dayCandleDate": "2025-12-15T00:00:00Z",
+      "riskLevel": "RISK_LEVEL_MODERATE",
+      "brand": {
+        "logoName": "RU0007661625.png",
+        "logoBaseColor": "#117cbf",
+        "textColor": "#ffffff"
+      },
+      "bondType": "BOND_TYPE_REPLACED",
+      "dlongClient": {
+        "units": "0",
+        "nano": 476300000
+      },
+      "ratings": [
+        {
+          "agencyName": "АКРА",
+          "ratingLevel": "AAA",
+          "ratingDate": "2026-06-29T00:00:00Z",
+          "forecast": "",
+          "isUnderWatch": false
+        },
+        {
+          "agencyName": "Эксперт РА",
+          "ratingLevel": "AAA",
+          "ratingDate": "2026-06-22T00:00:00Z",
+          "forecast": "",
+          "isUnderWatch": false
+        },
+        {
+          "agencyName": "Эксперт РА",
+          "ratingLevel": "AAA",
+          "ratingDate": "2025-12-15T00:00:00Z",
+          "forecast": "",
+          "isUnderWatch": false
+        },
+        {
+          "agencyName": "АКРА",
+          "ratingLevel": "AAA",
+          "ratingDate": "2025-12-15T00:00:00Z",
+          "forecast": "",
+          "isUnderWatch": false
+        },
+        {
+          "agencyName": "Эксперт РА",
+          "ratingLevel": "AAA",
+          "ratingDate": "2025-12-10T00:00:00Z",
+          "forecast": "",
+          "isUnderWatch": false
+        },
+        {
+          "agencyName": "АКРА",
+          "ratingLevel": "AAA",
+          "ratingDate": "2025-12-10T00:00:00Z",
+          "forecast": "",
+          "isUnderWatch": false
+        }
+      ]
+    }
+  ]
+}
