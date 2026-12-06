@@ -33,7 +33,7 @@ import { PortfolioScreen } from './src/screens/PortfolioScreen';
 import { AnalyticsScreen } from './src/screens/AnalyticsScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
 
-const APP_VERSION = '1.5.0';
+const APP_VERSION = '1.6.0';
 const REFRESH_THROTTLE_MS = 10000;
 const AUTO_REFRESH_MS = 60000;
 

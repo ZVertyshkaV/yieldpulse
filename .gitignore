@@ -1,16 +1,52 @@
+# === Зависимости ===
 node_modules/
+
+# === Expo ===
 .expo/
+.expo-shared/
+
+# === Android ===
 android/
+!android/gradlew
+!android/gradlew.bat
+!android/gradle.properties
+!android/settings.gradle
+!android/build.gradle
+
+# === iOS ===
 ios/
+
+# === Build artifacts ===
 dist/
-*.log
 *.apk
 *.aab
-debug.keystore
-yieldpulse-upload.keystore
-keystore.properties
+*.ipa
+*.idsig
+
+# === Локальные настройки ===
+*.log
 local.properties
-# Ключ подписи не должен попадать в репозиторий ни при каких условиях
-keystore/
-*.jks
+keystore.properties
 *.keystore
+*.jks
+keystore/
+
+# === IDE ===
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# === OS ===
+.DS_Store
+Thumbs.db
+
+# === Секреты ===
+.env
+.env.local
+.env.*.local
+
+# === Временные файлы ===
+*.tmp
+*.temp
+.cache/
