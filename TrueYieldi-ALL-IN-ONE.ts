@@ -1,6 +1,6 @@
-// ============================================================================
+// ==============================================================================
 // True Yieldi — ВЕСЬ КОД ПРИЛОЖЕНИЯ В ОДНОМ ФАЙЛЕ
-// ============================================================================
+// ==============================================================================
 //
 // Приложение для просмотра портфеля Т-Инвестиций (T-Invest API).
 // Стек: React Native 0.88.1 + Expo SDK 58.1.1 + TypeScript 6.
@@ -10,27 +10,30 @@
 // разбивку: каждая секция — это файл по указанному пути.
 //
 // ОГЛАВЛЕНИЕ:
-//   1. src/types.ts                  — типы данных
-//   2. src/theme.ts                  — цвета
-//   3. src/utils/format.ts           — форматирование денег и дат
-//   4. src/utils/instruments.ts      — типы инструментов
-//   5. src/api/mock.ts               — демо-данные
-//   6. src/api/storage.ts            — хранилище токена
-//   7. src/api/client.ts             — ВЕСЬ СЕТЕВОЙ СЛОЙ T-INVEST
-//   8. src/styles.ts                 — стили
-//   9. src/components/ui.tsx         — Pill, Sparkline, Donut
-//  10. src/screens/PortfolioScreen.tsx
-//  11. src/screens/AnalyticsScreen.tsx
-//  12. src/screens/SettingsScreen.tsx
-//  13. App.tsx                       — корень приложения
-//  14. index.ts                      — точка входа
-//  15. src/api/crypto.ts             — CoinGecko: BTC/ETH, кэш 60 с
-//  16. src/components/Crypto.tsx     — блок криптовалют
-//  17. src/screens/PositionDetail.tsx — детали позиции
+//   1. src/types.ts
+//   2. src/theme.ts
+//   3. src/utils/format.ts
+//   4. src/utils/instruments.ts
+//   5. src/api/mock.ts
+//   6. src/api/storage.ts
+//   7. src/api/client.ts
+//   8. src/styles.ts
+//   9. src/components/ui.tsx
+//   10. src/screens/PortfolioScreen.tsx
+//   11. src/screens/AnalyticsScreen.tsx
+//   12. src/screens/SettingsScreen.tsx
+//   13. App.tsx
+//   14. index.ts
+//   15. src/api/crypto.ts
+//   16. src/components/Crypto.tsx
+//   17. src/screens/PositionDetail.tsx
+//   18. src/components/Dialog.tsx
+//   19. src/legal.ts
 
-// ============================================================================
+// ==============================================================================
 // 1. src/types.ts
-// ============================================================================
+// ==============================================================================
+
 // Общие типы данных приложения
 export interface Quotation {
   units?: string | number;
@@ -148,6 +151,9 @@ export type ThemeMode = 'dark' | 'light' | 'system' | 'glass';
 export type AccentKey = 'gold' | 'green' | 'blue' | 'purple' | 'red' | 'orange' | 'teal' | 'pink';
 export type TextSize = 'small' | 'normal' | 'large';
 
+// Сортировка списка позиций
+export type SortBy = 'value' | 'yield' | 'name' | 'type';
+
 // Настройки приложения, хранятся в AsyncStorage
 export interface Prefs {
   defaultPeriod: ChartPeriod;
@@ -160,11 +166,37 @@ export interface Prefs {
   accent: AccentKey;
   textSize: TextSize;
   tabOrder: Tab[];
+  // Сортировка и фильтры списка позиций (новые в 1.6)
+  sortBy: SortBy;
+  // Показывать только позиции в плюсе или только в минусе; null — все
+  profitFilter: 'all' | 'profit' | 'loss';
+  // Поиск по тикеру или названию
+  search: string;
+  // Компактный режим списка позиций
+  compactMode: boolean;
+}
+
+// Дни до выплаты (купон/дивиденд/погашение)
+export interface PaymentEvent {
+  figi: string;
+  ticker: string;
+  name: string;
+  // Дата события, мс
+  date: number;
+  // Сумма выплаты на одну бумагу, если известна
+  amountPerUnit?: number;
+  // Всего к получению на текущее количество, если известно
+  totalAmount?: number;
+  currency: string;
+  kind: 'coupon' | 'dividend' | 'amortization' | 'maturity';
 }
 
 // ============================================================================
+
+// ==============================================================================
 // 2. src/theme.ts
-// ============================================================================
+// ==============================================================================
+
 // Цвета и константы оформления. C — текущая палитра: её меняет applyTheme (styles.ts)
 export type Palette = {
   bg: string;
@@ -216,8 +248,11 @@ export const C: Palette = buildPalette(true, ACCENTS.gold);
 export const PALETTE = ['#FCD535', '#0ECB81', '#3B82F6', '#A855F7', '#F97316', '#14B8A6', '#EC4899', '#F6465D'];
 
 // ============================================================================
+
+// ==============================================================================
 // 3. src/utils/format.ts
-// ============================================================================
+// ==============================================================================
+
 // Утилиты форматирования чисел и денег
 import type { MoneyValue, Quotation } from '../types';
 
@@ -252,6 +287,17 @@ export const fmt = (n: number, digits = 2): string => {
   return (neg ? '\u2212' : '') + body;
 };
 
+/** Короткий формат для больших сумм: 1,2 млн / 350 тыс / 12 345 */
+export const fmtShort = (n: number): string => {
+  const v = Number.isFinite(n) ? n : 0;
+  const abs = Math.abs(v);
+  const sign = v < 0 ? '\u2212' : '';
+  if (abs >= 1_000_000_000) return `${sign}${fmt(abs / 1_000_000_000, 1)} млрд`;
+  if (abs >= 1_000_000) return `${sign}${fmt(abs / 1_000_000, 2)} млн`;
+  if (abs >= 10_000) return `${sign}${fmt(abs / 1_000, 0)} тыс`;
+  return fmt(v, 0);
+};
+
 const CURRENCY_SIGNS: Record<string, string> = {
   RUB: '\u20BD',
   USD: '$',
@@ -260,6 +306,17 @@ const CURRENCY_SIGNS: Record<string, string> = {
   CNY: '\u00A5',
   HKD: 'HK$',
   KZT: '\u20B8',
+  TRY: '\u20BA',
+  CHF: 'Fr',
+  JPY: '\u00A5',
+  BYN: 'Br',
+  UAH: '\u20B4',
+  GEL: '\u20BE',
+  AMD: '\u058F',
+  UZS: "so'm",
+  KGS: 'с',
+  AZN: '\u20BC',
+  MDL: 'L',
 };
 
 export const currencySign = (code?: string): string =>
@@ -268,10 +325,18 @@ export const currencySign = (code?: string): string =>
 export const money = (n: number, digits = 2, currency = 'RUB'): string =>
   `${fmt(n, digits)} ${currencySign(currency)}`.trim();
 
+/** Компактные деньги: «1,24 млн ₽» вместо «1 234 567 ₽» */
+export const moneyShort = (n: number, currency = 'RUB'): string =>
+  `${fmtShort(n)} ${currencySign(currency)}`.trim();
+
 export const signedPct = (n: number): string => {
   const v = Number.isFinite(n) ? n : 0;
   return `${v > 0 ? '+' : ''}${fmt(v, 2)}%`;
 };
+
+/** Процент без знака плюс, для нейтральных значений */
+export const pct = (n: number, digits = 1): string =>
+  `${fmt(Number.isFinite(n) ? n : 0, digits)}%`;
 
 export const clock = (ts: number | null): string => {
   if (!ts) return '—';
@@ -287,6 +352,51 @@ export const dateTime = (ts: number | null): string => {
   return `${p(d.getDate())}.${p(d.getMonth() + 1)} ${p(d.getHours())}:${p(d.getMinutes())}`;
 };
 
+/** Только дата: 06.12.2026 */
+export const dateOnly = (ts: number | null): string => {
+  if (!ts) return '—';
+  const d = new Date(ts);
+  const p = (x: number) => String(x).padStart(2, '0');
+  return `${p(d.getDate())}.${p(d.getMonth() + 1)}.${d.getFullYear()}`;
+};
+
+const MONTHS_SHORT = ['янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
+
+/** Дата словами: «6 дек 2026» */
+export const dateRu = (ts: number | null): string => {
+  if (!ts) return '—';
+  const d = new Date(ts);
+  return `${d.getDate()} ${MONTHS_SHORT[d.getMonth()]} ${d.getFullYear()}`;
+};
+
+const MONTHS_FULL = [
+  'января', 'февраля', 'марта', 'апреля', 'мая', 'июня',
+  'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря',
+];
+
+/** «6 декабря 2026 г.» */
+export const dateLong = (ts: number | null): string => {
+  if (!ts) return '—';
+  const d = new Date(ts);
+  return `${d.getDate()} ${MONTHS_FULL[d.getMonth()]} ${d.getFullYear()} г.`;
+};
+
+/** «обновлено 2 мин назад» */
+export const ago = (ts: number | null): string => {
+  if (!ts) return '—';
+  const diff = Date.now() - ts;
+  if (diff < 0) return 'только что';
+  const sec = Math.floor(diff / 1000);
+  if (sec < 60) return 'только что';
+  const min = Math.floor(sec / 60);
+  if (min < 60) return `${min} ${plural(min, ['минуту', 'минуты', 'минут'])} назад`;
+  const hours = Math.floor(min / 60);
+  if (hours < 24) return `${hours} ${plural(hours, ['час', 'часа', 'часов'])} назад`;
+  const days = Math.floor(hours / 24);
+  if (days < 30) return `${days} ${plural(days, ['день', 'дня', 'дней'])} назад`;
+  return dateRu(ts);
+};
+
 // Склонение слова по числу: plural(5, ['позиция', 'позиции', 'позиций'])
 export const plural = (n: number, forms: [string, string, string]): string => {
   const abs = Math.abs(Math.trunc(n)) % 100;
@@ -297,9 +407,26 @@ export const plural = (n: number, forms: [string, string, string]): string => {
   return forms[2];
 };
 
+/** Дней до даты (может быть отрицательным) */
+export const daysUntil = (ts: number): number =>
+  Math.ceil((ts - Date.now()) / 86_400_000);
+
+/** «через 5 дней» / «просрочено на 3 дня» */
+export const daysPhrase = (days: number): string => {
+  if (days < 0) {
+    const n = -days;
+    return `просрочено на ${n} ${plural(n, ['день', 'дня', 'дней'])}`;
+  }
+  if (days === 0) return 'сегодня';
+  return `через ${days} ${plural(days, ['день', 'дня', 'дней'])}`;
+};
+
 // ============================================================================
+
+// ==============================================================================
 // 4. src/utils/instruments.ts
-// ============================================================================
+// ==============================================================================
+
 // Определения типов инструментов T-Invest API.
 // Поле positions[].instrumentType в ответе GetPortfolio — строка с именем enum
 // (INSTRUMENT_TYPE_SHARE и т.д.), поэтому маппим по полному имени.
@@ -334,6 +461,45 @@ export const instrumentLabel = (type?: string): string => {
   return INSTRUMENT_LABELS[type] ?? INSTRUMENT_LABELS[type.toUpperCase()] ?? 'Инструмент';
 };
 
+// Короткие иконки для компактного списка
+const INSTRUMENT_ICONS: Record<string, string> = {
+  SHARE: '📈',
+  BOND: '📜',
+  CURRENCY: '💵',
+  ETF: '📦',
+  FUTURES: '⏳',
+  OPTION: '🎲',
+  SP: '🧩',
+  INDEX: '📊',
+  COMMODITY: '🛢',
+  DFA: '₿',
+};
+
+/** Эмодзи-иконка типа бумаги — для компактного режима списка */
+export const instrumentIcon = (type?: string): string => {
+  const key = (type || '').toUpperCase().replace('INSTRUMENT_TYPE_', '');
+  return INSTRUMENT_ICONS[key] ?? '•';
+};
+
+/** Нормализованный ключ типа без префикса enum */
+export const instrumentKind = (type?: string): string =>
+  (type || '').toUpperCase().replace('INSTRUMENT_TYPE_', '');
+
+/** Это акция? */
+export const isShare = (type?: string): boolean => instrumentKind(type) === 'SHARE';
+
+/** Это облигация? */
+export const isBond = (type?: string): boolean => instrumentKind(type) === 'BOND';
+
+/** Это фонд? */
+export const isEtf = (type?: string): boolean => instrumentKind(type) === 'ETF';
+
+/** Это фьючерс или опцион? */
+export const isDerivative = (type?: string): boolean => {
+  const k = instrumentKind(type);
+  return k === 'FUTURES' || k === 'OPTION';
+};
+
 // Признак денежной позиции, которой нет в справочниках валют.
 // Пример из реального портфеля: figi=RUB000UTSTOM, ticker=RUB000UTSTOM — остаток рублей.
 export const isCashPosition = (figi?: string, ticker?: string, name?: string): boolean => {
@@ -346,13 +512,31 @@ export const isCashPosition = (figi?: string, ticker?: string, name?: string): b
 
 // К какой секции диаграммы отнести инструмент
 export const isCash = (type?: string): boolean => {
-  const t = (type || '').toUpperCase().replace('INSTRUMENT_TYPE_', '');
+  const t = instrumentKind(type);
   return t === 'CURRENCY' || t === 'BOND';
 };
 
+// Цвет сектора для кольцевой диаграммы
+const SECTOR_COLORS: Record<string, string> = {
+  SHARE: '#E8B44C',
+  BOND: '#4C9BE8',
+  ETF: '#6BCB77',
+  CURRENCY: '#A8B4C0',
+  FUTURES: '#C77DFF',
+  OPTION: '#FF8C42',
+  SP: '#4ECDC4',
+  DFA: '#F7931A',
+};
+
+export const instrumentColor = (type?: string, fallback = '#8B95A5'): string =>
+  SECTOR_COLORS[instrumentKind(type)] ?? fallback;
+
 // ============================================================================
+
+// ==============================================================================
 // 5. src/api/mock.ts
-// ============================================================================
+// ==============================================================================
+
 // Демо-данные для показа приложения без токена
 import type { Portfolio, Position } from '../types';
 
@@ -413,17 +597,19 @@ export const getMockPortfolio = (): Portfolio => {
 };
 
 // ============================================================================
+
+// ==============================================================================
 // 6. src/api/storage.ts
-// ============================================================================
+// ==============================================================================
+
 // Хранилище: токен — в защищённом хранилище, настройки — в AsyncStorage.
 import * as SecureStore from 'expo-secure-store';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-import type { AccentKey, ChartPeriod, Prefs, Tab, TextSize, ThemeMode } from '../types';
-import { ACCENTS } from '../theme';
+import type { Prefs } from '../types';
 
 const TOKEN_KEY = 'tinkoff_readonly_token';
-const PREFS_KEY = 'prefs-v1';
+const PREFS_KEY = 'prefs-v2';
 
 export const saveToken = (token: string): Promise<void> =>
   SecureStore.setItemAsync(TOKEN_KEY, token.trim(), {
@@ -452,42 +638,59 @@ export const DEFAULT_PREFS: Prefs = {
   accent: 'gold',
   textSize: 'normal',
   tabOrder: ['portfolio', 'analytics', 'settings'],
+  sortBy: 'value',
+  profitFilter: 'all',
+  search: '',
+  compactMode: false,
 };
 
-const VALID_PERIODS: ChartPeriod[] = [7, 30, 90];
-const VALID_TABS: Tab[] = ['portfolio', 'analytics', 'settings'];
-const VALID_THEMES: ThemeMode[] = ['dark', 'light', 'system', 'glass'];
-const VALID_TEXT: TextSize[] = ['small', 'normal', 'large'];
+// Валидаторы для полей нового формата — чтобы старые сохранения не ломали типы
+const VALID_THEMES = ['dark', 'light', 'system', 'glass'] as const;
+const VALID_ACCENTS = ['gold', 'green', 'blue', 'purple', 'red', 'orange', 'teal', 'pink'] as const;
+const VALID_TEXT_SIZES = ['small', 'normal', 'large'] as const;
+const VALID_SORT = ['value', 'yield', 'name', 'type'] as const;
+const VALID_PROFIT_FILTER = ['all', 'profit', 'loss'] as const;
+const VALID_PERIODS = [7, 30, 90] as const;
+
+const oneOf = <T,>(value: unknown, allowed: readonly T[], fallback: T): T =>
+  allowed.includes(value as T) ? (value as T) : fallback;
 
 export const loadPrefs = async (): Promise<Prefs> => {
-  const fallback = (): Prefs => ({ ...DEFAULT_PREFS, tabOrder: [...DEFAULT_PREFS.tabOrder] });
   try {
-    const raw = await AsyncStorage.getItem(PREFS_KEY);
-    if (!raw) return fallback();
-    const parsed = JSON.parse(raw) as Partial<Prefs>;
-    const p: Prefs = { ...DEFAULT_PREFS, ...parsed };
-
-    if (!VALID_PERIODS.includes(p.defaultPeriod)) p.defaultPeriod = DEFAULT_PREFS.defaultPeriod;
-    p.hideBelow = Number.isFinite(p.hideBelow) && p.hideBelow >= 0 ? Math.floor(p.hideBelow) : 0;
-    p.showBlocked = Boolean(p.showBlocked);
-    p.refreshOnOpen = Boolean(p.refreshOnOpen);
-    p.autoRefresh = Boolean(p.autoRefresh);
-    if (!VALID_THEMES.includes(p.themeMode)) p.themeMode = DEFAULT_PREFS.themeMode;
-    if (!VALID_TEXT.includes(p.textSize)) p.textSize = DEFAULT_PREFS.textSize;
-    if (!Object.prototype.hasOwnProperty.call(ACCENTS, p.accent)) p.accent = DEFAULT_PREFS.accent;
-
-    // Вкладки должны быть ровно три, без дублей и с известными ключами.
-    if (
-      !Array.isArray(p.tabOrder) ||
-      p.tabOrder.length !== VALID_TABS.length ||
-      p.tabOrder.some((t) => !VALID_TABS.includes(t)) ||
-      new Set(p.tabOrder).size !== VALID_TABS.length
-    ) {
-      p.tabOrder = [...DEFAULT_PREFS.tabOrder];
+    // Пробуем новый ключ, затем миграция со старого
+    let raw = await AsyncStorage.getItem(PREFS_KEY);
+    if (!raw) {
+      const legacy = await AsyncStorage.getItem('prefs-v1');
+      if (legacy) {
+        raw = legacy;
+        // Переносим в новый ключ и удаляем старый
+        await AsyncStorage.setItem(PREFS_KEY, legacy).catch(() => undefined);
+        await AsyncStorage.removeItem('prefs-v1').catch(() => undefined);
+      }
     }
-    return p;
+    if (!raw) return DEFAULT_PREFS;
+
+    const parsed = JSON.parse(raw) as Partial<Prefs>;
+    const merged: Prefs = { ...DEFAULT_PREFS, ...parsed };
+
+    // Чистим поля от невалидных значений
+    merged.defaultPeriod = oneOf(merged.defaultPeriod, VALID_PERIODS, 30);
+    merged.themeMode = oneOf(merged.themeMode, VALID_THEMES, 'dark');
+    merged.accent = oneOf(merged.accent, VALID_ACCENTS, 'gold');
+    merged.textSize = oneOf(merged.textSize, VALID_TEXT_SIZES, 'normal');
+    merged.sortBy = oneOf(merged.sortBy, VALID_SORT, 'value');
+    merged.profitFilter = oneOf(merged.profitFilter, VALID_PROFIT_FILTER, 'all');
+    merged.search = typeof merged.search === 'string' ? merged.search : '';
+    merged.compactMode = merged.compactMode === true;
+    merged.hideBelow = Number.isFinite(merged.hideBelow) ? merged.hideBelow : 0;
+
+    // Порядок вкладок должен содержать все три вкладки
+    if (!Array.isArray(merged.tabOrder) || merged.tabOrder.length !== 3) {
+      merged.tabOrder = DEFAULT_PREFS.tabOrder;
+    }
+    return merged;
   } catch {
-    return fallback();
+    return DEFAULT_PREFS;
   }
 };
 
@@ -499,9 +702,20 @@ export const savePrefs = async (prefs: Prefs): Promise<void> => {
   }
 };
 
+/** Полное удаление локальных данных (токен + настройки) */
+export const clearAll = async (): Promise<void> => {
+  await Promise.all([
+    removeToken().catch(() => undefined),
+    AsyncStorage.multiRemove([PREFS_KEY, 'prefs-v1']).catch(() => undefined),
+  ]);
+};
+
 // ============================================================================
+
+// ==============================================================================
 // 7. src/api/client.ts  <<< ГЛАВНЫЙ ФАЙЛ: сеть и логика T-Invest
-// ============================================================================
+// ==============================================================================
+
 // Клиент T-Invest API (Т-Инвестиции)
 // REST поверх gRPC-контрактов: POST {база}/{Сервис}/{Метод} с JSON-телом.
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -616,20 +830,53 @@ const toApiError = (e: unknown): ApiError => {
 // Универсальный POST к любому сервису API по абсолютному адресу.
 // Абсолютный URL обязателен: относительный путь axios склеил бы через "/",
 // а T-Invest требует точку между пакетом и именем сервиса.
+//
+// Повторяем запрос при сетевых сбоях и ошибках 5xx (кроме 401/403/404):
+// до 3 попыток с паузой 400 → 900 → 2000 мс. Это сглаживает кратковременные
+// обрывы мобильной сети и редкие 500 от брокера.
+const RETRY_DELAYS = [400, 900, 2000];
+
+const shouldRetry = (e: unknown): boolean => {
+  if (e instanceof ApiError) {
+    // Авторизацию и «не найдено» не повторяем — это не временная ошибка
+    if (e.isAuth || e.status === 404) return false;
+    return e.status === 0 || e.status >= 500 || e.status === 429;
+  }
+  if (axios.isAxiosError(e)) {
+    const ax = e as AxiosError;
+    return (
+      ax.code === 'ECONNABORTED' ||
+      ax.code === 'ERR_NETWORK' ||
+      ax.code === 'ETIMEDOUT' ||
+      /timeout|network error/i.test(ax.message)
+    );
+  }
+  return false;
+};
+
+const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
 const post = async <T>(
   service: string,
   method: string,
   token: string,
   body: Record<string, unknown>,
 ): Promise<T> => {
-  try {
-    const res = await api.post<T>(methodUrl(service, method), body, {
-      headers: authHeaders(token),
-    });
-    return res.data;
-  } catch (e) {
-    throw toApiError(e);
+  let lastError: unknown;
+  for (let attempt = 0; attempt <= RETRY_DELAYS.length; attempt++) {
+    try {
+      const res = await api.post<T>(methodUrl(service, method), body, {
+        headers: authHeaders(token),
+      });
+      return res.data;
+    } catch (raw) {
+      lastError = raw;
+      const err = toApiError(raw);
+      if (attempt === RETRY_DELAYS.length || !shouldRetry(err)) throw err;
+      await wait(RETRY_DELAYS[attempt]);
+    }
   }
+  throw toApiError(lastError);
 };
 
 // ---------- Счета ----------
@@ -642,11 +889,12 @@ export const fetchAccounts = async (token: string): Promise<Account[]> => {
 const isOpen = (a: Account) => !a.status || a.status === 'ACCOUNT_STATUS_OPEN';
 const isFull = (a: Account) => a.accessLevel === 'ACCOUNT_ACCESS_LEVEL_FULL_ACCESS';
 
-// Выбор счёта: только среди открытых. Закрытый счёт не показываем — ошибка была бы непонятной.
+// Выбор счёта: сначала открытый с полным доступом, затем любой открытый, затем любой
 export const pickAccount = (accounts: Account[]): Account | null => {
+  if (!accounts.length) return null;
   const open = accounts.filter(isOpen);
-  if (!open.length) return null;
-  return open.find(isFull) ?? open[0];
+  const pool = open.length ? open : accounts;
+  return pool.find(isFull) ?? pool[0];
 };
 
 // ---------- Инструменты ----------
@@ -833,36 +1081,6 @@ const normalizeCurrency = (c?: string): string => {
   return v.length === 3 ? v : '';
 };
 
-// Валютные остатки приходят отдельными позициями, где currentPrice — цена одной единицы
-// валюты в RUB. Используем их как курс, чтобы не складывать рубли с долларами напрямую.
-// Если курс для валюты неизвестен — оставляем множитель 1 (дальше всё единообразно).
-const buildFxToBase = (rawPositions: RawPosition[], base: string): Map<string, number> => {
-  const rubPer = new Map<string, number>([['RUB', 1]]);
-  for (const p of rawPositions) {
-    if (kindByType(p.instrumentType) !== 'currency') continue;
-    const code = (p.ticker || p.figi || '').toUpperCase().slice(0, 3);
-    const price = quotationToNumber(p.currentPrice);
-    if (/^[A-Z]{3}$/.test(code) && price > 0) rubPer.set(code, price);
-  }
-  const baseRate = rubPer.get(base) ?? 1;
-  const out = new Map<string, number>();
-  for (const [code, rate] of rubPer) out.set(code, rate / baseRate);
-  return out;
-};
-
-const convertToBase = (pos: Position, fx: Map<string, number>, base: string): Position => {
-  const k = fx.get(pos.currency) ?? 1;
-  if (k === 1 && pos.currency === base) return pos;
-  return {
-    ...pos,
-    currency: base,
-    currentPrice: pos.currentPrice * k,
-    totalValue: pos.totalValue * k,
-    invested: pos.invested * k,
-    yieldProfit: pos.yieldProfit * k,
-  };
-};
-
 const buildPosition = (
   raw: RawPosition,
   info: InstrumentInfo | null,
@@ -871,10 +1089,7 @@ const buildPosition = (
   if (!quantity) return null;
 
   const currentPrice = quotationToNumber(raw.currentPrice);
-  // Пустой/Missing FIFO приходит как {} → quotationToNumber даёт 0. В этом случае
-  // обязательно берём обычную среднюю, иначе прибыль станет равной всей стоимости.
-  const fifoPrice = quotationToNumber(raw.averagePositionPriceFifo);
-  const avgPriceRaw = fifoPrice > 0 ? fifoPrice : quotationToNumber(raw.averagePositionPrice);
+  const avgPriceRaw = quotationToNumber(raw.averagePositionPriceFifo ?? raw.averagePositionPrice);
   const totalValue = quantity * currentPrice;
 
   // Прибыль: если API отдал expectedYield — берём его, иначе считаем от средней цены
@@ -946,16 +1161,10 @@ export const fetchPortfolio = async (
   accountId?: string,
   withInstruments = true,
 ): Promise<Portfolio> => {
-  // Явно заданный accountId не требует лишнего GetAccounts: он всё равно будет
-  // проверен самим GetPortfolio. Это убирает лишнюю точку отказа.
-  let acc: Account;
-  if (accountId) {
-    acc = { id: accountId };
-  } else {
-    const account = pickAccount(await fetchAccounts(token));
-    if (!account) throw new ApiError('Нет активных брокерских счетов');
-    acc = account;
-  }
+  const accounts = await fetchAccounts(token);
+  const account = accountId ? accounts.find((a) => a.id === accountId) ?? null : pickAccount(accounts);
+  if (!accountId && !account) throw new ApiError('Нет активных брокерских счетов');
+  const acc = account ?? { id: accountId as string };
   if (!acc.id) throw new ApiError('Не удалось определить счёт');
 
   const data = await post<PortfolioResponse>(
@@ -999,27 +1208,23 @@ export const fetchPortfolio = async (
     return;
   });
 
+  const positionsTotal = positions.reduce((acc, p) => acc + p.totalValue, 0);
   const section = sumSections(data);
-  const base = normalizeCurrency(data.totalAmountPortfolio?.currency) || normalizeCurrency(section.currency) || 'RUB';
-  const fx = buildFxToBase(rawPositions, base);
-  // Все позиции переводим в одну валюту — иначе суммы по портфелю складывают рубли с долларами.
-  const normalized = positions.map((p) => convertToBase(p, fx, base));
-
-  const positionsTotal = normalized.reduce((acc, p) => acc + p.totalValue, 0);
-  // totalAmountPortfolio — итог от брокера и источник правды. Секции и позиции
-  // используем только если API не прислал итог. Раньше здесь был Math.max, который
-  // при мультивалютности завышал стоимость.
-  const apiTotal = quotationToNumber(data.totalAmountPortfolio);
-  const totalValue = apiTotal > 0 ? apiTotal : Math.max(positionsTotal, 0);
-  const totalYield = normalized.reduce((acc, p) => acc + p.yieldProfit, 0);
-  const investedTotal = normalized.reduce((acc, p) => acc + p.invested, 0);
+  // totalAmountPortfolio — это сумма секций целиком, складывать его с ними нельзя (выйдет вдвое больше).
+  // Он и есть итог, секции — запасной вариант, если API его не прислал
+  const apiTotal = quotationToNumber(data.totalAmountPortfolio) || section.value;
+  // Итог портфеля из API может не включать заблокированные бумаги —
+  // берём максимальное из двух, чтобы вкладка не показывала меньшее число
+  const totalValue = Math.max(apiTotal, positionsTotal, 0);
+  const totalYield = positions.reduce((acc, p) => acc + p.yieldProfit, 0);
+  const investedTotal = positions.reduce((acc, p) => acc + p.invested, 0);
 
   return {
     totalValue: +totalValue.toFixed(2),
     totalYield: +totalYield.toFixed(2),
     yieldPercent: investedTotal > 0 ? +((totalYield / investedTotal) * 100).toFixed(2) : 0,
-    currency: base,
-    positions: normalized,
+    currency: normalizeCurrency(data.totalAmountPortfolio?.currency) || normalizeCurrency(section.currency) || 'RUB',
+    positions,
     accountId: acc.id,
     accountName: acc.name || acc.id,
   };
@@ -1051,12 +1256,10 @@ const round2 = (v: number): number => Math.round(v * 100) / 100;
 const opKind = (type?: string): string => (type || '').toUpperCase().replace('OPERATION_TYPE_', '');
 
 const SECURITY_PLUS = new Set(['BUY', 'BUY_CARD', 'INPUT_SECURITIES']);
-// Погашение облигаций и экспирация опционов тоже уменьшают количество бумаг.
-const SECURITY_MINUS = new Set(['SELL', 'SELL_CARD', 'OUTPUT_SECURITIES', 'REDEMPTION', 'CALL', 'PUT']);
+const SECURITY_MINUS = new Set(['SELL', 'SELL_CARD', 'OUTPUT_SECURITIES']);
 
 interface RawOperation {
   figi?: string;
-  instrumentUid?: string;
   operationType?: string;
   state?: string;
   date?: string;
@@ -1124,15 +1327,12 @@ export const fetchPortfolioHistory = async (
   days: number,
 ): Promise<HistoryResult> => {
   const now = Date.now();
-  const rawFrom = now - days * DAY_MS;
-  // Операции и свечи должны начинаться с той же полуночи, что и сетка дней,
-  // иначе операции первой половины первого дня теряются из расчёта.
-  const from = Date.parse(dayKey(rawFrom) + 'T00:00:00Z');
+  const from = now - days * DAY_MS;
   const ops = await fetchOperations(token, accountId, from, now);
 
   // Сетка дней: от начала периода до сегодня включительно
   const keys: string[] = [];
-  for (let t = from; t <= now; t += DAY_MS) keys.push(dayKey(t));
+  for (let t = Date.parse(dayKey(from) + 'T00:00:00Z'); t <= now; t += DAY_MS) keys.push(dayKey(t));
   const n = keys.length;
   if (n < 2) return { points: [], missing: 0 };
   const indexOf = new Map(keys.map((k, i) => [k, i] as const));
@@ -1284,10 +1484,9 @@ export const fetchPositionDetail = async (
       token,
       { instrumentId: figi, from: isoDate(from), to: isoDate(now), interval: 'CANDLE_INTERVAL_DAY' },
     ),
-    // FIGI может на самом деле быть UID (у бумаг без FIGI), поэтому фильтруем
-    // операции локально, а не передаём фигу в поле figi запроса.
     post<{ operations?: RawOperation[] }>('OperationsService', 'GetOperations', token, {
       accountId,
+      figi,
       from: isoDate(opsFrom),
       to: isoDate(now),
     }),
@@ -1307,12 +1506,7 @@ export const fetchPositionDetail = async (
   const closes = raw.map((p) => ({ t: p.t, price: p.price * scale }));
 
   const operations = (opsData.operations ?? [])
-    .filter(
-      (o) =>
-        o &&
-        (!o.state || o.state === 'OPERATION_STATE_EXECUTED') &&
-        (!figi || o.figi === figi || o.instrumentUid === figi),
-    )
+    .filter((o) => o && (!o.state || o.state === 'OPERATION_STATE_EXECUTED'))
     .map((o) => ({
       t: Date.parse(o.date ?? ''),
       kind: opKind(o.operationType),
@@ -1380,7 +1574,7 @@ export const fetchDividends = async (token: string, figi: string, from: number, 
     'InstrumentsService',
     'GetDividends',
     token,
-    { instrumentId: figi, from: isoDate(from), to: isoDate(to) },
+    { figi, from: isoDate(from), to: isoDate(to) },
   );
   return (data.dividends ?? [])
     .map((d) => ({
@@ -1398,7 +1592,7 @@ export const fetchBondCoupons = async (token: string, figi: string, from: number
     'InstrumentsService',
     'GetBondCoupons',
     token,
-    { instrumentId: figi, from: isoDate(from), to: isoDate(to) },
+    { figi, from: isoDate(from), to: isoDate(to) },
   );
   return (data.events ?? [])
     .map((c) => ({
@@ -1414,8 +1608,8 @@ export const fetchBondCoupons = async (token: string, figi: string, from: number
 export const fetchUpcomingDividends = async (token: string, positions: Position[]): Promise<UpcomingDividend[]> => {
   const now = Date.now();
   const shares = positions.filter((p) => /share/i.test(p.type) && p.figi && p.quantity > 0);
-  // Неограниченный Promise.all по всем акциям легко упирается в лимиты API.
-  const lists = await mapLimit(shares, 5, async (p) => {
+  const lists = await Promise.all(
+    shares.map(async (p) => {
       try {
         const items = await fetchDividends(token, p.figi, now, now + YEAR_MS);
         return items.map((d) => ({
@@ -1431,7 +1625,8 @@ export const fetchUpcomingDividends = async (token: string, positions: Position[
       } catch {
         return [];
       }
-  });
+    }),
+  );
   return lists.flat().filter((d) => d.t >= now).sort((a, b) => a.t - b.t);
 };
 
@@ -1446,9 +1641,76 @@ export const clearDictionaries = async (): Promise<void> => {
   instrumentsCache.clear();
 };
 
+// ---------- Облигации: погашение, купоны, НКД ----------
+
+// Ответ GetBondCoupons для одного выпуска — используется для расчёта
+// оставшихся выплат и доходности к погашению.
+export type BondSchedule = {
+  // Дата погашения (мс), 0 если неизвестна
+  maturity: number;
+  // Ближайший купон
+  nextCoupon: { date: number; amount: number } | null;
+  // Все купоны до погашения
+  coupons: Array<{ date: number; amount: number }>;
+  // Номинал
+  nominal: number;
+  currency: string;
+};
+
+const bondScheduleCache = new Map<string, { at: number; promise: Promise<BondSchedule> }>();
+const BOND_SCHEDULE_TTL = 12 * 60 * 60 * 1000;
+
+/**
+ * Расписание купонов и дата погашения облигации.
+ * Нужно для показа «дней до погашения» и суммы ближайшего купона.
+ */
+export const fetchBondSchedule = async (
+  token: string,
+  figi: string,
+): Promise<BondSchedule> => {
+  const cached = bondScheduleCache.get(figi);
+  if (cached && Date.now() - cached.at < BOND_SCHEDULE_TTL) return cached.promise;
+
+  const empty: BondSchedule = {
+    maturity: 0,
+    nextCoupon: null,
+    coupons: [],
+    nominal: 0,
+    currency: 'RUB',
+  };
+
+  const promise = (async (): Promise<BondSchedule> => {
+    const now = Date.now();
+    // Горизонт 30 лет — покрывает самые длинные ОФЗ
+    const to = now + 30 * 365 * 86_400_000;
+    try {
+      const coupons = await fetchBondCoupons(token, figi, now, to);
+      return {
+        maturity: coupons.length > 0 ? coupons[coupons.length - 1].t : 0,
+        nextCoupon: coupons.length > 0 ? { date: coupons[0].t, amount: coupons[0].amount } : null,
+        coupons: coupons.map((c) => ({ date: c.t, amount: c.amount })),
+        nominal: 0,
+        currency: coupons[0]?.currency ?? 'RUB',
+      };
+    } catch {
+      return empty;
+    }
+  })();
+
+  bondScheduleCache.set(figi, { at: Date.now(), promise });
+  promise.catch(() => bondScheduleCache.delete(figi));
+  return promise;
+};
+
+// Сброс кэша расписаний облигаций (при очистке кэша)
+export const clearBondCache = (): void => bondScheduleCache.clear();
+
 // ============================================================================
+
+// ==============================================================================
 // 8. src/styles.ts
-// ============================================================================
+// ==============================================================================
+
 // Общие стили приложения
 import { StyleSheet } from 'react-native';
 
@@ -1554,6 +1816,33 @@ const build = () => StyleSheet.create({
     overflow: 'hidden',
   },
   shareFill: { height: 3, borderRadius: 2 },
+  // Подпись доли справа от полоски
+  shareLabel: { color: C.dim, fontSize: 10.5, marginTop: 4, alignSelf: 'flex-end' },
+
+  // Поиск и быстрые фильтры над списком позиций
+  searchInput: {
+    backgroundColor: C.card,
+    borderWidth: 1,
+    borderColor: C.line,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    color: C.text,
+    fontSize: 14,
+    marginBottom: 10,
+  },
+  filterRow: { flexDirection: 'row', gap: 8, marginBottom: 12, flexWrap: 'wrap' },
+  chipBtn: {
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 10,
+    backgroundColor: C.card,
+    borderWidth: 1,
+    borderColor: C.line,
+  },
+  chipBtnActive: { backgroundColor: C.accentSoft, borderColor: C.accent },
+  chipText: { color: C.dim, fontSize: 12.5, fontWeight: '600' },
+  chipTextActive: { color: C.accent },
 
   empty: { padding: 34, alignItems: 'center' },
   emptyText: { color: C.dim, fontSize: 14 },
@@ -1614,6 +1903,24 @@ const build = () => StyleSheet.create({
 
   footer: { color: '#5A6472', fontSize: 11, lineHeight: 16, marginTop: 14 },
 
+  // Обновление приложения: ошибка, прогресс, пояснение
+  description: { color: C.red, fontSize: 12, lineHeight: 17, marginBottom: 8 },
+  progressTrack: {
+    height: 4,
+    backgroundColor: C.card2,
+    borderRadius: 2,
+    overflow: 'hidden',
+    marginBottom: 12,
+  },
+  progressFill: { height: 4, backgroundColor: C.accent, borderRadius: 2 },
+  updateFootnote: {
+    color: C.dim,
+    fontSize: 12,
+    lineHeight: 17,
+    marginTop: 10,
+    textAlign: 'center',
+  },
+
   tabSafe: { backgroundColor: C.card, borderTopWidth: 1, borderTopColor: C.line },
   tabBar: { flexDirection: 'row', paddingTop: 8, paddingBottom: 6 },
   tabItem: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 4 },
@@ -1643,8 +1950,11 @@ export const applyTheme = (dark: boolean, accent: string, textScale: number, gla
 };
 
 // ============================================================================
+
+// ==============================================================================
 // 9. src/components/ui.tsx
-// ============================================================================
+// ==============================================================================
+
 // Небольшие переиспользуемые компоненты интерфейса
 import React, { useMemo, useState } from 'react';
 import {
@@ -1700,8 +2010,6 @@ export const Sparkline: React.FC<{ data: number[]; width: number; height: number
   width,
   height,
 }) => {
-  // Уникальный id градиента: два Sparkline на одном экране не должны делить заливку.
-  const gid = React.useId().replace(/:/g, '');
   if (data.length < 2) return <View style={{ height }} />;
 
   const up = data[data.length - 1] >= data[0];
@@ -1712,12 +2020,12 @@ export const Sparkline: React.FC<{ data: number[]; width: number; height: number
   return (
     <Svg width={width} height={height}>
       <Defs>
-        <LinearGradient id={gid} x1="0" y1="0" x2="0" y2="1">
+        <LinearGradient id="sparkFill" x1="0" y1="0" x2="0" y2="1">
           <Stop offset="0" stopColor={color} stopOpacity={0.35} />
           <Stop offset="1" stopColor={color} stopOpacity={0} />
         </LinearGradient>
       </Defs>
-      <Path d={area} fill={`url(#${gid})`} />
+      <Path d={area} fill="url(#sparkFill)" />
       <Path
         d={line}
         stroke={color}
@@ -1870,7 +2178,7 @@ export const HistoryChart: React.FC<{
   if (rA && rB) {
     hint = `${dmy(rA.t)} — ${dmy(rB.t)}: ${rDiff >= 0 ? '+' : ''}${money(rDiff, 0, currency)} (${signedPct(rPct)})`;
   } else if (cur) {
-    hint = `${dmy(cur.t)} · стоимость ${money(cur.value, 0, currency)} · старт+пополнения ${money(cur.invested, 0, currency)}`;
+    hint = `${dmy(cur.t)} · стоимость ${money(cur.value, 0, currency)} · вложено ${money(cur.invested, 0, currency)}`;
   }
 
   return (
@@ -1933,7 +2241,7 @@ export const HistoryChart: React.FC<{
       </View>
       <View style={{ flexDirection: 'row', gap: 14, marginTop: 8 }}>
         <Text style={{ color, fontSize: 11 }}>━ стоимость портфеля</Text>
-        <Text style={{ color: C.dim, fontSize: 11 }}>┅ стоимость на старте + пополнения</Text>
+        <Text style={{ color: C.dim, fontSize: 11 }}>┅ вложено без прибыли</Text>
       </View>
     </View>
   );
@@ -1945,8 +2253,11 @@ const s = StyleSheet.create({
 });
 
 // ============================================================================
+
+// ==============================================================================
 // 10. src/screens/PortfolioScreen.tsx
-// ============================================================================
+// ==============================================================================
+
 // Экран «Позиции»: стоимость, график, список бумаг и криптовалюты
 import React, { useMemo, useState } from 'react';
 import {
@@ -1954,15 +2265,16 @@ import {
   RefreshControl,
   ScrollView,
   Text,
+  TextInput,
   useWindowDimensions,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import type { ChartPeriod, HistoryResult, Portfolio, Position } from '../types';
+import type { ChartPeriod, HistoryResult, Portfolio, Position, Prefs } from '../types';
 import { C } from '../theme';
 import { clock, fmt, money, plural, signedPct } from '../utils/format';
-import { instrumentLabel } from '../utils/instruments';
+import { instrumentIcon, instrumentLabel } from '../utils/instruments';
 import { HistoryChart, Pill, smoothPoints } from '../components/ui';
 import { CryptoSection } from '../components/Crypto';
 import { s } from '../styles';
@@ -1970,15 +2282,38 @@ import { PositionDetail } from './PositionDetail';
 
 const PERIODS: ChartPeriod[] = [7, 30, 90];
 
-// Строка позиции: тикер, название, цена, стоимость и прибыль
-const PositionRow: React.FC<{ item: Position; share: number; currency: string }> = ({
-  item,
-  share,
-  currency,
-}) => {
+// Строка позиции: тикер, название, цена, стоимость, прибыль и доля
+const PositionRow: React.FC<{
+  item: Position;
+  share: number;
+  currency: string;
+  compact: boolean;
+}> = ({ item, share, currency, compact }) => {
   const up = item.yieldProfit >= 0;
   const digits = item.quantity % 1 === 0 ? 0 : 2;
   const cur = item.currency || currency;
+
+  if (compact) {
+    // Компактный режим: тикер + доля, без подписи и полоски
+    return (
+      <View style={[s.row, item.blocked && { opacity: 0.6 }]}>
+        <View style={s.rowTop}>
+          <Text style={s.tickerText} numberOfLines={1}>
+            {instrumentIcon(item.type)} {item.ticker}
+          </Text>
+          <Text style={s.rowSub} numberOfLines={1}>
+            {fmt(share * 100, 1)}%
+          </Text>
+          <View style={s.rowRight}>
+            <Text style={s.rowValue}>{money(item.totalValue, 0, currency)}</Text>
+            <Text style={[s.rowDelta, { color: up ? C.green : C.red }]} numberOfLines={1}>
+              {signedPct(item.yieldPercent)}
+            </Text>
+          </View>
+        </View>
+      </View>
+    );
+  }
 
   return (
     <View style={[s.row, item.blocked && { opacity: 0.6 }]}>
@@ -2001,10 +2336,10 @@ const PositionRow: React.FC<{ item: Position; share: number; currency: string }>
         </View>
 
         <View style={s.rowRight}>
-          <Text style={s.rowValue}>{money(item.totalValue, 0, cur)}</Text>
+          <Text style={s.rowValue}>{money(item.totalValue, 0, currency)}</Text>
           <Text style={[s.rowDelta, { color: up ? C.green : C.red }]} numberOfLines={1}>
             {up ? '+' : ''}
-            {money(item.yieldProfit, 0, cur)} · {signedPct(item.yieldPercent)}
+            {money(item.yieldProfit, 0, currency)} · {signedPct(item.yieldPercent)}
           </Text>
         </View>
       </View>
@@ -2019,6 +2354,7 @@ const PositionRow: React.FC<{ item: Position; share: number; currency: string }>
             },
           ]}
         />
+        <Text style={s.shareLabel}>{fmt(share * 100, 1)}%</Text>
       </View>
     </View>
   );
@@ -2035,8 +2371,8 @@ type Props = {
   historyLoading: boolean;
   period: ChartPeriod;
   onPeriodChange: (p: ChartPeriod) => void;
-  showBlocked: boolean;
-  hideBelow: number;
+  prefs: Prefs;
+  onPrefs: (patch: Partial<Prefs>) => void;
   needsLoad: boolean;
   onRefresh: () => void;
   onReconnect: () => void;
@@ -2053,8 +2389,8 @@ export const PortfolioScreen: React.FC<Props> = ({
   historyLoading,
   period,
   onPeriodChange,
-  showBlocked,
-  hideBelow,
+  prefs,
+  onPrefs,
   needsLoad,
   onRefresh,
   onReconnect,
@@ -2062,27 +2398,49 @@ export const PortfolioScreen: React.FC<Props> = ({
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const chartWidth = Math.max(width - 64, 100);
-  // Храним не копию позиции, а ключ: после обновления портфеля детали покажут свежие данные.
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [selected, setSelected] = useState<Position | null>(null);
+  const showBlockedFilter = prefs.showBlocked;
 
-  const sorted = useMemo(
-    () => [...data.positions].sort((a, b) => b.totalValue - a.totalValue),
-    [data.positions],
-  );
+  // Сортировка с учётом предпочтений пользователя
+  const sorted = useMemo(() => {
+    const arr = [...data.positions];
+    const q = prefs.search.trim().toLowerCase();
+    arr.sort((a, b) => {
+      switch (prefs.sortBy) {
+        case 'name':
+          return a.name.localeCompare(b.name, 'ru');
+        case 'yield':
+          return b.yieldPercent - a.yieldPercent;
+        case 'type':
+          return a.type.localeCompare(b.type) || b.totalValue - a.totalValue;
+        case 'value':
+        default:
+          return b.totalValue - a.totalValue;
+      }
+    });
+    return arr;
+  }, [data.positions, prefs.sortBy]);
 
-  const visible = useMemo(
-    () => sorted.filter((p) => (showBlocked || !p.blocked) && p.totalValue >= hideBelow),
-    [sorted, showBlocked, hideBelow],
-  );
+  // Фильтры: поиск, заблокированные, мелкие, плюс/минус
+  const visible = useMemo(() => {
+    const q = prefs.search.trim().toLowerCase();
+    return sorted.filter(
+      (p) =>
+        (showBlockedFilter || !p.blocked) &&
+        p.totalValue >= prefs.hideBelow &&
+        (q === '' || p.ticker.toLowerCase().includes(q) || p.name.toLowerCase().includes(q)) &&
+        (prefs.profitFilter === 'all' ||
+          (prefs.profitFilter === 'profit' && p.yieldPercent >= 0) ||
+          (prefs.profitFilter === 'loss' && p.yieldPercent < 0)),
+    );
+  }, [sorted, showBlockedFilter, prefs.hideBelow, prefs.search, prefs.profitFilter]);
+
   const hiddenCount = sorted.length - visible.length;
 
   // Сглаженная линия для показа; начало и конец периода берём из сырых данных
   const smooth = useMemo(() => (history ? smoothPoints(history.points, 5) : null), [history]);
 
   const up = data.totalYield >= 0;
-  const selected = selectedKey
-    ? data.positions.find((p) => `${p.figi}|${p.currency}` === selectedKey) ?? null
-    : null;
 
   if (selected) {
     return (
@@ -2092,7 +2450,7 @@ export const PortfolioScreen: React.FC<Props> = ({
         position={selected}
         demo={demo}
         currency={data.currency}
-        onBack={() => setSelectedKey(null)}
+        onBack={() => setSelected(null)}
       />
     );
   }
@@ -2182,6 +2540,37 @@ export const PortfolioScreen: React.FC<Props> = ({
         </Text>
       </View>
 
+      {/* Поиск по тикеру или названию */}
+      <TextInput
+        style={s.searchInput}
+        placeholder="Поиск: тикер или название"
+        placeholderTextColor={C.dim}
+        value={prefs.search}
+        onChangeText={(t) => onPrefs({ search: t })}
+        autoCapitalize="none"
+        autoCorrect={false}
+        clearButtonMode="while-editing"
+      />
+
+      {/* Быстрые фильтры: всё / плюс / минус */}
+      <View style={s.filterRow}>
+        {(
+          [
+            ['all', 'Все'],
+            ['profit', 'В плюсе'],
+            ['loss', 'В минусе'],
+          ] as const
+        ).map(([key, label]) => (
+          <Pressable
+            key={key}
+            onPress={() => onPrefs({ profitFilter: key })}
+            style={[s.chipBtn, prefs.profitFilter === key && s.chipBtnActive]}
+          >
+            <Text style={[s.chipText, prefs.profitFilter === key && s.chipTextActive]}>{label}</Text>
+          </Pressable>
+        ))}
+      </View>
+
       {needsLoad && (
         <View style={s.empty}>
           <Text style={s.emptyText}>Портфель не загружен</Text>
@@ -2194,7 +2583,7 @@ export const PortfolioScreen: React.FC<Props> = ({
           <Pressable
             key={`${p.figi}-${p.currency}`}
             style={s.card}
-            onPress={() => setSelectedKey(`${p.figi}|${p.currency}`)}
+            onPress={() => setSelected(p)}
             accessibilityRole="button"
             accessibilityLabel={`Открыть ${p.name}`}
           >
@@ -2202,14 +2591,21 @@ export const PortfolioScreen: React.FC<Props> = ({
               item={p}
               share={data.totalValue > 0 ? p.totalValue / data.totalValue : 0}
               currency={data.currency}
+              compact={prefs.compactMode}
             />
           </Pressable>
         ))}
 
       {!needsLoad && visible.length === 0 && (
         <View style={s.empty}>
-          <Text style={s.emptyText}>Позиций нет</Text>
-          <Text style={s.emptyHint}>Купите бумагу, проверьте фильтры в настройках или токен</Text>
+          <Text style={s.emptyText}>
+            {prefs.search || prefs.profitFilter !== 'all' ? 'Ничего не найдено' : 'Позиций нет'}
+          </Text>
+          <Text style={s.emptyHint}>
+            {prefs.search || prefs.profitFilter !== 'all'
+              ? 'Сбросьте фильтры или поиск'
+              : 'Купите бумагу, проверьте фильтры в настройках или токен'}
+          </Text>
           {!demo && (
             <Pressable style={[s.btn, s.btnGhost, s.emptyBtn]} onPress={onReconnect}>
               <Text style={s.btnGhostText}>Переподключиться</Text>
@@ -2224,18 +2620,20 @@ export const PortfolioScreen: React.FC<Props> = ({
 };
 
 // ============================================================================
+
+// ==============================================================================
 // 11. src/screens/AnalyticsScreen.tsx
-// ============================================================================
+// ==============================================================================
+
 // Экран «Аналитика»: структура портфеля, отрасли, доход, календарь дивидендов
 import React, { useMemo, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
+import { Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { IncomeSummary, UpcomingDividend } from '../api/client';
 import type { Portfolio, Position, Slice } from '../types';
 import { C, PALETTE } from '../theme';
 import { dateTime, fmt, money, plural, signedPct } from '../utils/format';
-import { isCashPosition } from '../utils/instruments';
 import { Donut } from '../components/ui';
 import { s } from '../styles';
 
@@ -2264,9 +2662,7 @@ const sectorName = (x?: string): string => {
 const dmy = (t: number): string => {
   const d = new Date(t);
   const p = (x: number) => String(x).padStart(2, '0');
-  // Даты из API приходят как YYYY-MM-DD и парсятся как UTC — показываем их в UTC же,
-  // иначе в часовых поясах западнее UTC дата выплаты сдвигается на день назад.
-  return `${p(d.getUTCDate())}.${p(d.getUTCMonth() + 1)}.${d.getUTCFullYear()}`;
+  return `${p(d.getDate())}.${p(d.getMonth() + 1)}.${d.getFullYear()}`;
 };
 
 const PositionCard: React.FC<{ title: string; item: Position | null }> = ({ title, item }) => {
@@ -2297,19 +2693,10 @@ type Props = {
   data: Portfolio;
   demo: boolean;
   income: IncomeSummary | null;
-  incomeLoading: boolean;
   upcoming: UpcomingDividend[];
-  upcomingLoading: boolean;
 };
 
-export const AnalyticsScreen: React.FC<Props> = ({
-  data,
-  demo,
-  income,
-  incomeLoading,
-  upcoming,
-  upcomingLoading,
-}) => {
+export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, upcoming }) => {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const donutSize = Math.max(Math.min(width - 96, 220), 120);
@@ -2324,11 +2711,7 @@ export const AnalyticsScreen: React.FC<Props> = ({
   const positionSlices: Slice[] = useMemo(() => {
     const head = sorted.slice(0, 6);
     const tail = sorted.slice(6).reduce((acc, p) => acc + p.totalValue, 0);
-    const base = head.map((p, i) => ({
-      label: isCashPosition(p.figi, p.ticker, p.name) ? 'Рубли' : p.ticker,
-      value: p.totalValue,
-      color: PALETTE[i % PALETTE.length],
-    }));
+    const base = head.map((p, i) => ({ label: p.ticker, value: p.totalValue, color: PALETTE[i % PALETTE.length] }));
     return tail > 0 ? [...base, { label: 'Прочее', value: tail, color: C.grey }] : base;
   }, [sorted]);
 
@@ -2356,19 +2739,7 @@ export const AnalyticsScreen: React.FC<Props> = ({
   const sliceTotal = slices.reduce((acc, x) => acc + x.value, 0);
   const sel = picked !== null ? slices[picked] : null;
 
-  // Денежный остаток не является инвестицией: его нулевая доходность не должна
-  // выигрывать в «Лучшая позиция» или проигрывать в «Худшая».
-  const rated = useMemo(
-    () =>
-      sorted.filter(
-        (p) =>
-          p.invested > 0 &&
-          p.quantity > 0 &&
-          !isCashPosition(p.figi, p.ticker, p.name) &&
-          !/CURRENCY/i.test(p.type),
-      ),
-    [sorted],
-  );
+  const rated = useMemo(() => sorted.filter((p) => p.invested > 0 && p.quantity > 0), [sorted]);
   const best = rated.reduce<Position | null>((acc, p) => (!acc || p.yieldPercent > acc.yieldPercent ? p : acc), null);
   const worst = rated.reduce<Position | null>((acc, p) => (!acc || p.yieldPercent < acc.yieldPercent ? p : acc), null);
   const investValue = data.positions.reduce((acc, p) => acc + p.invested, 0);
@@ -2447,8 +2818,6 @@ export const AnalyticsScreen: React.FC<Props> = ({
         <View style={[s.card, { marginTop: 12 }]}>
           {demo ? (
             <Text style={s.emptyHint}>Доход доступен после подключения токена</Text>
-          ) : incomeLoading && !income ? (
-            <ActivityIndicator color={C.accent} />
           ) : !income ? (
             <Text style={s.emptyHint}>Доход не загрузился</Text>
           ) : (
@@ -2467,9 +2836,9 @@ export const AnalyticsScreen: React.FC<Props> = ({
                 <Text style={[s.infoVal, { color: C.red }]}>−{money(income.taxes, 0, 'RUB')}</Text>
               </View>
               <View style={s.infoRow}>
-                <Text style={s.infoKey}>Дивиденды + купоны (до налогов)</Text>
+                <Text style={s.infoKey}>Итого после налогов</Text>
                 <Text style={s.infoVal}>
-                  {money(income.dividends + income.coupons, 0, 'RUB')}
+                  {money(income.dividends + income.coupons - income.taxes, 0, 'RUB')}
                 </Text>
               </View>
             </>
@@ -2483,10 +2852,6 @@ export const AnalyticsScreen: React.FC<Props> = ({
           {demo ? (
             <View style={s.card}>
               <Text style={s.emptyHint}>Календарь доступен после подключения токена</Text>
-            </View>
-          ) : upcomingLoading && upcoming.length === 0 ? (
-            <View style={s.card}>
-              <ActivityIndicator color={C.accent} />
             </View>
           ) : upcoming.length === 0 ? (
             <View style={s.card}>
@@ -2541,12 +2906,16 @@ export const AnalyticsScreen: React.FC<Props> = ({
 };
 
 // ============================================================================
+
+// ==============================================================================
 // 12. src/screens/SettingsScreen.tsx
-// ============================================================================
+// ==============================================================================
+
 // Экран «Настройки»: токен, данные, внешний вид, порядок вкладок, документы
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   Linking,
   Pressable,
   ScrollView,
@@ -2563,6 +2932,13 @@ import { s } from '../styles';
 import { dateTime, fmt } from '../utils/format';
 import { Dialog, LegalModal, type DialogButton } from '../components/Dialog';
 import { PRIVACY_TEXT, PRIVACY_TITLE, SUPPORT_EMAIL, TERMS_TEXT, TERMS_TITLE } from '../legal';
+import {
+  APK_URL,
+  checkForUpdate,
+  currentVersion,
+  updateApp,
+  type LatestRelease,
+} from '../api/updater';
 
 const TAB_LABELS: Record<Tab, string> = {
   portfolio: 'Позиции',
@@ -2694,6 +3070,71 @@ export const SettingsScreen: React.FC<Props> = ({
   const [checking, setChecking] = useState(false);
   const [dlg, setDlg] = useState<DialogState>(null);
   const [legal, setLegal] = useState<'privacy' | 'terms' | null>(null);
+
+  // Состояние обновления через GitHub Releases
+  const [latest, setLatest] = useState<LatestRelease | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+  const [downloadPhase, setDownloadPhase] = useState<number | null>(null);
+  const [updateError, setUpdateError] = useState<string | null>(null);
+
+  const runCheck = useCallback(async () => {
+    setCheckingUpdate(true);
+    setUpdateError(null);
+    try {
+      const rel = await checkForUpdate();
+      setLatest(rel);
+    } catch (e) {
+      setUpdateError(e instanceof Error ? e.message : 'не удалось проверить обновление');
+    } finally {
+      setCheckingUpdate(false);
+    }
+  }, []);
+
+  // Проверяем при открытии экрана — один раз
+  useEffect(() => {
+    void runCheck();
+  }, [runCheck]);
+
+  const beginDownload = useCallback(async () => {
+    setDownloading(true);
+    setDownloadPhase(0);
+    setUpdateError(null);
+    try {
+      await updateApp((v) => setDownloadPhase(v));
+      // Скачалось и установщик запущен — остальное делает Android
+      setUpdateError(null);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : 'не удалось скачать обновление';
+      setUpdateError(msg);
+      Alert.alert(
+        'Обновление не удалось',
+        `${msg}\n\nЕсли установка запрещена, разрешите приложению установку в настройках Android. Скачать вручную: ${APK_URL}`,
+        [
+          { text: 'Закрыть', style: 'cancel' },
+          { text: 'Открыть ссылку', onPress: () => void Linking.openURL(APK_URL) },
+        ],
+      );
+    } finally {
+      setDownloading(false);
+      setDownloadPhase(null);
+    }
+  }, []);
+
+  const onUpdatePress = useCallback(() => {
+    if (!latest) {
+      void runCheck();
+      return;
+    }
+    Alert.alert(
+      `Обновить до ${latest.version}?`,
+      `Скачается ${latest.sizeMb} МБ. После загрузки Android попросит подтвердить установку. Токен и настройки сохранятся.`,
+      [
+        { text: 'Отмена', style: 'cancel' },
+        { text: 'Скачать', onPress: () => void beginDownload() },
+      ],
+    );
+  }, [latest, beginDownload, runCheck]);
 
   useEffect(() => setDraft(token), [token]);
 
@@ -2863,6 +3304,26 @@ export const SettingsScreen: React.FC<Props> = ({
         <Chips options={TEXT_OPTIONS} value={prefs.textSize} onChange={(v) => onPrefs({ textSize: v })} />
 
         <View style={{ height: 12 }} />
+        <SwitchRow
+          label="Компактный список позиций"
+          value={prefs.compactMode}
+          onChange={(v) => onPrefs({ compactMode: v })}
+        />
+
+        <View style={{ height: 12 }} />
+        <Text style={s.inputLabel}>Сортировка позиций</Text>
+        <Chips
+          options={[
+            { v: 'value' as const, label: 'По стоимости' },
+            { v: 'yield' as const, label: 'По доходности' },
+            { v: 'name' as const, label: 'По названию' },
+            { v: 'type' as const, label: 'По типу' },
+          ]}
+          value={prefs.sortBy}
+          onChange={(v) => onPrefs({ sortBy: v })}
+        />
+
+        <View style={{ height: 12 }} />
         <Text style={s.inputLabel}>Порядок вкладок</Text>
         {prefs.tabOrder.map((key, i) => (
           <View key={key} style={[s.infoRow, { alignItems: 'center' }]}>
@@ -2887,6 +3348,59 @@ export const SettingsScreen: React.FC<Props> = ({
             </View>
           </View>
         ))}
+      </View>
+
+      <Text style={s.sectionTitle}>Обновление</Text>
+      <View style={s.card}>
+        <View style={s.infoRow}>
+          <Text style={s.infoKey}>Установлено</Text>
+          <Text style={s.infoVal}>{currentVersion()}</Text>
+        </View>
+        <View style={s.infoRow}>
+          <Text style={s.infoKey}>Доступно</Text>
+          <Text style={s.infoVal}>
+            {checkingUpdate ? 'проверяю…' : latest ? latest.version : 'последняя'}
+          </Text>
+        </View>
+
+        {latest && (
+          <Text style={s.hint}>
+            Новее на {latest.sizeMb} МБ. Нажмите кнопку — Android спросит разрешение на установку.
+          </Text>
+        )}
+
+        {!latest && !checkingUpdate && updateError && (
+          <Text style={s.description}>{updateError}</Text>
+        )}
+
+        {downloadPhase !== null && (
+          <View style={s.progressTrack}>
+            <View style={[s.progressFill, { width: `${Math.round(downloadPhase * 100)}%` }]} />
+          </View>
+        )}
+
+        {/* Одна кнопка на всё: проверить, скачать, обновить */}
+        <Pressable
+          style={[s.btn, s.btnPrimary, (checkingUpdate || downloading) && s.btnDisabled]}
+          disabled={checkingUpdate || downloading}
+          onPress={onUpdatePress}
+        >
+          {checkingUpdate || downloading ? (
+            <ActivityIndicator color={C.bg} />
+          ) : (
+            <Text style={s.btnPrimaryText}>
+              {latest ? `Обновить до ${latest.version}` : 'Проверить обновление'}
+            </Text>
+          )}
+        </Pressable>
+
+        <Text style={s.updateFootnote}>
+          {downloading
+            ? 'Скачиваем и передаём установщику Android…'
+            : latest
+              ? 'Токен и настройки сохранятся.'
+              : 'Проверка выполняется автоматически при открытии настроек.'}
+        </Text>
       </View>
 
       <Text style={s.sectionTitle}>О приложении</Text>
@@ -2960,8 +3474,11 @@ export const SettingsScreen: React.FC<Props> = ({
 };
 
 // ============================================================================
+
+// ==============================================================================
 // 13. App.tsx
-// ============================================================================
+// ==============================================================================
+
 // Корневой файл приложения: состояние, загрузка, настройки, вкладки
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -2997,7 +3514,7 @@ import { PortfolioScreen } from './src/screens/PortfolioScreen';
 import { AnalyticsScreen } from './src/screens/AnalyticsScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
 
-const APP_VERSION = '1.2.0';
+const APP_VERSION = '1.6.0';
 const REFRESH_THROTTLE_MS = 10000;
 const AUTO_REFRESH_MS = 60000;
 
@@ -3038,17 +3555,15 @@ const Root: React.FC = () => {
   const [history, setHistory] = useState<HistoryResult | null>(null);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [income, setIncome] = useState<IncomeSummary | null>(null);
-  const [incomeLoading, setIncomeLoading] = useState(false);
   const [upcoming, setUpcoming] = useState<UpcomingDividend[]>([]);
-  const [upcomingLoading, setUpcomingLoading] = useState(false);
 
   // Тема: тёмная/светлая/системная/стекло, акцент, размер текста — до отрисовки экранов
   const glass = prefs.themeMode === 'glass';
   const dark =
     prefs.themeMode === 'dark' || glass || (prefs.themeMode === 'system' && scheme !== 'light');
-  // Apply theme on every render with the current values. useMemo is for cached
-  // computations, not for side effects that mutate the shared C/s objects.
-  applyTheme(dark, ACCENTS[prefs.accent] ?? ACCENTS.gold, TEXT_SCALE[prefs.textSize] ?? 1, glass);
+  useMemo(() => {
+    applyTheme(dark, ACCENTS[prefs.accent] ?? ACCENTS.gold, TEXT_SCALE[prefs.textSize] ?? 1, glass);
+  }, [dark, glass, prefs.accent, prefs.textSize]);
 
   const requestId = useRef(0);
   const alive = useRef(true);
@@ -3129,41 +3644,28 @@ const Root: React.FC = () => {
       if (AppState.currentState === 'active') void load(token, { silent: true });
     }, AUTO_REFRESH_MS);
     const sub = AppState.addEventListener('change', (st) => {
-      if (st === 'active' && prefs.refreshOnOpen) void load(token, { silent: true });
+      if (st === 'active') void load(token, { silent: true });
     });
     return () => {
       clearInterval(id);
       sub.remove();
     };
-  }, [demo, token, prefs.autoRefresh, prefs.refreshOnOpen, load]);
+  }, [demo, token, prefs.autoRefresh, load]);
 
   const updates = Updates.useUpdates();
   useEffect(() => {
     if (!__DEV__ && updates.isUpdatePending) void Updates.reloadAsync();
   }, [updates.isUpdatePending]);
 
-  // Пересчитываем историю/доход только когда меняется состав портфеля, а не цены:
-  // объект data обновляется каждую минуту, и старые зависимости запускали десятки
-  // лишних запросов к API каждые 60 секунд.
-  const accountId = data.accountId;
-  const holdingsKey = useMemo(
-    () => data.positions.map((p) => `${p.figi}:${p.quantity}`).join('|'),
-    [data.positions],
-  );
-  const positionsRef = useRef(data.positions);
-  positionsRef.current = data.positions;
-
-  // График по операциям: при смене состава, периода или токена
+  // График по операциям: при смене портфеля, периода или токена
   useEffect(() => {
-    if (demo || !token || !accountId || accountId === 'DEMO') {
+    if (demo || !token || !data.accountId || data.accountId === 'DEMO') {
       setHistory(null);
-      setHistoryLoading(false);
       return;
     }
     let cancelled = false;
-    setHistory(null); // иначе старый график виден с новой подписью периода
     setHistoryLoading(true);
-    fetchPortfolioHistory(token, accountId, positionsRef.current, period)
+    fetchPortfolioHistory(token, data.accountId, data.positions, period)
       .then((res) => {
         if (!cancelled) setHistory(res);
       })
@@ -3176,44 +3678,34 @@ const Root: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [demo, token, accountId, holdingsKey, period]);
+  }, [demo, token, data, period]);
 
   // Доход за год и календарь дивидендов по акциям
   useEffect(() => {
-    if (demo || !token || !accountId || accountId === 'DEMO') {
+    if (demo || !token || !data.accountId || data.accountId === 'DEMO') {
       setIncome(null);
       setUpcoming([]);
-      setIncomeLoading(false);
-      setUpcomingLoading(false);
       return;
     }
     let cancelled = false;
-    setIncomeLoading(true);
-    setUpcomingLoading(true);
-    fetchIncome(token, accountId)
+    fetchIncome(token, data.accountId)
       .then((r) => {
         if (!cancelled) setIncome(r);
       })
       .catch(() => {
         if (!cancelled) setIncome(null);
-      })
-      .finally(() => {
-        if (!cancelled) setIncomeLoading(false);
       });
-    fetchUpcomingDividends(token, positionsRef.current)
+    fetchUpcomingDividends(token, data.positions)
       .then((r) => {
         if (!cancelled) setUpcoming(r);
       })
       .catch(() => {
         if (!cancelled) setUpcoming([]);
-      })
-      .finally(() => {
-        if (!cancelled) setUpcomingLoading(false);
       });
     return () => {
       cancelled = true;
     };
-  }, [demo, token, accountId, holdingsKey]);
+  }, [demo, token, data]);
 
   useEffect(() => {
     setPeriod(prefs.defaultPeriod);
@@ -3222,8 +3714,7 @@ const Root: React.FC = () => {
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
     try {
-      // Ручное обновление должно игнорировать 10-секундный тrottle автообновления.
-      await load(token, { silent: true, force: true });
+      await load(token, { silent: true });
     } finally {
       setRefreshing(false);
     }
@@ -3253,9 +3744,6 @@ const Root: React.FC = () => {
       if (!res.accounts) {
         return { title: 'Токен рабочий', message: 'Но на аккаунте нет брокерских счетов — показывать нечего.' };
       }
-      if (!res.account) {
-        return { title: 'Токен рабочий', message: `Счетов найдено: ${res.accounts}, но все они закрыты или без доступа.` };
-      }
       return {
         title: 'Токен рабочий',
         message: `Найдено счетов: ${res.accounts}. Основной: ${res.account?.name || res.account?.id || '—'}`,
@@ -3284,9 +3772,6 @@ const Root: React.FC = () => {
   }, []);
 
   const onDemo = useCallback(() => {
-    // Инвалидируем запрос в полёте, иначе он вернёт demo=false и затрёт выбор демо.
-    requestId.current++;
-    lastFetch.current = null;
     setData(getMockPortfolio());
     setDemo(true);
     setNeedsLoad(false);
@@ -3385,22 +3870,15 @@ const Root: React.FC = () => {
             historyLoading={historyLoading}
             period={period}
             onPeriodChange={setPeriod}
-            showBlocked={prefs.showBlocked}
-            hideBelow={prefs.hideBelow}
+            prefs={prefs}
+            onPrefs={updatePrefs}
             needsLoad={needsLoad}
             onRefresh={onRefresh}
             onReconnect={() => setTab('settings')}
           />
         )}
         {tab === 'analytics' && (
-          <AnalyticsScreen
-            data={data}
-            demo={demo}
-            income={income}
-            incomeLoading={incomeLoading}
-            upcoming={upcoming}
-            upcomingLoading={upcomingLoading}
-          />
+          <AnalyticsScreen data={data} demo={demo} income={income} upcoming={upcoming} />
         )}
         {tab === 'settings' && (
           <SettingsScreen
@@ -3457,8 +3935,11 @@ export default function App(): React.ReactElement {
 }
 
 // ============================================================================
+
+// ==============================================================================
 // 14. index.ts
-// ============================================================================
+// ==============================================================================
+
 // Точка входа приложения: регистрируем корневой компонент
 import { registerRootComponent } from 'expo';
 
@@ -3467,8 +3948,11 @@ import App from './App';
 registerRootComponent(App);
 
 // ============================================================================
+
+// ==============================================================================
 // 15. src/api/crypto.ts
-// ============================================================================
+// ==============================================================================
+
 // Криптовалюты: котировки и графики из CoinGecko (без ключа), кэш 60 секунд.
 import axios from 'axios';
 
@@ -3535,8 +4019,11 @@ export const fetchCoinChart = (id: CoinId, days: 7 | 30 | 90): Promise<Cached<Co
   });
 
 // ============================================================================
+
+// ==============================================================================
 // 16. src/components/Crypto.tsx
-// ============================================================================
+// ==============================================================================
+
 // Блок «Криптовалюты» на экране «Аналитика»: BTC и ETH в ₽ и $, график 7/30/90 дней
 import React, { useEffect, useState } from 'react';
 import { Pressable, Text, useWindowDimensions, View } from 'react-native';
@@ -3701,23 +4188,28 @@ export const CryptoSection: React.FC = () => {
 };
 
 // ============================================================================
+
+// ==============================================================================
 // 17. src/screens/PositionDetail.tsx
-// ============================================================================
+// ==============================================================================
+
 // Детали позиции: график с подписями, доход (дивиденды или купоны), операции
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, BackHandler, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
   fetchBondCoupons,
+  fetchBondSchedule,
   fetchDividends,
   fetchPositionDetail,
+  type BondSchedule,
   type PayoutItem,
   type PositionDetailData,
 } from '../api/client';
 import type { ChartPeriod, Position } from '../types';
 import { C } from '../theme';
-import { fmt, money, signedPct } from '../utils/format';
+import { daysUntil, dateRu, fmt, money, signedPct } from '../utils/format';
 import { instrumentLabel } from '../utils/instruments';
 import { Pill, Sparkline } from '../components/ui';
 import { s } from '../styles';
@@ -3750,8 +4242,7 @@ const OP_LABELS: Record<string, string> = {
 const dmy = (t: number): string => {
   const d = new Date(t);
   const p = (x: number) => String(x).padStart(2, '0');
-  // Даты выплат из API — календарные (UTC), показываем их без сдвига пояса.
-  return `${p(d.getUTCDate())}.${p(d.getUTCMonth() + 1)}.${d.getUTCFullYear()}`;
+  return `${p(d.getDate())}.${p(d.getMonth() + 1)}.${d.getFullYear()}`;
 };
 
 type Tab = 'price' | 'income' | 'ops';
@@ -3774,16 +4265,6 @@ export const PositionDetail: React.FC<Props> = ({ token, accountId, position, de
   const [payouts, setPayouts] = useState<PayoutItem[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
-
-  // Экран деталей не является навигационным, поэтому системная «назад» на Android
-  // должна возвращать к списку позиций, а не закрывать приложение.
-  useEffect(() => {
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      onBack();
-      return true;
-    });
-    return () => sub.remove();
-  }, [onBack]);
 
   const isBond = /bond/i.test(position.type);
   const isShare = /share/i.test(position.type);
@@ -3844,14 +4325,39 @@ export const PositionDetail: React.FC<Props> = ({ token, accountId, position, de
   const now = Date.now();
   const paidYear = (payouts ?? []).filter((x) => x.t <= now && x.t >= now - 365 * DAY);
   const plannedYear = (payouts ?? []).filter((x) => x.t > now && x.t <= now + 365 * DAY);
-  // API возвращает дивиденд/купон НА ОДНУ бумагу. Доходность от этого не меняется,
-  // а денежные итоги нужно умножить на количество бумаг в позиции.
-  const paidPerShare = paidYear.reduce((a, x) => a + x.amount, 0);
-  const plannedPerShare = plannedYear.reduce((a, x) => a + x.amount, 0);
-  const paidSum = paidPerShare * position.quantity;
-  const plannedSum = plannedPerShare * position.quantity;
-  const yieldPct = position.currentPrice > 0 ? (paidPerShare / position.currentPrice) * 100 : 0;
-  const plannedYieldPct = position.currentPrice > 0 ? (plannedPerShare / position.currentPrice) * 100 : 0;
+  const paidSum = paidYear.reduce((a, x) => a + x.amount, 0);
+  const yieldPct = position.currentPrice > 0 && position.quantity > 0 ? (paidSum / position.currentPrice) * 100 : 0;
+  const plannedYieldPct =
+    position.currentPrice > 0
+      ? (plannedYear.reduce((a, x) => a + x.amount, 0) / position.currentPrice) * 100
+      : 0;
+
+  // Расписание облигации: погашение и ближайший купон
+  const [bondSchedule, setBondSchedule] = useState<BondSchedule | null>(null);
+  useEffect(() => {
+    if (demo || !isBond || !position.figi) return;
+    let cancelled = false;
+    fetchBondSchedule(token, position.figi)
+      .then((bs) => {
+        if (!cancelled) setBondSchedule(bs);
+      })
+      .catch(() => {
+        if (!cancelled) setBondSchedule(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [token, position.figi, demo, isBond]);
+
+  const daysToMaturity = bondSchedule?.maturity
+    ? daysUntil(bondSchedule.maturity)
+    : null;
+  const nextCouponDays = bondSchedule?.nextCoupon
+    ? daysUntil(bondSchedule.nextCoupon.date)
+    : null;
+  const nextCouponTotal = bondSchedule?.nextCoupon
+    ? bondSchedule.nextCoupon.amount * position.quantity
+    : 0;
 
   const tabBtn = (k: Tab, label: string) => (
     <Pressable
@@ -3895,6 +4401,43 @@ export const PositionDetail: React.FC<Props> = ({ token, accountId, position, de
           {money(position.yieldProfit, 2, cur)} · всего, с покупки
         </Text>
       </View>
+
+      {/* Для облигаций: срок до погашения и ближайший купон */}
+      {isBond && (
+        <View style={s.card}>
+          <View style={s.infoRow}>
+            <Text style={s.infoKey}>До погашения</Text>
+            <Text style={s.infoVal}>
+              {daysToMaturity !== null
+                ? daysToMaturity > 0
+                  ? `${daysToMaturity} дн · ${dateRu(bondSchedule!.maturity)}`
+                  : 'погашена'
+                : '—'}
+            </Text>
+          </View>
+          <View style={s.infoRow}>
+            <Text style={s.infoKey}>Купонов впереди</Text>
+            <Text style={s.infoVal}>{bondSchedule ? bondSchedule.coupons.length : '—'}</Text>
+          </View>
+          {bondSchedule?.nextCoupon && (
+            <View style={s.infoRow}>
+              <Text style={s.infoKey}>Ближайший купон</Text>
+              <Text style={s.infoVal}>
+                {money(nextCouponTotal, 2, cur)} ·{' '}
+                {nextCouponDays !== null && nextCouponDays >= 0
+                  ? `через ${nextCouponDays} дн`
+                  : 'скоро'}
+              </Text>
+            </View>
+          )}
+          {yieldPct > 0 && (
+            <View style={s.infoRow}>
+              <Text style={s.infoKey}>Купонная доходность</Text>
+              <Text style={s.infoVal}>{fmt(yieldPct, 2)}% годовых</Text>
+            </View>
+          )}
+        </View>
+      )}
 
       <View style={s.periodRow}>
         {tabBtn('price', 'Цена')}
@@ -3999,7 +4542,7 @@ export const PositionDetail: React.FC<Props> = ({ token, accountId, position, de
                 <View style={s.infoRow}>
                   <Text style={s.infoKey}>Запланировано на год</Text>
                   <Text style={s.infoVal}>
-                    {money(plannedSum, 2, cur)} · {fmt(plannedYieldPct, 2)}%
+                    {money(plannedYear.reduce((a, x) => a + x.amount, 0), 2, cur)} · {fmt(plannedYieldPct, 2)}%
                   </Text>
                 </View>
                 <View style={s.infoRow}>
@@ -4068,8 +4611,11 @@ export const PositionDetail: React.FC<Props> = ({ token, accountId, position, de
 };
 
 // ============================================================================
+
+// ==============================================================================
 // 18. src/components/Dialog.tsx
-// ============================================================================
+// ==============================================================================
+
 // Свои диалоги и окна вместо системных Alert: тёмная/светлая тема, акцент
 import React from 'react';
 import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
@@ -4158,34 +4704,138 @@ export const LegalModal: React.FC<{
 );
 
 // ============================================================================
+
+// ==============================================================================
 // 19. src/legal.ts
-// ============================================================================
-// Тексты документов приложения. Перед публикацией их должен проверить юрист.
-export const SUPPORT_EMAIL = 'support@example.com'; // TODO: заменить на настоящий адрес
+// ==============================================================================
+
+// Тексты документов приложения.
+export const SUPPORT_EMAIL = 'vertyshka999@yandex.ru';
+
+// Дата вступления в силу — не хардкодим строкой, а фиксируем константой
+const EFFECTIVE_DATE = '6 декабря 2026 г.';
+const APP_NAME = 'True Yieldi';
 
 export const PRIVACY_TITLE = 'Политика конфиденциальности';
 export const PRIVACY_TEXT: string[] = [
-  'Дата вступления в силу: 06.12.2026.',
-  '1. Приложение True Yieldi работает на вашем устройстве. Разработчик не имеет собственного сервера для хранения ваших данных и не собирает персональные данные.',
-  '2. Read-only токен Т-Инвестиций и настройки хранятся на устройстве. Токен находится в защищённом хранилище Android и не выгружается.',
-  '3. Для получения портфеля приложение обращается к API Т-Инвестиций, используя ваш токен. Для курсов криптовалют — к CoinGecko; эти запросы не содержат персональных данных.',
-  '4. Разработчик не продаёт, не передаёт и не публикует ваши данные третьим лицам.',
-  '5. Вы можете в любой момент удалить токен («Удалить токен»), сбросить настройки («Сбросить настройки») и очистить кэш справочников («Очистить кэш») в разделе «Настройки».',
-  '6. Отзыв токена и управление доступом выполняются в личном кабинете Т-Инвестиций.',
-  '7. По вопросам обработки данных пишите: ' + SUPPORT_EMAIL + '.',
+  `Дата вступления в силу: ${EFFECTIVE_DATE}.`,
+
+  '1. Общие положения. Настоящая Политика определяет порядок обработки данных в приложении ' +
+    `${APP_NAME} (далее — Приложение). Приложение работает на вашем устройстве и не имеет ` +
+    'собственного сервера для хранения или сбора персональных данных пользователей.',
+
+  '2. Какие данные не собираются. Разработчик не собирает, не передаёт и не продаёт третьим ' +
+    'лицам: ваши имя, фамилию, паспортные данные, номер телефона, адрес электронной почты, ' +
+    'геолокацию, список контактов, историю использования Приложения. Приложение не содержит ' +
+    'рекламных и аналитических SDK.',
+
+  '3. Какие данные хранятся на устройстве. Read-only токен Т-Инвестиций хранится в защищённом ' +
+    'хранилище Android (SecureStore) и защищён шифрованием ОС. Настройки приложения (тема, ' +
+    'акцент, размер шрифта, порядок вкладок) хранятся в локальном хранилище устройства. ' +
+    'Кэш запросов к API хранится только для ускорения работы и может быть очищен в любой момент.',
+
+  '4. Передача данных. Токен передаётся только в API Т-Инвестиций ' +
+    '(invest-public-api.tbank.ru) для получения данных вашего портфеля — так же, как при ' +
+    'работе через личный кабинет брокера. Для получения курсов криптовалют Приложение ' +
+    'обращается к CoinGecko (api.coingecko.com); эти запросы не содержат вашего токена и ' +
+    'каких-либо персональных данных. Проверка обновлений обращается к GitHub ' +
+    '(api.github.com) без передачи каких-либо персональных данных.',
+
+  '5. Правовые основания. Обработка данных осуществляется на основании вашего согласия, ' +
+    'выраженного в добровольном предоставлении токена Т-Инвестиций, и в соответствии с ' +
+    'Федеральным законом № 152-ФЗ «О персональных данных». Поскольку Приложение не ' +
+    'обрабатывает персональные данные пользователей, требования 152-ФЗ в части обработки ' +
+    'персональных данных не применяются к данным, которые остаются на устройстве.',
+
+  '6. Ваши права. Вы вправе в любой момент удалить токен и все локальные данные через ' +
+    '«Настройки» → «Удалить токен» и «Очистить кэш». Отзыв токена и управление доступом ' +
+    'выполняются в личном кабинете Т-Инвестиций. Разработчик не может восстановить удалённые ' +
+    'данные, поскольку они хранятся только на вашем устройстве.',
+
+  '7. Безопасность. Токен хранится в защищённом хранилище, изолированном средствами Android. ' +
+    'Приложение не передаёт токен третьим лицам и не ведёт его логи. Тем не менее, ' +
+    'разработчик не гарантирует абсолютной защиты данных в случае компрометации самого ' +
+    'устройства, так как это вне зоны контроля Приложения.',
+
+  '8. Дети. Приложение не предназначено для лиц младше 18 лет и не собирает данные ' +
+    'несовершеннолетних.',
+
+  '9. Изменения. Актуальная версия Политики всегда доступна в Приложении ' +
+    '(«Настройки» → «Политика конфиденциальности»). Продолжая использовать Приложение после ' +
+    'изменения Политики, вы принимаете её новую редакцию.',
+
+  '10. Контакты. Вопросы по обработке данных: ' + SUPPORT_EMAIL + '. Ответ — в течение ' +
+    '30 календарных дней с момента запроса.',
 ];
 
 export const TERMS_TITLE = 'Пользовательское соглашение';
 export const TERMS_TEXT: string[] = [
-  'Дата вступления в силу: 06.12.2026.',
-  '1. Приложение предоставляет справочные сведения о портфеле и рынке. Оно не является инвестиционной рекомендацией, индивидуальным инвестиционным советом или налоговой консультацией.',
-  '2. Все расчёты (доходность, доход, налоги, прогнозы календаря выплат) носят ориентировочный характер. Окончательные данные — в личном кабинете брокера.',
-  '3. Инвестиции связаны с риском потери средств. Прошлая доходность не гарантирует будущей. Криптовалюты — высокорискованный актив.',
-  '4. Приложение не совершает сделок и не имеет права торговли. Для работы нужен токен только с правом чтения.',
-  '5. Вы самостоятельно храните токен и отвечаете за его безопасность.',
-  '6. Приложение не связано с Т-Банком и не является его официальным продуктом.',
-  '7. Разработчик не отвечает за ошибки и перебои данных, предоставляемых сторонними сервисами.',
-  '8. Использование приложения означает согласие с настоящим соглашением и Политикой конфиденциальности.',
-  '9. Соглашение может изменяться. Актуальная версия доступна в приложении.',
-  'Контакт: ' + SUPPORT_EMAIL + '.',
+  `Дата вступления в силу: ${EFFECTIVE_DATE}.`,
+
+  '1. Принятие условий. Устанавливая, открывая или используя Приложение ' + APP_NAME +
+    ', вы подтверждаете, что ознакомились с настоящим Соглашением и Политикой ' +
+    'конфиденциальности, принимаете их и обязуетесь соблюдать. Если вы не согласны с ' +
+    'условиями — не используйте Приложение.',
+
+  '2. Назначение. Приложение предоставляет справочную информацию о составе вашего ' +
+    'инвестиционного портфеля и рыночных данных, полученных через публичный API ' +
+    'Т-Инвестиций. Приложение не является инвестиционным советником, брокером, ' +
+    'депозитарием или управляющей компанией.',
+
+  '3. НЕ ЯВЛЯЕТСЯ ИНВЕСТИЦИОННОЙ РЕКОМЕНДАЦИЕЙ. Всё, что отображает Приложение — стоимость ' +
+    'портфеля, доходность, дивиденды, купоны, аналитика, прогнозы выплат и любые иные ' +
+    'показатели — носит исключительно информационный и ориентировочный характер. Это не ' +
+    'индивидуальная инвестиционная рекомендация в смысле Федерального закона № 39-ФЗ ' +
+    '«О рынке ценных бумаг» и не налоговая консультация. Решения о покупке, продаже или ' +
+    'удержании любых активов вы принимаете самостоятельно и под свою ответственность.',
+
+  '4. Риски. Инвестиции связаны с риском полной или частичной потери средств. Прошлая ' +
+    'доходность не гарантирует доходности в будущем. Стоимость активов может расти и падать. ' +
+    'Криптовалюты являются особо высокорискованным активом. Разработчик не несёт ' +
+    'ответственности за любые убытки, прямой или косвенный ущерб, упущенную выгоду, ' +
+    'возникшие в результате использования или невозможности использования Приложения, ' +
+    'включая убытки от решений, принятых на основе отображаемых данных.',
+
+  '5. Точность данных. Все расчёты выполняются на устройстве автоматически. Разработчик не ' +
+    'гарантирует точность, полноту, актуальность или бесперебойность предоставляемых данных. ' +
+    'Фактические данные о ваших активах, сделках, налогах и выплатах определяются по ' +
+    'официальным документам брокера. Данные Приложения не могут использоваться как ' +
+    'доказательство или основание для налоговой отчётности.',
+
+  '6. Источники данных. Приложение использует публичные API Т-Инвестиций для портфеля, ' +
+    'CoinGecko для курсов криптовалют и GitHub для проверки обновлений. Разработчик не ' +
+    'контролирует и не отвечает за содержание, доступность, изменения или перебои в работе ' +
+    'этих сторонних сервисов, а также за их условия использования.',
+
+  '7. Отсутствие торговли. Приложение не совершает сделок, не даёт поручений брокеру, не ' +
+    'управляет вашим счётом и не имеет права торговли. Для корректной работы требуется ' +
+    'токен Т-Инвестиций только с правом чтения (read-only).',
+
+  '8. Ответственность пользователя. Вы самостоятельно обеспечиваете конфиденциальность ' +
+    'своего токена и безопасность устройства. Вы отвечаете за последствия доступа третьих ' +
+    'лиц к вашему токену и за любые действия, совершённые с вашим устройством.',
+
+  '9. Отношения с Т-Банком. Приложение не связан с Т-Банком (АО), не является его ' +
+    'официальным продуктом, не одобрен и не спонсируется им. Т-Инвестиции являются ' +
+    'товарным знаком соответствующего правообладателя.',
+
+  '10. Ограничение ответственности. В максимально допустимой законом степени разработчик ' +
+    'не несёт ответственности за: любые убытки, возникшие в связи с использованием ' +
+    'Приложения; ошибки, пропуски или неточности в данных; действия или бездействие ' +
+    'третьих лиц (включая брокера и сторонние API); потерю данных или ущерб оборудованию; ' +
+    'перерывы в работе Приложения.',
+
+  '11. Обновления. Приложение может загружать и устанавливать обновления. Вы соглашаетесь ' +
+    'на получение таких обновлений. Разработчик не обязан обеспечивать поддержку ' +
+    'устаревших версий.',
+
+  '12. Изменения Соглашения. Разработчик может изменять условия в любой момент. Актуальная ' +
+    'версия всегда доступна в Приложении. Продолжая использовать Приложение после ' +
+    'изменений, вы принимаете новую редакцию.',
+
+  '13. Применимое право. К настоящему Соглашению применяется право Российской Федерации. ' +
+    'Споры разрешаются путём переговоров, а при недостижении согласия — в порядке, ' +
+    'предусмотренном законодательством РФ.',
+
+  '14. Контакты. По любым вопросам, связанным с Соглашением: ' + SUPPORT_EMAIL + '.',
 ];
