@@ -33,11 +33,15 @@ export const DEFAULT_PREFS: Prefs = {
   themeMode: 'dark',
   accent: 'gold',
   textSize: 'normal',
-  tabOrder: ['portfolio', 'analytics', 'settings'],
+  tabOrder: ['portfolio', 'goal', 'analytics', 'settings'],
   sortBy: 'value',
   profitFilter: 'all',
   search: '',
   compactMode: false,
+  goalIncome: 50000,
+  goalYear: new Date().getFullYear() + 5,
+  goalMonthlyAdd: 0,
+  goalInflation: null,
 };
 
 // Валидаторы для полей нового формата — чтобы старые сохранения не ломали типы
@@ -79,9 +83,13 @@ export const loadPrefs = async (): Promise<Prefs> => {
     merged.search = typeof merged.search === 'string' ? merged.search : '';
     merged.compactMode = merged.compactMode === true;
     merged.hideBelow = Number.isFinite(merged.hideBelow) ? merged.hideBelow : 0;
+    merged.goalIncome = Number.isFinite(merged.goalIncome) && merged.goalIncome > 0 ? merged.goalIncome : 50000;
+    merged.goalYear = Number.isFinite(merged.goalYear) ? merged.goalYear : new Date().getFullYear() + 5;
+    merged.goalMonthlyAdd = Number.isFinite(merged.goalMonthlyAdd) ? merged.goalMonthlyAdd : 0;
+    merged.goalInflation = typeof merged.goalInflation === 'number' && Number.isFinite(merged.goalInflation) ? merged.goalInflation : null;
 
     // Порядок вкладок должен содержать все три вкладки
-    if (!Array.isArray(merged.tabOrder) || merged.tabOrder.length !== 3) {
+    if (!Array.isArray(merged.tabOrder) || merged.tabOrder.length !== 4) {
       merged.tabOrder = DEFAULT_PREFS.tabOrder;
     }
     return merged;

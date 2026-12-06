@@ -31,14 +31,16 @@ import { ACCENTS, C } from './src/theme';
 import { applyTheme, s } from './src/styles';
 import { PortfolioScreen } from './src/screens/PortfolioScreen';
 import { AnalyticsScreen } from './src/screens/AnalyticsScreen';
+import { GoalScreen } from './src/screens/GoalScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
 
-const APP_VERSION = '1.6.0';
+const APP_VERSION = '1.7.0';
 const REFRESH_THROTTLE_MS = 10000;
 const AUTO_REFRESH_MS = 60000;
 
 const TABS_DEF: Array<{ key: Tab; label: string; icon: string }> = [
   { key: 'portfolio', label: 'Позиции', icon: '\u25A0' },
+  { key: 'goal', label: 'Цель', icon: '\u25CE' },
   { key: 'analytics', label: 'Аналитика', icon: '\u25D4' },
   { key: 'settings', label: 'Настройки', icon: '\u2699' },
 ];
@@ -395,6 +397,9 @@ const Root: React.FC = () => {
             onRefresh={onRefresh}
             onReconnect={() => setTab('settings')}
           />
+        )}
+        {tab === 'goal' && (
+          <GoalScreen data={data} income={income} prefs={prefs} onPrefs={updatePrefs} demo={demo} />
         )}
         {tab === 'analytics' && (
           <AnalyticsScreen data={data} demo={demo} income={income} upcoming={upcoming} />

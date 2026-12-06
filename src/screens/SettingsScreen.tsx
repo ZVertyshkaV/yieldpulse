@@ -29,6 +29,7 @@ import {
 
 const TAB_LABELS: Record<Tab, string> = {
   portfolio: 'Позиции',
+  goal: 'Цель',
   analytics: 'Аналитика',
   settings: 'Настройки',
 };

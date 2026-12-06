@@ -130,7 +130,7 @@ export interface Slice {
   color: string;
 }
 
-export type Tab = 'portfolio' | 'analytics' | 'settings';
+export type Tab = 'portfolio' | 'goal' | 'analytics' | 'settings';
 
 export type ChartPeriod = 7 | 30 | 90;
 
@@ -174,6 +174,14 @@ export interface Prefs {
   search: string;
   // Компактный режим списка позиций
   compactMode: boolean;
+  // Цель пассивного дохода, ₽/год
+  goalIncome: number;
+  // Целевой год достижения
+  goalYear: number;
+  // Регулярное пополнение в месяц, ₽
+  goalMonthlyAdd: number;
+  // Поправка на инфляцию в процентах; null — выключена
+  goalInflation: number | null;
 }
 
 // Дни до выплаты (купон/дивиденд/погашение)
@@ -637,11 +645,15 @@ export const DEFAULT_PREFS: Prefs = {
   themeMode: 'dark',
   accent: 'gold',
   textSize: 'normal',
-  tabOrder: ['portfolio', 'analytics', 'settings'],
+  tabOrder: ['portfolio', 'goal', 'analytics', 'settings'],
   sortBy: 'value',
   profitFilter: 'all',
   search: '',
   compactMode: false,
+  goalIncome: 50000,
+  goalYear: new Date().getFullYear() + 5,
+  goalMonthlyAdd: 0,
+  goalInflation: null,
 };
 
 // Валидаторы для полей нового формата — чтобы старые сохранения не ломали типы
@@ -683,9 +695,13 @@ export const loadPrefs = async (): Promise<Prefs> => {
     merged.search = typeof merged.search === 'string' ? merged.search : '';
     merged.compactMode = merged.compactMode === true;
     merged.hideBelow = Number.isFinite(merged.hideBelow) ? merged.hideBelow : 0;
+    merged.goalIncome = Number.isFinite(merged.goalIncome) && merged.goalIncome > 0 ? merged.goalIncome : 50000;
+    merged.goalYear = Number.isFinite(merged.goalYear) ? merged.goalYear : new Date().getFullYear() + 5;
+    merged.goalMonthlyAdd = Number.isFinite(merged.goalMonthlyAdd) ? merged.goalMonthlyAdd : 0;
+    merged.goalInflation = typeof merged.goalInflation === 'number' && Number.isFinite(merged.goalInflation) ? merged.goalInflation : null;
 
     // Порядок вкладок должен содержать все три вкладки
-    if (!Array.isArray(merged.tabOrder) || merged.tabOrder.length !== 3) {
+    if (!Array.isArray(merged.tabOrder) || merged.tabOrder.length !== 4) {
       merged.tabOrder = DEFAULT_PREFS.tabOrder;
     }
     return merged;
@@ -2942,6 +2958,7 @@ import {
 
 const TAB_LABELS: Record<Tab, string> = {
   portfolio: 'Позиции',
+  goal: 'Цель',
   analytics: 'Аналитика',
   settings: 'Настройки',
 };
@@ -3512,14 +3529,16 @@ import { ACCENTS, C } from './src/theme';
 import { applyTheme, s } from './src/styles';
 import { PortfolioScreen } from './src/screens/PortfolioScreen';
 import { AnalyticsScreen } from './src/screens/AnalyticsScreen';
+import { GoalScreen } from './src/screens/GoalScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
 
-const APP_VERSION = '1.6.0';
+const APP_VERSION = '1.7.0';
 const REFRESH_THROTTLE_MS = 10000;
 const AUTO_REFRESH_MS = 60000;
 
 const TABS_DEF: Array<{ key: Tab; label: string; icon: string }> = [
   { key: 'portfolio', label: 'Позиции', icon: '\u25A0' },
+  { key: 'goal', label: 'Цель', icon: '\u25CE' },
   { key: 'analytics', label: 'Аналитика', icon: '\u25D4' },
   { key: 'settings', label: 'Настройки', icon: '\u2699' },
 ];
@@ -3876,6 +3895,9 @@ const Root: React.FC = () => {
             onRefresh={onRefresh}
             onReconnect={() => setTab('settings')}
           />
+        )}
+        {tab === 'goal' && (
+          <GoalScreen data={data} income={income} prefs={prefs} onPrefs={updatePrefs} demo={demo} />
         )}
         {tab === 'analytics' && (
           <AnalyticsScreen data={data} demo={demo} income={income} upcoming={upcoming} />
@@ -4713,7 +4735,7 @@ export const LegalModal: React.FC<{
 export const SUPPORT_EMAIL = 'vertyshka999@yandex.ru';
 
 // Дата вступления в силу — не хардкодим строкой, а фиксируем константой
-const EFFECTIVE_DATE = '6 декабря 2026 г.';
+const EFFECTIVE_DATE = '6 декабря 2026 г';
 const APP_NAME = 'True Yieldi';
 
 export const PRIVACY_TITLE = 'Политика конфиденциальности';

@@ -2,7 +2,7 @@
 export const SUPPORT_EMAIL = 'vertyshka999@yandex.ru';
 
 // Дата вступления в силу — не хардкодим строкой, а фиксируем константой
-const EFFECTIVE_DATE = '6 декабря 2026 г.';
+const EFFECTIVE_DATE = '6 декабря 2026 г';
 const APP_NAME = 'True Yieldi';
 
 export const PRIVACY_TITLE = 'Политика конфиденциальности';

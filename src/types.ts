@@ -94,7 +94,7 @@ export interface Slice {
   color: string;
 }
 
-export type Tab = 'portfolio' | 'analytics' | 'settings';
+export type Tab = 'portfolio' | 'goal' | 'analytics' | 'settings';
 
 export type ChartPeriod = 7 | 30 | 90;
 
@@ -138,6 +138,14 @@ export interface Prefs {
   search: string;
   // Компактный режим списка позиций
   compactMode: boolean;
+  // Цель пассивного дохода, ₽/год
+  goalIncome: number;
+  // Целевой год достижения
+  goalYear: number;
+  // Регулярное пополнение в месяц, ₽
+  goalMonthlyAdd: number;
+  // Поправка на инфляцию в процентах; null — выключена
+  goalInflation: number | null;
 }
 
 // Дни до выплаты (купон/дивиденд/погашение)

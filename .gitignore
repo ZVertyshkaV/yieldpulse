@@ -46,6 +46,18 @@ Thumbs.db
 .env.local
 .env.*.local
 
+# Ключи и сертификаты — НИКОГДА не коммитить.
+# Исключение: certs/russian_trusted_ca.pem — это ПУБЛИЧНЫЙ корневой
+# сертификат Минцифры, он нужен в сборке и не является секретом.
+*.pem
+*.key
+!certs/russian_trusted_ca.pem
+*.p12
+*.pfx
+rustore-key*
+rustore_private*
+secrets/
+
 # === Временные файлы ===
 *.tmp
 *.temp
