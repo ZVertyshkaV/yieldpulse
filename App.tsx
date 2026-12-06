@@ -13,7 +13,7 @@ import { PortfolioScreen } from './src/screens/PortfolioScreen';
 import { AnalyticsScreen } from './src/screens/AnalyticsScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
 
-const APP_VERSION = '1.0.2';
+const APP_VERSION = '1.1.0';
 
 const TABS: Array<{ key: Tab; label: string; icon: string }> = [
   { key: 'portfolio', label: 'Портфель', icon: '\u25A0' },
@@ -162,7 +162,7 @@ const Root: React.FC = () => {
   if (loading) {
     return (
       <View style={[s.root, s.center]}>
-        <StatusBar barStyle="light-content" backgroundColor={C.bg} />
+        <StatusBar barStyle="light-content" />
         <ActivityIndicator size="large" color={C.accent} />
         <Text style={s.loadingText}>Загрузка портфеля…</Text>
       </View>
@@ -171,7 +171,7 @@ const Root: React.FC = () => {
 
   return (
     <View style={s.root}>
-      <StatusBar barStyle="light-content" backgroundColor={C.bg} />
+      <StatusBar barStyle="light-content" />
 
       <SafeAreaView edges={['top']} style={s.topSafe}>
         <View style={s.header}>

@@ -204,9 +204,11 @@ const metaToInfo = (kind: InstrumentKind, meta: InstrumentMeta): InstrumentInfo 
 
 // Кэш списков инструментов на время жизни приложения: справочники большие,
 // но меняются редко, а портфель обновляется часто.
-const instrumentsCache = new Map<string, Map<string, InstrumentInfo>>();
+// Хранится промис, а не готовый результат: позиции одного типа грузятся параллельно,
+// и иначе каждая из них качает один и тот же справочник заново.
+const instrumentsCache = new Map<string, Promise<Map<string, InstrumentInfo>>>();
 
-const loadInstrumentDictionary = async (
+const loadInstrumentDictionary = (
   token: string,
   kind: InstrumentKind,
 ): Promise<Map<string, InstrumentInfo>> => {
@@ -214,26 +216,25 @@ const loadInstrumentDictionary = async (
   if (cached) return cached;
 
   const { method } = methodByKind[kind];
-  const body: Record<string, unknown> = {};
-  const data = await post<Record<string, InstrumentInfo[]>>(
-    'InstrumentsService',
-    method,
-    token,
-    body,
+  const request = post<Record<string, InstrumentInfo[]>>('InstrumentsService', method, token, {}).then(
+    (data) => {
+      const listKey = method.charAt(0).toLowerCase() + method.slice(1);
+      const list: InstrumentInfo[] =
+        (data.instruments as InstrumentInfo[]) ?? (data[listKey] as InstrumentInfo[]) ?? [];
+
+      const map = new Map<string, InstrumentInfo>();
+      for (const item of list) {
+        if (!item) continue;
+        if (item.figi) map.set(item.figi, item);
+        if (item.uid) map.set(item.uid, item);
+      }
+      return map;
+    },
   );
-
-  const listKey = method.charAt(0).toLowerCase() + method.slice(1);
-  const list: InstrumentInfo[] =
-    (data.instruments as InstrumentInfo[]) ?? (data[listKey] as InstrumentInfo[]) ?? [];
-
-  const map = new Map<string, InstrumentInfo>();
-  for (const item of list) {
-    if (!item) continue;
-    if (item.figi) map.set(item.figi, item);
-    if (item.uid) map.set(item.uid, item);
-  }
-  instrumentsCache.set(kind, map);
-  return map;
+  instrumentsCache.set(kind, request);
+  // Неудачную загрузку не запоминаем: следующее обновление снова попросит справочник
+  request.catch(() => instrumentsCache.delete(kind));
+  return request;
 };
 
 // Подтягиваем тикер, название, лот и валюту, которых нет в ответе GetPortfolio.
@@ -298,11 +299,12 @@ const buildPosition = (
 
   // Остаток рублей приходит отдельной позицией без записи в справочниках
   const cash = isCashPosition(figi, rawTicker, name);
+  const rubles = figi === 'RUB000UTSTOM' || rawTicker === 'RUB000UTSTOM';
 
   return {
     figi,
     ticker: ticker || figi.slice(0, 6).toUpperCase() || 'ASSET',
-    name,
+    name: rubles ? 'Рубли' : name,
     quantity,
     lot: info?.lot || 1,
     currentPrice,
@@ -326,7 +328,6 @@ const sumSections = (raw: PortfolioResponse): { value: number; currency?: string
     'totalAmountFutures',
     'totalAmountOptions',
     'totalAmountSp',
-    'totalAmountPortfolio',
   ];
   let value = 0;
   let currency: string | undefined;
@@ -393,9 +394,12 @@ export const fetchPortfolio = async (
 
   const positionsTotal = positions.reduce((acc, p) => acc + p.totalValue, 0);
   const section = sumSections(data);
+  // totalAmountPortfolio — это сумма секций целиком, складывать его с ними нельзя (выйдет вдвое больше).
+  // Он и есть итог, секции — запасной вариант, если API его не прислал
+  const apiTotal = quotationToNumber(data.totalAmountPortfolio) || section.value;
   // Итог портфеля из API может не включать заблокированные бумаги —
   // берём максимальное из двух, чтобы вкладка не показывала меньшее число
-  const totalValue = Math.max(section.value, positionsTotal, 0);
+  const totalValue = Math.max(apiTotal, positionsTotal, 0);
   const totalYield = positions.reduce((acc, p) => acc + p.yieldProfit, 0);
   const investedTotal = positions.reduce((acc, p) => acc + p.invested, 0);
 

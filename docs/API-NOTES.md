@@ -1,6 +1,6 @@
 # True Yieldi — техпакет для передачи другому ИИ
 
-Дата срезки: 2026-12-06. Версия приложения: **1.0.2**.
+Дата срезки: 2026-12-06. Версия приложения: **1.1.0**.
 
 Этот документ описывает приложение, его архитектуру, найденные подводные камни
 T-Invest API и готовые образцы ответов. Всё проверено на живом API с реальным
@@ -18,9 +18,9 @@ Android-приложение для просмотра портфеля Т-Ин�
 |---|---|
 | Название | True Yieldi |
 | Пакет | `com.vertyshka.trueyieldi` |
-| Версия | 1.0.2 (versionCode 3) |
-| Стек | React Native 0.74.5, Expo SDK 51, TypeScript |
-| Android | minSdk 23, target 34 |
+| Версия | 1.1.0 (versionCode 4) |
+| Стек | React Native 0.88.1, Expo SDK 58, TypeScript 6, React 19.3 |
+| Android | minSdk 24, target 36 |
 | Сборка | Expo prebuild + Gradle, GitHub Actions |
 | Подпись | релизный keystore (CN=YieldPulse) |
 
@@ -50,9 +50,11 @@ yieldpulse/
 │   ├── theme.ts
 │   └── styles.ts
 ├── scripts/
-│   ├── build-apk.ps1        # локальная сборка
-│   ├── make-assets.ps1      # генерация иконок
-│   └── check-url.js         # проверка сборки URL
+│   ├── build-apk.ps1          # локальная сборка (prebuild + докачка + gradlew)
+│   ├── fetch-rn-artifacts.ps1 # докачка больших AAR RN с resume в ~/.m2/repository
+│   ├── gradle-local-repo.init.gradle # ставит ~/.m2 первым источником зависимостей
+│   ├── make-assets.ps1        # генерация иконок
+│   └── check-url.js           # проверка сборки URL
 └── docs/api-samples/        # образцы реальных ответов API
 ```
 
@@ -288,7 +290,7 @@ release.
 
 ### Облако (GitHub Actions)
 
-`.github/workflows/build-apk.yml`: Node 20, Java 17, `npm install`,
+`.github/workflows/build-apk.yml`: Node 22, Java 17, `npm install --legacy-peer-deps`,
 `npx expo prebuild --platform android --no-install`, `./gradlew assembleRelease`.
 Артефакт: `android/app/build/outputs/apk/release/*.apk`.
 
@@ -298,10 +300,35 @@ release.
 powershell -ExecutionPolicy Bypass -File scripts\build-apk.ps1
 ```
 
-Требуется JDK 17 и Android SDK (platform 34, build-tools 34.0.0, NDK 26.1).
-На медленном канале Gradle может отваливаться на скачивании
-`react-android-0.74.5-release.aar` с Maven Central (`Read timed out`) — лечится
-повтором или сборкой в облаке.
+Требуется JDK 17 и Android SDK. Скрипт делает три вещи:
+
+1. `npx expo prebuild` — синхронизирует `android/` с `app.json` (versionCode и т.д.).
+2. `scripts/fetch-rn-artifacts.ps1` — докачивает огромные AAR React Native
+   (`react-android` ~170 МБ) в `~/.m2/repository` через `curl -C -` (resume):
+   Gradle качает одним куском без докачки и на слабом канале падает с
+   `Read timed out` на `:app:checkReleaseAarMetadata`.
+3. `gradlew assembleRelease --init-script=scripts/gradle-local-repo.init.gradle` —
+   init-скрипт ставит `mavenLocal()` первым источником, и Gradle берёт
+   докачанные AAR оттуда.
+
+**ВАЖНО: путь к проекту без пробелов.** Windows-пользователь `VIP KAZAX` даёт
+путь `C:\Users\VIP KAZAX\...` — CMake/ninja ломается на пробеле и сборка падает:
+
+```
+ninja: error: manifest 'build.ninja' still dirty after 100 tries
+Execution failed for task ':expo-modules-core:buildCMakeRelWithDebInfo[armeabi-v7a]'
+```
+
+Решение без переезда — junction (адрес без пробелов ведёт в тот же проект):
+
+```powershell
+New-Item -ItemType Junction -Path 'C:\yp-build' -Target '<полный путь к проекту>'
+cd C:\yp-build\android
+.\gradlew.bat assembleRelease --init-script=..\scripts\gradle-local-repo.init.gradle
+```
+
+`hermes-android` с RN 0.83 в Maven Central больше не публикуется — Hermes
+собран внутри `react-android`. Скрипт докачки такие 404 пропускает.
 
 ### Переподпись
 

@@ -2,7 +2,7 @@
   "expo": {
     "name": "True Yieldi",
     "slug": "true-yieldi",
-    "version": "1.0.2",
+    "version": "1.1.0",
     "orientation": "portrait",
     "backgroundColor": "#0B0E11",
     "userInterfaceStyle": "dark",
@@ -14,19 +14,19 @@
     },
     "android": {
       "package": "com.vertyshka.trueyieldi",
-      "versionCode": 3,
+      "versionCode": 4,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#0B0E11"
-      },
-      "edgeToEdgeEnabled": false
+      }
     },
     "web": {
       "favicon": "./assets/favicon.png"
     },
     "plugins": [
       "expo-secure-store",
-      "./plugins/with-russian-trusted-ca.js"
+      "./plugins/with-russian-trusted-ca.js",
+      "expo-status-bar"
     ]
   }
 }

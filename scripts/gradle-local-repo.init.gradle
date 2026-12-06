@@ -1,0 +1,36 @@
+// Gradle init-скрипт: локальный Maven-репозиторий (~/.m2/repository) идёт первым
+// источником зависимостей.
+//
+// Зачем: react-android-0.74.5-release.aar весит ~151 МБ, hermes-android — ~62 МБ.
+// Gradle качает артефакт одним куском, без докачки, и на нестабильном канале обрывается:
+//   Could not download react-android-0.74.5-release.aar ... Read timed out
+//   Execution failed for task ':app:checkReleaseAarMetadata'
+// Скрипт scripts/fetch-rn-artifacts.ps1 заранее складывает эти файлы в ~/.m2/repository,
+// а этот init-скрипт заставляет Gradle искать их там раньше, чем в Maven Central.
+//
+// Подключается параметром: gradlew --init-script=<путь к этому файлу> — так делает
+// scripts/build-apk.ps1. Лежит вне android/, потому что папка android пересоздаётся
+// при expo prebuild.
+
+def localRepo = new File(System.getProperty('user.home'), '.m2/repository')
+if (!localRepo.isDirectory()) {
+    return
+}
+
+// Gradle перебирает репозитории по порядку, поэтому локальный должен стоять первым
+def localRepoFirst = { repos ->
+    if (repos == null) return
+    def local = repos.mavenLocal()
+    repos.remove(local)
+    repos.addFirst(local)
+}
+
+settingsEvaluated { settings ->
+    localRepoFirst(settings.pluginManagement.repositories)
+    localRepoFirst(settings.buildscript.repositories)
+}
+
+allprojects { project ->
+    localRepoFirst(project.buildscript.repositories)
+    localRepoFirst(project.repositories)
+}
