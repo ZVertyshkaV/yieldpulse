@@ -391,6 +391,26 @@ export const SettingsScreen: React.FC<Props> = ({
         <Chips options={TEXT_OPTIONS} value={prefs.textSize} onChange={(v) => onPrefs({ textSize: v })} />
 
         <View style={{ height: 12 }} />
+        <SwitchRow
+          label="Компактный список позиций"
+          value={prefs.compactMode}
+          onChange={(v) => onPrefs({ compactMode: v })}
+        />
+
+        <View style={{ height: 12 }} />
+        <Text style={s.inputLabel}>Сортировка позиций</Text>
+        <Chips
+          options={[
+            { v: 'value' as const, label: 'По стоимости' },
+            { v: 'yield' as const, label: 'По доходности' },
+            { v: 'name' as const, label: 'По названию' },
+            { v: 'type' as const, label: 'По типу' },
+          ]}
+          value={prefs.sortBy}
+          onChange={(v) => onPrefs({ sortBy: v })}
+        />
+
+        <View style={{ height: 12 }} />
         <Text style={s.inputLabel}>Порядок вкладок</Text>
         {prefs.tabOrder.map((key, i) => (
           <View key={key} style={[s.infoRow, { alignItems: 'center' }]}>

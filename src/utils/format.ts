@@ -32,6 +32,17 @@ export const fmt = (n: number, digits = 2): string => {
   return (neg ? '\u2212' : '') + body;
 };
 
+/** Короткий формат для больших сумм: 1,2 млн / 350 тыс / 12 345 */
+export const fmtShort = (n: number): string => {
+  const v = Number.isFinite(n) ? n : 0;
+  const abs = Math.abs(v);
+  const sign = v < 0 ? '\u2212' : '';
+  if (abs >= 1_000_000_000) return `${sign}${fmt(abs / 1_000_000_000, 1)} млрд`;
+  if (abs >= 1_000_000) return `${sign}${fmt(abs / 1_000_000, 2)} млн`;
+  if (abs >= 10_000) return `${sign}${fmt(abs / 1_000, 0)} тыс`;
+  return fmt(v, 0);
+};
+
 const CURRENCY_SIGNS: Record<string, string> = {
   RUB: '\u20BD',
   USD: '$',
@@ -40,6 +51,17 @@ const CURRENCY_SIGNS: Record<string, string> = {
   CNY: '\u00A5',
   HKD: 'HK$',
   KZT: '\u20B8',
+  TRY: '\u20BA',
+  CHF: 'Fr',
+  JPY: '\u00A5',
+  BYN: 'Br',
+  UAH: '\u20B4',
+  GEL: '\u20BE',
+  AMD: '\u058F',
+  UZS: "so'm",
+  KGS: 'с',
+  AZN: '\u20BC',
+  MDL: 'L',
 };
 
 export const currencySign = (code?: string): string =>
@@ -48,10 +70,18 @@ export const currencySign = (code?: string): string =>
 export const money = (n: number, digits = 2, currency = 'RUB'): string =>
   `${fmt(n, digits)} ${currencySign(currency)}`.trim();
 
+/** Компактные деньги: «1,24 млн ₽» вместо «1 234 567 ₽» */
+export const moneyShort = (n: number, currency = 'RUB'): string =>
+  `${fmtShort(n)} ${currencySign(currency)}`.trim();
+
 export const signedPct = (n: number): string => {
   const v = Number.isFinite(n) ? n : 0;
   return `${v > 0 ? '+' : ''}${fmt(v, 2)}%`;
 };
+
+/** Процент без знака плюс, для нейтральных значений */
+export const pct = (n: number, digits = 1): string =>
+  `${fmt(Number.isFinite(n) ? n : 0, digits)}%`;
 
 export const clock = (ts: number | null): string => {
   if (!ts) return '—';
@@ -67,6 +97,51 @@ export const dateTime = (ts: number | null): string => {
   return `${p(d.getDate())}.${p(d.getMonth() + 1)} ${p(d.getHours())}:${p(d.getMinutes())}`;
 };
 
+/** Только дата: 06.12.2026 */
+export const dateOnly = (ts: number | null): string => {
+  if (!ts) return '—';
+  const d = new Date(ts);
+  const p = (x: number) => String(x).padStart(2, '0');
+  return `${p(d.getDate())}.${p(d.getMonth() + 1)}.${d.getFullYear()}`;
+};
+
+const MONTHS_SHORT = ['янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
+
+/** Дата словами: «6 дек 2026» */
+export const dateRu = (ts: number | null): string => {
+  if (!ts) return '—';
+  const d = new Date(ts);
+  return `${d.getDate()} ${MONTHS_SHORT[d.getMonth()]} ${d.getFullYear()}`;
+};
+
+const MONTHS_FULL = [
+  'января', 'февраля', 'марта', 'апреля', 'мая', 'июня',
+  'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря',
+];
+
+/** «6 декабря 2026 г.» */
+export const dateLong = (ts: number | null): string => {
+  if (!ts) return '—';
+  const d = new Date(ts);
+  return `${d.getDate()} ${MONTHS_FULL[d.getMonth()]} ${d.getFullYear()} г.`;
+};
+
+/** «обновлено 2 мин назад» */
+export const ago = (ts: number | null): string => {
+  if (!ts) return '—';
+  const diff = Date.now() - ts;
+  if (diff < 0) return 'только что';
+  const sec = Math.floor(diff / 1000);
+  if (sec < 60) return 'только что';
+  const min = Math.floor(sec / 60);
+  if (min < 60) return `${min} ${plural(min, ['минуту', 'минуты', 'минут'])} назад`;
+  const hours = Math.floor(min / 60);
+  if (hours < 24) return `${hours} ${plural(hours, ['час', 'часа', 'часов'])} назад`;
+  const days = Math.floor(hours / 24);
+  if (days < 30) return `${days} ${plural(days, ['день', 'дня', 'дней'])} назад`;
+  return dateRu(ts);
+};
+
 // Склонение слова по числу: plural(5, ['позиция', 'позиции', 'позиций'])
 export const plural = (n: number, forms: [string, string, string]): string => {
   const abs = Math.abs(Math.trunc(n)) % 100;
@@ -75,6 +150,20 @@ export const plural = (n: number, forms: [string, string, string]): string => {
   if (last > 1 && last < 5) return forms[1];
   if (last === 1) return forms[0];
   return forms[2];
+};
+
+/** Дней до даты (может быть отрицательным) */
+export const daysUntil = (ts: number): number =>
+  Math.ceil((ts - Date.now()) / 86_400_000);
+
+/** «через 5 дней» / «просрочено на 3 дня» */
+export const daysPhrase = (days: number): string => {
+  if (days < 0) {
+    const n = -days;
+    return `просрочено на ${n} ${plural(n, ['день', 'дня', 'дней'])}`;
+  }
+  if (days === 0) return 'сегодня';
+  return `через ${days} ${plural(days, ['день', 'дня', 'дней'])}`;
 };
 
 // ============================================================================

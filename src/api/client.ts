@@ -112,20 +112,53 @@ const toApiError = (e: unknown): ApiError => {
 // Универсальный POST к любому сервису API по абсолютному адресу.
 // Абсолютный URL обязателен: относительный путь axios склеил бы через "/",
 // а T-Invest требует точку между пакетом и именем сервиса.
+//
+// Повторяем запрос при сетевых сбоях и ошибках 5xx (кроме 401/403/404):
+// до 3 попыток с паузой 400 → 900 → 2000 мс. Это сглаживает кратковременные
+// обрывы мобильной сети и редкие 500 от брокера.
+const RETRY_DELAYS = [400, 900, 2000];
+
+const shouldRetry = (e: unknown): boolean => {
+  if (e instanceof ApiError) {
+    // Авторизацию и «не найдено» не повторяем — это не временная ошибка
+    if (e.isAuth || e.status === 404) return false;
+    return e.status === 0 || e.status >= 500 || e.status === 429;
+  }
+  if (axios.isAxiosError(e)) {
+    const ax = e as AxiosError;
+    return (
+      ax.code === 'ECONNABORTED' ||
+      ax.code === 'ERR_NETWORK' ||
+      ax.code === 'ETIMEDOUT' ||
+      /timeout|network error/i.test(ax.message)
+    );
+  }
+  return false;
+};
+
+const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
 const post = async <T>(
   service: string,
   method: string,
   token: string,
   body: Record<string, unknown>,
 ): Promise<T> => {
-  try {
-    const res = await api.post<T>(methodUrl(service, method), body, {
-      headers: authHeaders(token),
-    });
-    return res.data;
-  } catch (e) {
-    throw toApiError(e);
+  let lastError: unknown;
+  for (let attempt = 0; attempt <= RETRY_DELAYS.length; attempt++) {
+    try {
+      const res = await api.post<T>(methodUrl(service, method), body, {
+        headers: authHeaders(token),
+      });
+      return res.data;
+    } catch (raw) {
+      lastError = raw;
+      const err = toApiError(raw);
+      if (attempt === RETRY_DELAYS.length || !shouldRetry(err)) throw err;
+      await wait(RETRY_DELAYS[attempt]);
+    }
   }
+  throw toApiError(lastError);
 };
 
 // ---------- Счета ----------
@@ -889,5 +922,69 @@ export const clearDictionaries = async (): Promise<void> => {
   }
   instrumentsCache.clear();
 };
+
+// ---------- Облигации: погашение, купоны, НКД ----------
+
+// Ответ GetBondCoupons для одного выпуска — используется для расчёта
+// оставшихся выплат и доходности к погашению.
+export type BondSchedule = {
+  // Дата погашения (мс), 0 если неизвестна
+  maturity: number;
+  // Ближайший купон
+  nextCoupon: { date: number; amount: number } | null;
+  // Все купоны до погашения
+  coupons: Array<{ date: number; amount: number }>;
+  // Номинал
+  nominal: number;
+  currency: string;
+};
+
+const bondScheduleCache = new Map<string, { at: number; promise: Promise<BondSchedule> }>();
+const BOND_SCHEDULE_TTL = 12 * 60 * 60 * 1000;
+
+/**
+ * Расписание купонов и дата погашения облигации.
+ * Нужно для показа «дней до погашения» и суммы ближайшего купона.
+ */
+export const fetchBondSchedule = async (
+  token: string,
+  figi: string,
+): Promise<BondSchedule> => {
+  const cached = bondScheduleCache.get(figi);
+  if (cached && Date.now() - cached.at < BOND_SCHEDULE_TTL) return cached.promise;
+
+  const empty: BondSchedule = {
+    maturity: 0,
+    nextCoupon: null,
+    coupons: [],
+    nominal: 0,
+    currency: 'RUB',
+  };
+
+  const promise = (async (): Promise<BondSchedule> => {
+    const now = Date.now();
+    // Горизонт 30 лет — покрывает самые длинные ОФЗ
+    const to = now + 30 * 365 * 86_400_000;
+    try {
+      const coupons = await fetchBondCoupons(token, figi, now, to);
+      return {
+        maturity: coupons.length > 0 ? coupons[coupons.length - 1].t : 0,
+        nextCoupon: coupons.length > 0 ? { date: coupons[0].t, amount: coupons[0].amount } : null,
+        coupons: coupons.map((c) => ({ date: c.t, amount: c.amount })),
+        nominal: 0,
+        currency: coupons[0]?.currency ?? 'RUB',
+      };
+    } catch {
+      return empty;
+    }
+  })();
+
+  bondScheduleCache.set(figi, { at: Date.now(), promise });
+  promise.catch(() => bondScheduleCache.delete(figi));
+  return promise;
+};
+
+// Сброс кэша расписаний облигаций (при очистке кэша)
+export const clearBondCache = (): void => bondScheduleCache.clear();
 
 // ============================================================================

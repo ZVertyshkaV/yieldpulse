@@ -5,14 +5,16 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
   fetchBondCoupons,
+  fetchBondSchedule,
   fetchDividends,
   fetchPositionDetail,
+  type BondSchedule,
   type PayoutItem,
   type PositionDetailData,
 } from '../api/client';
 import type { ChartPeriod, Position } from '../types';
 import { C } from '../theme';
-import { fmt, money, signedPct } from '../utils/format';
+import { daysUntil, dateRu, fmt, money, signedPct } from '../utils/format';
 import { instrumentLabel } from '../utils/instruments';
 import { Pill, Sparkline } from '../components/ui';
 import { s } from '../styles';
@@ -135,6 +137,33 @@ export const PositionDetail: React.FC<Props> = ({ token, accountId, position, de
       ? (plannedYear.reduce((a, x) => a + x.amount, 0) / position.currentPrice) * 100
       : 0;
 
+  // Расписание облигации: погашение и ближайший купон
+  const [bondSchedule, setBondSchedule] = useState<BondSchedule | null>(null);
+  useEffect(() => {
+    if (demo || !isBond || !position.figi) return;
+    let cancelled = false;
+    fetchBondSchedule(token, position.figi)
+      .then((bs) => {
+        if (!cancelled) setBondSchedule(bs);
+      })
+      .catch(() => {
+        if (!cancelled) setBondSchedule(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [token, position.figi, demo, isBond]);
+
+  const daysToMaturity = bondSchedule?.maturity
+    ? daysUntil(bondSchedule.maturity)
+    : null;
+  const nextCouponDays = bondSchedule?.nextCoupon
+    ? daysUntil(bondSchedule.nextCoupon.date)
+    : null;
+  const nextCouponTotal = bondSchedule?.nextCoupon
+    ? bondSchedule.nextCoupon.amount * position.quantity
+    : 0;
+
   const tabBtn = (k: Tab, label: string) => (
     <Pressable
       key={k}
@@ -177,6 +206,43 @@ export const PositionDetail: React.FC<Props> = ({ token, accountId, position, de
           {money(position.yieldProfit, 2, cur)} · всего, с покупки
         </Text>
       </View>
+
+      {/* Для облигаций: срок до погашения и ближайший купон */}
+      {isBond && (
+        <View style={s.card}>
+          <View style={s.infoRow}>
+            <Text style={s.infoKey}>До погашения</Text>
+            <Text style={s.infoVal}>
+              {daysToMaturity !== null
+                ? daysToMaturity > 0
+                  ? `${daysToMaturity} дн · ${dateRu(bondSchedule!.maturity)}`
+                  : 'погашена'
+                : '—'}
+            </Text>
+          </View>
+          <View style={s.infoRow}>
+            <Text style={s.infoKey}>Купонов впереди</Text>
+            <Text style={s.infoVal}>{bondSchedule ? bondSchedule.coupons.length : '—'}</Text>
+          </View>
+          {bondSchedule?.nextCoupon && (
+            <View style={s.infoRow}>
+              <Text style={s.infoKey}>Ближайший купон</Text>
+              <Text style={s.infoVal}>
+                {money(nextCouponTotal, 2, cur)} ·{' '}
+                {nextCouponDays !== null && nextCouponDays >= 0
+                  ? `через ${nextCouponDays} дн`
+                  : 'скоро'}
+              </Text>
+            </View>
+          )}
+          {yieldPct > 0 && (
+            <View style={s.infoRow}>
+              <Text style={s.infoKey}>Купонная доходность</Text>
+              <Text style={s.infoVal}>{fmt(yieldPct, 2)}% годовых</Text>
+            </View>
+          )}
+        </View>
+      )}
 
       <View style={s.periodRow}>
         {tabBtn('price', 'Цена')}

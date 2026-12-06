@@ -115,6 +115,9 @@ export type ThemeMode = 'dark' | 'light' | 'system' | 'glass';
 export type AccentKey = 'gold' | 'green' | 'blue' | 'purple' | 'red' | 'orange' | 'teal' | 'pink';
 export type TextSize = 'small' | 'normal' | 'large';
 
+// Сортировка списка позиций
+export type SortBy = 'value' | 'yield' | 'name' | 'type';
+
 // Настройки приложения, хранятся в AsyncStorage
 export interface Prefs {
   defaultPeriod: ChartPeriod;
@@ -127,6 +130,29 @@ export interface Prefs {
   accent: AccentKey;
   textSize: TextSize;
   tabOrder: Tab[];
+  // Сортировка и фильтры списка позиций (новые в 1.6)
+  sortBy: SortBy;
+  // Показывать только позиции в плюсе или только в минусе; null — все
+  profitFilter: 'all' | 'profit' | 'loss';
+  // Поиск по тикеру или названию
+  search: string;
+  // Компактный режим списка позиций
+  compactMode: boolean;
+}
+
+// Дни до выплаты (купон/дивиденд/погашение)
+export interface PaymentEvent {
+  figi: string;
+  ticker: string;
+  name: string;
+  // Дата события, мс
+  date: number;
+  // Сумма выплаты на одну бумагу, если известна
+  amountPerUnit?: number;
+  // Всего к получению на текущее количество, если известно
+  totalAmount?: number;
+  currency: string;
+  kind: 'coupon' | 'dividend' | 'amortization' | 'maturity';
 }
 
 // ============================================================================

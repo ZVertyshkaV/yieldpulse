@@ -32,6 +32,45 @@ export const instrumentLabel = (type?: string): string => {
   return INSTRUMENT_LABELS[type] ?? INSTRUMENT_LABELS[type.toUpperCase()] ?? 'Инструмент';
 };
 
+// Короткие иконки для компактного списка
+const INSTRUMENT_ICONS: Record<string, string> = {
+  SHARE: '📈',
+  BOND: '📜',
+  CURRENCY: '💵',
+  ETF: '📦',
+  FUTURES: '⏳',
+  OPTION: '🎲',
+  SP: '🧩',
+  INDEX: '📊',
+  COMMODITY: '🛢',
+  DFA: '₿',
+};
+
+/** Эмодзи-иконка типа бумаги — для компактного режима списка */
+export const instrumentIcon = (type?: string): string => {
+  const key = (type || '').toUpperCase().replace('INSTRUMENT_TYPE_', '');
+  return INSTRUMENT_ICONS[key] ?? '•';
+};
+
+/** Нормализованный ключ типа без префикса enum */
+export const instrumentKind = (type?: string): string =>
+  (type || '').toUpperCase().replace('INSTRUMENT_TYPE_', '');
+
+/** Это акция? */
+export const isShare = (type?: string): boolean => instrumentKind(type) === 'SHARE';
+
+/** Это облигация? */
+export const isBond = (type?: string): boolean => instrumentKind(type) === 'BOND';
+
+/** Это фонд? */
+export const isEtf = (type?: string): boolean => instrumentKind(type) === 'ETF';
+
+/** Это фьючерс или опцион? */
+export const isDerivative = (type?: string): boolean => {
+  const k = instrumentKind(type);
+  return k === 'FUTURES' || k === 'OPTION';
+};
+
 // Признак денежной позиции, которой нет в справочниках валют.
 // Пример из реального портфеля: figi=RUB000UTSTOM, ticker=RUB000UTSTOM — остаток рублей.
 export const isCashPosition = (figi?: string, ticker?: string, name?: string): boolean => {
@@ -44,8 +83,23 @@ export const isCashPosition = (figi?: string, ticker?: string, name?: string): b
 
 // К какой секции диаграммы отнести инструмент
 export const isCash = (type?: string): boolean => {
-  const t = (type || '').toUpperCase().replace('INSTRUMENT_TYPE_', '');
+  const t = instrumentKind(type);
   return t === 'CURRENCY' || t === 'BOND';
 };
+
+// Цвет сектора для кольцевой диаграммы
+const SECTOR_COLORS: Record<string, string> = {
+  SHARE: '#E8B44C',
+  BOND: '#4C9BE8',
+  ETF: '#6BCB77',
+  CURRENCY: '#A8B4C0',
+  FUTURES: '#C77DFF',
+  OPTION: '#FF8C42',
+  SP: '#4ECDC4',
+  DFA: '#F7931A',
+};
+
+export const instrumentColor = (type?: string, fallback = '#8B95A5'): string =>
+  SECTOR_COLORS[instrumentKind(type)] ?? fallback;
 
 // ============================================================================

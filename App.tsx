@@ -389,8 +389,8 @@ const Root: React.FC = () => {
             historyLoading={historyLoading}
             period={period}
             onPeriodChange={setPeriod}
-            showBlocked={prefs.showBlocked}
-            hideBelow={prefs.hideBelow}
+            prefs={prefs}
+            onPrefs={updatePrefs}
             needsLoad={needsLoad}
             onRefresh={onRefresh}
             onReconnect={() => setTab('settings')}

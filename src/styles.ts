@@ -103,6 +103,33 @@ const build = () => StyleSheet.create({
     overflow: 'hidden',
   },
   shareFill: { height: 3, borderRadius: 2 },
+  // Подпись доли справа от полоски
+  shareLabel: { color: C.dim, fontSize: 10.5, marginTop: 4, alignSelf: 'flex-end' },
+
+  // Поиск и быстрые фильтры над списком позиций
+  searchInput: {
+    backgroundColor: C.card,
+    borderWidth: 1,
+    borderColor: C.line,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    color: C.text,
+    fontSize: 14,
+    marginBottom: 10,
+  },
+  filterRow: { flexDirection: 'row', gap: 8, marginBottom: 12, flexWrap: 'wrap' },
+  chipBtn: {
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 10,
+    backgroundColor: C.card,
+    borderWidth: 1,
+    borderColor: C.line,
+  },
+  chipBtnActive: { backgroundColor: C.accentSoft, borderColor: C.accent },
+  chipText: { color: C.dim, fontSize: 12.5, fontWeight: '600' },
+  chipTextActive: { color: C.accent },
 
   empty: { padding: 34, alignItems: 'center' },
   emptyText: { color: C.dim, fontSize: 14 },

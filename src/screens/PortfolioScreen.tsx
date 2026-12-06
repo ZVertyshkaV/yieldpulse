@@ -5,15 +5,16 @@ import {
   RefreshControl,
   ScrollView,
   Text,
+  TextInput,
   useWindowDimensions,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import type { ChartPeriod, HistoryResult, Portfolio, Position } from '../types';
+import type { ChartPeriod, HistoryResult, Portfolio, Position, Prefs } from '../types';
 import { C } from '../theme';
 import { clock, fmt, money, plural, signedPct } from '../utils/format';
-import { instrumentLabel } from '../utils/instruments';
+import { instrumentIcon, instrumentLabel } from '../utils/instruments';
 import { HistoryChart, Pill, smoothPoints } from '../components/ui';
 import { CryptoSection } from '../components/Crypto';
 import { s } from '../styles';
@@ -21,15 +22,38 @@ import { PositionDetail } from './PositionDetail';
 
 const PERIODS: ChartPeriod[] = [7, 30, 90];
 
-// Строка позиции: тикер, название, цена, стоимость и прибыль
-const PositionRow: React.FC<{ item: Position; share: number; currency: string }> = ({
-  item,
-  share,
-  currency,
-}) => {
+// Строка позиции: тикер, название, цена, стоимость, прибыль и доля
+const PositionRow: React.FC<{
+  item: Position;
+  share: number;
+  currency: string;
+  compact: boolean;
+}> = ({ item, share, currency, compact }) => {
   const up = item.yieldProfit >= 0;
   const digits = item.quantity % 1 === 0 ? 0 : 2;
   const cur = item.currency || currency;
+
+  if (compact) {
+    // Компактный режим: тикер + доля, без подписи и полоски
+    return (
+      <View style={[s.row, item.blocked && { opacity: 0.6 }]}>
+        <View style={s.rowTop}>
+          <Text style={s.tickerText} numberOfLines={1}>
+            {instrumentIcon(item.type)} {item.ticker}
+          </Text>
+          <Text style={s.rowSub} numberOfLines={1}>
+            {fmt(share * 100, 1)}%
+          </Text>
+          <View style={s.rowRight}>
+            <Text style={s.rowValue}>{money(item.totalValue, 0, currency)}</Text>
+            <Text style={[s.rowDelta, { color: up ? C.green : C.red }]} numberOfLines={1}>
+              {signedPct(item.yieldPercent)}
+            </Text>
+          </View>
+        </View>
+      </View>
+    );
+  }
 
   return (
     <View style={[s.row, item.blocked && { opacity: 0.6 }]}>
@@ -70,6 +94,7 @@ const PositionRow: React.FC<{ item: Position; share: number; currency: string }>
             },
           ]}
         />
+        <Text style={s.shareLabel}>{fmt(share * 100, 1)}%</Text>
       </View>
     </View>
   );
@@ -86,8 +111,8 @@ type Props = {
   historyLoading: boolean;
   period: ChartPeriod;
   onPeriodChange: (p: ChartPeriod) => void;
-  showBlocked: boolean;
-  hideBelow: number;
+  prefs: Prefs;
+  onPrefs: (patch: Partial<Prefs>) => void;
   needsLoad: boolean;
   onRefresh: () => void;
   onReconnect: () => void;
@@ -104,8 +129,8 @@ export const PortfolioScreen: React.FC<Props> = ({
   historyLoading,
   period,
   onPeriodChange,
-  showBlocked,
-  hideBelow,
+  prefs,
+  onPrefs,
   needsLoad,
   onRefresh,
   onReconnect,
@@ -114,16 +139,42 @@ export const PortfolioScreen: React.FC<Props> = ({
   const insets = useSafeAreaInsets();
   const chartWidth = Math.max(width - 64, 100);
   const [selected, setSelected] = useState<Position | null>(null);
+  const showBlockedFilter = prefs.showBlocked;
 
-  const sorted = useMemo(
-    () => [...data.positions].sort((a, b) => b.totalValue - a.totalValue),
-    [data.positions],
-  );
+  // Сортировка с учётом предпочтений пользователя
+  const sorted = useMemo(() => {
+    const arr = [...data.positions];
+    const q = prefs.search.trim().toLowerCase();
+    arr.sort((a, b) => {
+      switch (prefs.sortBy) {
+        case 'name':
+          return a.name.localeCompare(b.name, 'ru');
+        case 'yield':
+          return b.yieldPercent - a.yieldPercent;
+        case 'type':
+          return a.type.localeCompare(b.type) || b.totalValue - a.totalValue;
+        case 'value':
+        default:
+          return b.totalValue - a.totalValue;
+      }
+    });
+    return arr;
+  }, [data.positions, prefs.sortBy]);
 
-  const visible = useMemo(
-    () => sorted.filter((p) => (showBlocked || !p.blocked) && p.totalValue >= hideBelow),
-    [sorted, showBlocked, hideBelow],
-  );
+  // Фильтры: поиск, заблокированные, мелкие, плюс/минус
+  const visible = useMemo(() => {
+    const q = prefs.search.trim().toLowerCase();
+    return sorted.filter(
+      (p) =>
+        (showBlockedFilter || !p.blocked) &&
+        p.totalValue >= prefs.hideBelow &&
+        (q === '' || p.ticker.toLowerCase().includes(q) || p.name.toLowerCase().includes(q)) &&
+        (prefs.profitFilter === 'all' ||
+          (prefs.profitFilter === 'profit' && p.yieldPercent >= 0) ||
+          (prefs.profitFilter === 'loss' && p.yieldPercent < 0)),
+    );
+  }, [sorted, showBlockedFilter, prefs.hideBelow, prefs.search, prefs.profitFilter]);
+
   const hiddenCount = sorted.length - visible.length;
 
   // Сглаженная линия для показа; начало и конец периода берём из сырых данных
@@ -229,6 +280,37 @@ export const PortfolioScreen: React.FC<Props> = ({
         </Text>
       </View>
 
+      {/* Поиск по тикеру или названию */}
+      <TextInput
+        style={s.searchInput}
+        placeholder="Поиск: тикер или название"
+        placeholderTextColor={C.dim}
+        value={prefs.search}
+        onChangeText={(t) => onPrefs({ search: t })}
+        autoCapitalize="none"
+        autoCorrect={false}
+        clearButtonMode="while-editing"
+      />
+
+      {/* Быстрые фильтры: всё / плюс / минус */}
+      <View style={s.filterRow}>
+        {(
+          [
+            ['all', 'Все'],
+            ['profit', 'В плюсе'],
+            ['loss', 'В минусе'],
+          ] as const
+        ).map(([key, label]) => (
+          <Pressable
+            key={key}
+            onPress={() => onPrefs({ profitFilter: key })}
+            style={[s.chipBtn, prefs.profitFilter === key && s.chipBtnActive]}
+          >
+            <Text style={[s.chipText, prefs.profitFilter === key && s.chipTextActive]}>{label}</Text>
+          </Pressable>
+        ))}
+      </View>
+
       {needsLoad && (
         <View style={s.empty}>
           <Text style={s.emptyText}>Портфель не загружен</Text>
@@ -249,14 +331,21 @@ export const PortfolioScreen: React.FC<Props> = ({
               item={p}
               share={data.totalValue > 0 ? p.totalValue / data.totalValue : 0}
               currency={data.currency}
+              compact={prefs.compactMode}
             />
           </Pressable>
         ))}
 
       {!needsLoad && visible.length === 0 && (
         <View style={s.empty}>
-          <Text style={s.emptyText}>Позиций нет</Text>
-          <Text style={s.emptyHint}>Купите бумагу, проверьте фильтры в настройках или токен</Text>
+          <Text style={s.emptyText}>
+            {prefs.search || prefs.profitFilter !== 'all' ? 'Ничего не найдено' : 'Позиций нет'}
+          </Text>
+          <Text style={s.emptyHint}>
+            {prefs.search || prefs.profitFilter !== 'all'
+              ? 'Сбросьте фильтры или поиск'
+              : 'Купите бумагу, проверьте фильтры в настройках или токен'}
+          </Text>
           {!demo && (
             <Pressable style={[s.btn, s.btnGhost, s.emptyBtn]} onPress={onReconnect}>
               <Text style={s.btnGhostText}>Переподключиться</Text>
