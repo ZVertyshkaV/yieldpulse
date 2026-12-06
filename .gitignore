@@ -10,3 +10,7 @@ debug.keystore
 yieldpulse-upload.keystore
 keystore.properties
 local.properties
+# Ключ подписи не должен попадать в репозиторий ни при каких условиях
+keystore/
+*.jks
+*.keystore
