@@ -1,3 +1,4 @@
+
 // Экран «Позиции»: стоимость, график, список бумаг и криптовалюты
 import React, { useMemo, useState } from 'react';
 import {
@@ -13,12 +14,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { ChartPeriod, HistoryResult, Portfolio, Position, Prefs } from '../types';
 import { C } from '../theme';
-import { clock, fmt, money, plural, signedPct } from '../utils/format';
+import { clock, fmt, money, signedPct } from '../utils/format';
 import { instrumentIcon, instrumentLabel } from '../utils/instruments';
 import { HistoryChart, Pill, smoothPoints } from '../components/ui';
 import { CryptoSection } from '../components/Crypto';
 import { s } from '../styles';
 import { PositionDetail } from './PositionDetail';
+import { DISCLAIMER_SHORT } from '../legal';
 
 const PERIODS: ChartPeriod[] = [7, 30, 90];
 
@@ -45,7 +47,7 @@ const PositionRow: React.FC<{
             {fmt(share * 100, 1)}%
           </Text>
           <View style={s.rowRight}>
-            <Text style={s.rowValue}>{money(item.totalValue, 0, currency)}</Text>
+            <Text style={s.rowValue}>{item.fxMissing ? '—' : money(item.totalValue, 0, currency)}</Text>
             <Text style={[s.rowDelta, { color: up ? C.green : C.red }]} numberOfLines={1}>
               {signedPct(item.yieldPercent)}
             </Text>
@@ -76,10 +78,10 @@ const PositionRow: React.FC<{
         </View>
 
         <View style={s.rowRight}>
-          <Text style={s.rowValue}>{money(item.totalValue, 0, currency)}</Text>
+          <Text style={s.rowValue}>{item.fxMissing ? '—' : money(item.totalValue, 0, currency)}</Text>
           <Text style={[s.rowDelta, { color: up ? C.green : C.red }]} numberOfLines={1}>
             {up ? '+' : ''}
-            {money(item.yieldProfit, 0, currency)} · {signedPct(item.yieldPercent)}
+            {item.fxMissing ? 'курс?' : money(item.yieldProfit, 0, currency)} · {signedPct(item.yieldPercent)}
           </Text>
         </View>
       </View>
@@ -107,6 +109,7 @@ type Props = {
   refreshing: boolean;
   updatedAt: number | null;
   fromCache?: boolean;
+  offline?: boolean;
   history: HistoryResult | null;
   historyLoading: boolean;
   period: ChartPeriod;
@@ -125,6 +128,7 @@ export const PortfolioScreen: React.FC<Props> = ({
   refreshing,
   updatedAt,
   fromCache = false,
+  offline = false,
   history,
   historyLoading,
   period,
@@ -139,12 +143,13 @@ export const PortfolioScreen: React.FC<Props> = ({
   const insets = useSafeAreaInsets();
   const chartWidth = Math.max(width - 64, 100);
   const [selected, setSelected] = useState<Position | null>(null);
+  // Поиск хранится только на экране: не сохраняется в настройках и не пишет на диск при каждой букве
+  const [query, setQuery] = useState('');
   const showBlockedFilter = prefs.showBlocked;
 
   // Сортировка с учётом предпочтений пользователя
   const sorted = useMemo(() => {
     const arr = [...data.positions];
-    const q = prefs.search.trim().toLowerCase();
     arr.sort((a, b) => {
       switch (prefs.sortBy) {
         case 'name':
@@ -163,17 +168,17 @@ export const PortfolioScreen: React.FC<Props> = ({
 
   // Фильтры: поиск, заблокированные, мелкие, плюс/минус
   const visible = useMemo(() => {
-    const q = prefs.search.trim().toLowerCase();
+    const q = query.trim().toLowerCase();
     return sorted.filter(
       (p) =>
         (showBlockedFilter || !p.blocked) &&
         p.totalValue >= prefs.hideBelow &&
         (q === '' || p.ticker.toLowerCase().includes(q) || p.name.toLowerCase().includes(q)) &&
         (prefs.profitFilter === 'all' ||
-          (prefs.profitFilter === 'profit' && p.yieldPercent >= 0) ||
+          (prefs.profitFilter === 'profit' && p.yieldPercent > 0) ||
           (prefs.profitFilter === 'loss' && p.yieldPercent < 0)),
     );
-  }, [sorted, showBlockedFilter, prefs.hideBelow, prefs.search, prefs.profitFilter]);
+  }, [sorted, showBlockedFilter, prefs.hideBelow, query, prefs.profitFilter]);
 
   const hiddenCount = sorted.length - visible.length;
 
@@ -182,12 +187,17 @@ export const PortfolioScreen: React.FC<Props> = ({
 
   const up = data.totalYield >= 0;
 
-  if (selected) {
+  // Открытая позиция берётся из свежих данных, чтобы цифры обновлялись вместе с портфелем
+  const selectedLive = selected
+    ? data.positions.find((p) => p.figi === selected.figi && p.currency === selected.currency) ?? selected
+    : null;
+
+  if (selected && selectedLive) {
     return (
       <PositionDetail
         token={token}
         accountId={data.accountId}
-        position={selected}
+        position={selectedLive}
         demo={demo}
         currency={data.currency}
         onBack={() => setSelected(null)}
@@ -213,6 +223,12 @@ export const PortfolioScreen: React.FC<Props> = ({
           <Text style={s.demoText}>Демо-режим · данные вымышленные</Text>
         </View>
       )}
+      {offline && (
+        <View style={s.demoBanner}>
+          <Text style={s.demoText}>Нет сети · показан последний сохранённый портфель</Text>
+        </View>
+      )}
+      <Text style={s.footer}>{DISCLAIMER_SHORT}</Text>
 
       <Text style={s.label}>Стоимость портфеля</Text>
       <Text
@@ -285,8 +301,8 @@ export const PortfolioScreen: React.FC<Props> = ({
         style={s.searchInput}
         placeholder="Поиск: тикер или название"
         placeholderTextColor={C.dim}
-        value={prefs.search}
-        onChangeText={(t) => onPrefs({ search: t })}
+        value={query}
+        onChangeText={setQuery}
         autoCapitalize="none"
         autoCorrect={false}
         clearButtonMode="while-editing"
@@ -339,10 +355,10 @@ export const PortfolioScreen: React.FC<Props> = ({
       {!needsLoad && visible.length === 0 && (
         <View style={s.empty}>
           <Text style={s.emptyText}>
-            {prefs.search || prefs.profitFilter !== 'all' ? 'Ничего не найдено' : 'Позиций нет'}
+            {query || prefs.profitFilter !== 'all' ? 'Ничего не найдено' : 'Позиций нет'}
           </Text>
           <Text style={s.emptyHint}>
-            {prefs.search || prefs.profitFilter !== 'all'
+            {query || prefs.profitFilter !== 'all'
               ? 'Сбросьте фильтры или поиск'
               : 'Купите бумагу, проверьте фильтры в настройках или токен'}
           </Text>
@@ -360,3 +376,5 @@ export const PortfolioScreen: React.FC<Props> = ({
 };
 
 // ============================================================================
+
+// ==============================================================================

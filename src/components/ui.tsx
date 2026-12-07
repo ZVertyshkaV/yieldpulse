@@ -1,3 +1,4 @@
+
 // Небольшие переиспользуемые компоненты интерфейса
 import React, { useMemo, useState } from 'react';
 import {
@@ -53,22 +54,25 @@ export const Sparkline: React.FC<{ data: number[]; width: number; height: number
   width,
   height,
 }) => {
-  if (data.length < 2) return <View style={{ height }} />;
+  if (data.length < 2 || width <= 0 || height <= 0) {
+    return <View style={{ height: Math.max(height || 1, 1) }} />;
+  }
 
   const up = data[data.length - 1] >= data[0];
   const color = up ? C.green : C.red;
+  const gid = up ? 'sparkUp' : 'sparkDown';
   const line = sparkPath(data, width, height);
   const area = `${line} L${width} ${height} L0 ${height} Z`;
 
   return (
     <Svg width={width} height={height}>
       <Defs>
-        <LinearGradient id="sparkFill" x1="0" y1="0" x2="0" y2="1">
+        <LinearGradient id={gid} x1="0" y1="0" x2="0" y2="1">
           <Stop offset="0" stopColor={color} stopOpacity={0.35} />
           <Stop offset="1" stopColor={color} stopOpacity={0} />
         </LinearGradient>
       </Defs>
-      <Path d={area} fill="url(#sparkFill)" />
+      <Path d={area} fill={`url(#${gid})`} />
       <Path
         d={line}
         stroke={color}
@@ -178,15 +182,12 @@ export const HistoryChart: React.FC<{
       }
     };
     return PanResponder.create({
-      onStartShouldSetPanResponder: (e) => e.nativeEvent.touches.length >= 2,
+      onStartShouldSetPanResponder: () => true,
       onMoveShouldSetPanResponder: (e, g) =>
         e.nativeEvent.touches.length >= 2 || Math.abs(g.dx) > Math.abs(g.dy),
       onPanResponderTerminationRequest: () => false,
       onPanResponderGrant: track,
       onPanResponderMove: track,
-      onPanResponderRelease: (e) => {
-        if (e.nativeEvent.touches.length === 0) setActive(null);
-      },
       onPanResponderTerminate: () => setActive(null),
     });
   }, [width, n]);
@@ -296,3 +297,5 @@ const s = StyleSheet.create({
 });
 
 // ============================================================================
+
+// ==============================================================================

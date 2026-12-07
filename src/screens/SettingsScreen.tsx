@@ -1,8 +1,8 @@
+
 // Экран «Настройки»: токен, данные, внешний вид, порядок вкладок, документы
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Linking,
   Pressable,
   ScrollView,
@@ -16,7 +16,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { AccentKey, ChartPeriod, Prefs, Tab, TextSize, ThemeMode } from '../types';
 import { C, ACCENTS } from '../theme';
 import { s } from '../styles';
-import { dateTime, fmt } from '../utils/format';
+import { dateTime } from '../utils/format';
 import { Dialog, LegalModal, type DialogButton } from '../components/Dialog';
 import { PRIVACY_TEXT, PRIVACY_TITLE, SUPPORT_EMAIL, TERMS_TEXT, TERMS_TITLE } from '../legal';
 import {
@@ -195,14 +195,11 @@ export const SettingsScreen: React.FC<Props> = ({
     } catch (e) {
       const msg = e instanceof Error ? e.message : 'не удалось скачать обновление';
       setUpdateError(msg);
-      Alert.alert(
-        'Обновление не удалось',
-        `${msg}\n\nЕсли установка запрещена, разрешите приложению установку в настройках Android. Скачать вручную: ${APK_URL}`,
-        [
-          { text: 'Закрыть', style: 'cancel' },
-          { text: 'Открыть ссылку', onPress: () => void Linking.openURL(APK_URL) },
-        ],
-      );
+      setDlg({
+        title: 'Обновление не удалось',
+        message: `${msg}\n\nЕсли установка запрещена, разрешите приложению установку в настройках Android.`,
+        buttons: [{ text: 'Закрыть' }, { text: 'Открыть ссылку', onPress: () => void Linking.openURL(APK_URL) }],
+      });
     } finally {
       setDownloading(false);
       setDownloadPhase(null);
@@ -214,14 +211,11 @@ export const SettingsScreen: React.FC<Props> = ({
       void runCheck();
       return;
     }
-    Alert.alert(
-      `Обновить до ${latest.version}?`,
-      `Скачается ${latest.sizeMb} МБ. После загрузки Android попросит подтвердить установку. Токен и настройки сохранятся.`,
-      [
-        { text: 'Отмена', style: 'cancel' },
-        { text: 'Скачать', onPress: () => void beginDownload() },
-      ],
-    );
+    setDlg({
+      title: `Обновить до ${latest.version}?`,
+      message: `Скачается ${latest.sizeMb} МБ. После загрузки Android попросит подтвердить установку. Токен и настройки сохранятся.`,
+      buttons: [{ text: 'Отмена' }, { text: 'Скачать', onPress: () => void beginDownload() }],
+    });
   }, [latest, beginDownload, runCheck]);
 
   useEffect(() => setDraft(token), [token]);
@@ -229,8 +223,10 @@ export const SettingsScreen: React.FC<Props> = ({
   const trimmed = draft.trim();
   const canSave = trimmed.length >= 20 && !busy;
 
-  const isPreset = HIDE_OPTIONS.some((o) => o.v === prefs.hideBelow && o.v !== CUSTOM);
-  const hideValue = isPreset ? prefs.hideBelow : CUSTOM;
+  const presetHide = HIDE_OPTIONS.some((o) => o.v === prefs.hideBelow && o.v !== CUSTOM);
+  // Режим «Своя» хранится отдельно: иначе поле исчезало бы, как только введённое число совпало с пресетом
+  const [customHide, setCustomHide] = useState(!presetHide);
+  const hideValue = customHide ? CUSTOM : prefs.hideBelow;
 
   const handleSave = () =>
     setDlg({
@@ -349,11 +345,16 @@ export const SettingsScreen: React.FC<Props> = ({
           options={HIDE_OPTIONS}
           value={hideValue}
           onChange={(v) => {
-            if (v === CUSTOM) onPrefs({ hideBelow: isPreset ? 2000 : prefs.hideBelow });
-            else onPrefs({ hideBelow: v });
+            if (v === CUSTOM) {
+              setCustomHide(true);
+              if (presetHide) onPrefs({ hideBelow: 2000 });
+            } else {
+              setCustomHide(false);
+              onPrefs({ hideBelow: v });
+            }
           }}
         />
-        {!isPreset && (
+        {customHide && (
           <View style={{ marginTop: 10 }}>
             <Text style={s.inputLabel}>Сумма в ₽</Text>
             <TextInput
@@ -463,7 +464,7 @@ export const SettingsScreen: React.FC<Props> = ({
 
         {downloadPhase !== null && (
           <View style={s.progressTrack}>
-            <View style={[s.progressFill, { width: `${Math.round(downloadPhase * 100)}%` }]} />
+            <View style={[s.progressFill, { width: `${Math.min(100, Math.max(0, Math.round(downloadPhase * 100)))}%` }]} />
           </View>
         )}
 
@@ -562,3 +563,5 @@ export const SettingsScreen: React.FC<Props> = ({
 };
 
 // ============================================================================
+
+// ==============================================================================

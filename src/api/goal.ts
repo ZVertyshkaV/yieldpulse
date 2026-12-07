@@ -1,215 +1,144 @@
-// Расчёт сценариев достижения цели пассивного дохода.
-//
-// Модель: портфель приносит дивиденды и купоны, которые реинвестируются,
-// плюс ежегодные пополнения. Капитал растёт, значит растёт и доход.
-//
-// Считаем два сценария:
-//   • Основной     — текущая дивидендная доходность сохраняется
-//   • Осторожный   — доходность падает, часть выплат уходит на налоги/просадки
-//
-// Это НЕ инвестиционная рекомендация — только арифметика на текущих данных.
+// Прогноз пассивного дохода. Все суммы — рубли. Доходы — НЕТТО (после НДФЛ 13%), налог учитывается один раз.
+import type { IncomeSummary } from './client';
 
-import type { Portfolio, Position } from '../types';
+export const NDFL = 0.13;
+export const HORIZON_YEARS = 12;
+// Фолбэк, если ни фактических, ни плановых выплат нет: условная доходность 6% годовых до налога
+export const FALLBACK_GROSS_YIELD = 0.06;
 
-const DAY_MS = 86_400_000;
-const YEAR_MS = 365 * DAY_MS;
+export interface PlannedIncome {
+  gross: number; // ожидаемые выплаты на 12 месяцев, в рублях до налога
+  count: number; // сколько выплат найдено
+}
 
-// НДФЛ с дивидендов/купонов для резидента РФ
-const NDFL = 0.13;
-// Осторожный сценарий: считаем, что доходность реализации на четверть ниже
-const CONSERVATIVE_FACTOR = 0.78;
+export interface GoalInput {
+  value: number; // стоимость портфеля, ₽
+  income: IncomeSummary | null; // факт за последние 12 месяцев
+  planned: PlannedIncome | null; // план на следующие 12 месяцев (null — ещё грузится)
+  target: number; // желаемый доход в год, нетто, ₽
+  currentYear: number;
+  goalYear: number;
+  monthlyAdd: number; // пополнение в месяц, ₽
+  inflationPct: number | null; // рост пополнений с инфляцией, % в год; null — пополнения постоянные
+}
 
-export type GoalYear = {
+// plan — основа из объявленных выплат; fact — из операций за год; estimate — фолбэк 6%
+export type Basis = 'plan' | 'fact' | 'estimate';
+
+export interface YearPoint {
   year: number;
-  // Ожидаемый пассивный доход за год (нетто), ₽
-  income: number;
-  // Стоимость портфеля на конец года, ₽
-  portfolio: number;
-  // Внесено пополнений за год, ₽
-  contributions: number;
-};
+  income: number; // нетто-доход в этом году
+  portfolio: number; // стоимость на начало года
+}
 
-export type GoalScenario = {
-  id: 'base' | 'safe';
-  label: string;
-  years: GoalYear[];
-  // Год, когда доход впервые достигает цели (null — не в горизонте)
+export interface GoalPlan {
+  points: YearPoint[];
+  basis: Basis;
+  factNet: number | null; // факт за 12 месяцев, нетто (null — операций нет)
+  plannedNet: number | null; // план на 12 месяцев, нетто (null — выплат нет)
+  currentNet: number; // основа прогноза, нетто в год
+  netYield: number; // доходность нетто в год
+  progress: number; // currentNet / target, без округления
+  reachIndex: number | null; // через сколько лет цель (0 — уже достигнута), null — в горизонте нет
   reachYear: number | null;
-};
-
-export type GoalPlan = {
-  // Цель: сколько пассивного дохода в год хочу, ₽
-  target: number;
-  // Целевая дата (год), которую задал пользователь
-  targetYear: number;
-  // Текущий пассивный доход за последние 12 месяцев (нетто), ₽
-  currentIncome: number;
-  // Прогресс, 0..1
-  progress: number;
-  // Реальная текущая доходность портфеля, %
-  yieldPct: number;
-  // Сценарии
-  base: GoalScenario;
-  safe: GoalScenario;
-  // Год достижения в основном сценарии
-  reachYear: number | null;
-  // Опережение (+) или отставание (−) от плана, лет
-  shift: number | null;
-  // Цель с поправкой на инфляцию на горизонте (если включено)
-  inflationTarget: number | null;
-  // Сколько лет осталось до целевой даты
   yearsLeft: number;
+  goalYearPast: boolean;
+  shiftYears: number | null; // >0 — раньше года цели, <0 — позже
+  requiredCapital: number | null; // капитал, при котором доход = цели, при текущей доходности
+  requiredMonthly: number | null; // пополнение в месяц, чтобы успеть к году цели; 0 — уже хватает
+}
+
+const netOf = (gross: number): number => gross * (1 - NDFL);
+
+// Доход в году idx при данном пополнении: портфель растёт на доход и пополнения
+const simulate = (value: number, yieldNet: number, monthly: number, infl: number, years: number): number[] => {
+  const incomes: number[] = [];
+  let portfolio = value;
+  for (let i = 0; i <= years; i++) {
+    incomes.push(portfolio * yieldNet);
+    portfolio = portfolio + portfolio * yieldNet + monthly * 12 * Math.pow(1 + infl, i);
+  }
+  return incomes;
 };
 
-// ---------- Вспомогательные ----------
+export const buildGoalPlan = (input: GoalInput): GoalPlan => {
+  const { value, income, planned, target, currentYear, goalYear, monthlyAdd, inflationPct } = input;
+  const safeValue = Number.isFinite(value) && value > 0 ? value : 0;
+  const safeTarget = Number.isFinite(target) && target > 0 ? target : 0;
+  const infl = inflationPct !== null && Number.isFinite(inflationPct) ? inflationPct / 100 : 0;
+  const add = Number.isFinite(monthlyAdd) && monthlyAdd > 0 ? monthlyAdd : 0;
 
-/** Годовая доходность портфеля в долях: выплаты за год / стоимость портфеля */
-const portfolioYield = (income: number, value: number): number => {
-  if (value <= 0 || income <= 0) return 0;
-  return income / value;
-};
+  const factNet =
+    income && income.dividends + income.coupons > 0 ? income.dividends + income.coupons - income.taxes : null;
+  const plannedNet = planned && planned.count > 0 && planned.gross > 0 ? netOf(planned.gross) : null;
 
-/**
- * Прогноз на N лет вперёд.
- *
- * Каждый год:
- *   доход = портфель × доходность × (1 − налог)
- *   портфель += доход (реинвест) + пополнения
- *
- * @param value           текущая стоимость портфеля
- * @param annualYield     годовая доходность в долях
- * @param targetIncome    цель по доходу, ₽/год
- * @param years           горизонт в годах
- * @param monthlyAdd      регулярное пополнение в месяц, ₽
- */
-const project = (
-  value: number,
-  annualYield: number,
-  targetIncome: number,
-  years: number,
-  monthlyAdd: number,
-  netFactor: number,
-): GoalScenario => {
-  const rows: GoalYear[] = [];
-  let portfolio = Math.max(value, 0);
-  let reachYear: number | null = null;
-  const startYear = new Date().getFullYear();
-  let contributions = monthlyAdd * 12;
+  // Основа: факт за полный год надёжнее — объявленные выплаты могут быть ещё не все.
+  // Если факта нет (например, новый счёт), берём объявленный план; если и его нет — условную доходность.
+  let basis: Basis;
+  let currentNet: number;
+  if (factNet !== null) {
+    basis = 'fact';
+    currentNet = factNet;
+  } else if (plannedNet !== null) {
+    basis = 'plan';
+    currentNet = plannedNet;
+  } else {
+    basis = 'estimate';
+    currentNet = safeValue * netOf(FALLBACK_GROSS_YIELD);
+  }
+  const netYield = safeValue > 0 ? currentNet / safeValue : 0;
 
-  for (let i = 1; i <= years; i++) {
-    const gross = portfolio * annualYield;
-    const net = gross * netFactor;
-    portfolio = portfolio + net + contributions;
+  const incomes = simulate(safeValue, netYield, add, infl, HORIZON_YEARS);
+  const points: YearPoint[] = [];
+  let portfolio = safeValue;
+  for (let i = 0; i <= HORIZON_YEARS; i++) {
+    points.push({ year: currentYear + i, income: incomes[i], portfolio });
+    portfolio = portfolio + incomes[i] + add * 12 * Math.pow(1 + infl, i);
+  }
 
-    // Достижение цели: доход за год стал не меньше цели
-    if (reachYear === null && net >= targetIncome && targetIncome > 0) {
-      reachYear = startYear + i;
+  const reachIdx = points.findIndex((p) => safeTarget > 0 && p.income >= safeTarget);
+  const reachIndex = reachIdx === -1 ? null : reachIdx;
+  const yearsLeft = goalYear - currentYear;
+  const goalYearPast = yearsLeft < 0;
+  const shiftYears = reachIndex === null ? null : yearsLeft - reachIndex;
+
+  // Сколько капитала нужно при текущей доходности
+  const requiredCapital = safeTarget > 0 && netYield > 0 ? safeTarget / netYield : null;
+
+  // Минимальное пополнение в месяц, чтобы к году цели доход достиг цели (бисекция)
+  let requiredMonthly: number | null = null;
+  if (safeTarget > 0 && yearsLeft >= 1 && yearsLeft <= HORIZON_YEARS && netYield > 0) {
+    const enough = (m: number) => simulate(safeValue, netYield, m, infl, yearsLeft)[yearsLeft] >= safeTarget;
+    if (enough(0)) {
+      requiredMonthly = 0;
+    } else if (enough(1e9)) {
+      let lo = 0;
+      let hi = 1e9;
+      for (let k = 0; k < 60; k++) {
+        const mid = (lo + hi) / 2;
+        if (enough(mid)) hi = mid;
+        else lo = mid;
+      }
+      requiredMonthly = Math.ceil(hi / 100) * 100;
     }
-
-    rows.push({
-      year: startYear + i,
-      income: Math.round(net),
-      portfolio: Math.round(portfolio),
-      contributions: Math.round(contributions),
-    });
-
-    // Пополнения тоже немного индексируются (примерно как зарплата)
-    contributions = contributions * 1.01;
   }
 
   return {
-    id: netFactor < 1 ? 'safe' : 'base',
-    label: netFactor < 1 ? 'Осторожный' : 'Основной',
-    years: rows,
-    reachYear,
-  };
-};
-
-// ---------- Публичный расчёт ----------
-
-export const buildGoalPlan = (
-  portfolio: Portfolio | null,
-  currentIncome: number,
-  targetIncome: number,
-  targetYear: number,
-  monthlyAdd: number,
-  inflationPct: number | null,
-  horizonYears = 12,
-): GoalPlan | null => {
-  if (!portfolio) return null;
-
-  const value = portfolio.totalValue;
-  const now = new Date();
-  const baseYear = now.getFullYear();
-  const yearsLeft = Math.max(targetYear - baseYear, 0);
-
-  const yieldPct = portfolioYield(currentIncome, value);
-
-  const base = project(value, yieldPct, targetIncome, horizonYears, monthlyAdd, 1 - NDFL);
-  const safe = project(
-    value,
-    yieldPct,
-    targetIncome,
-    horizonYears,
-    monthlyAdd,
-    (1 - NDFL) * CONSERVATIVE_FACTOR,
-  );
-
-  const progress = targetIncome > 0 ? Math.min(currentIncome / targetIncome, 1) : 0;
-
-  // Опережение/отставание: сколько лет между планом и прогнозом
-  const shift = base.reachYear !== null ? targetYear - base.reachYear : null;
-
-  // Цель с поправкой на инфляцию к целевому году
-  const inflationTarget =
-    inflationPct !== null && yearsLeft > 0
-      ? Math.round(targetIncome * Math.pow(1 + inflationPct / 100, yearsLeft))
-      : null;
-
-  return {
-    target: Math.round(targetIncome),
-    targetYear,
-    currentIncome: Math.round(currentIncome),
-    progress,
-    yieldPct: yieldPct * 100,
-    base,
-    safe,
-    reachYear: base.reachYear,
-    shift,
-    inflationTarget,
+    points,
+    basis,
+    factNet,
+    plannedNet,
+    currentNet,
+    netYield,
+    progress: safeTarget > 0 ? currentNet / safeTarget : 0,
+    reachIndex,
+    reachYear: reachIndex === null ? null : currentYear + reachIndex,
     yearsLeft,
+    goalYearPast,
+    shiftYears,
+    requiredCapital,
+    requiredMonthly,
   };
-};
-
-/** Что можно отдать в пассивный доход: дивиденды + купоны, если известны */
-export const passiveIncomeFrom = (
-  income: { dividends: number; coupons: number } | null,
-  positions: Position[],
-  value: number,
-): number => {
-  if (income && income.dividends + income.coupons > 0) {
-    return (income.dividends + income.coupons) * (1 - NDFL);
-  }
-  // Фолбэк: если операций за год нет, оцениваем по консервативной ставке
-  // 6% годовых на стоимость портфеля — лучше, чем ноль на графике
-  return Math.round(value * 0.06 * (1 - NDFL));
-};
-
-/** Доля портфеля, которая приносит доход (акции, облигации, фонды) */
-export const incomeAssetsShare = (positions: Position[]): number => {
-  const total = positions.reduce((a, p) => a + p.totalValue, 0);
-  if (total <= 0) return 0;
-  const earning = positions
-    .filter((p) => /share|bond|etf/i.test(p.type))
-    .reduce((a, p) => a + p.totalValue, 0);
-  return earning / total;
-};
-
-/** Год, когда цель достижима, текстом */
-export const reachText = (plan: GoalPlan): string => {
-  if (plan.currentIncome >= plan.target) return 'Цель достигнута';
-  if (plan.reachYear === null) return 'Не достигается в горизонте';
-  return `${plan.reachYear}`;
 };
 
 // ============================================================================

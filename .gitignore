@@ -62,3 +62,6 @@ secrets/
 *.tmp
 *.temp
 .cache/
+*.bak-p0
+src.bak-p0/
+PROMPT-*.md

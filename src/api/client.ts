@@ -1,3 +1,4 @@
+
 // Клиент T-Invest API (Т-Инвестиции)
 // REST поверх gRPC-контрактов: POST {база}/{Сервис}/{Метод} с JSON-телом.
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -214,31 +215,6 @@ const kindByType = (type?: string): InstrumentKind | null => {
   }
 };
 
-type InstrumentMeta = {
-  share?: InstrumentInfo;
-  bond?: InstrumentInfo;
-  etf?: InstrumentInfo;
-  currency?: InstrumentInfo;
-  future?: InstrumentInfo;
-  option?: InstrumentInfo;
-};
-
-const metaToInfo = (kind: InstrumentKind, meta: InstrumentMeta): InstrumentInfo | null => {
-  const key: keyof InstrumentMeta =
-    kind === 'futures' ? 'future' : (kind as keyof InstrumentMeta);
-  const raw = meta[key];
-  if (!raw) return null;
-  return {
-    ticker: raw.ticker,
-    name: raw.name,
-    figi: raw.figi,
-    uid: raw.uid,
-    instrumentType: kind,
-    lot: raw.lot,
-    currency: raw.currency,
-  };
-};
-
 // Кэш справочников: в памяти (промис, чтобы параллельные запросы не дублировались)
 // и на диске (AsyncStorage) на 24 часа. Справочники большие (~2 МБ JSON),
 // поэтому на диск сохраняем только нужные поля.
@@ -363,9 +339,58 @@ const normalizeCurrency = (c?: string): string => {
   return v.length === 3 ? v : '';
 };
 
+// ---------- Курсы валют к рублю ----------
+// Берём последнюю цену валютных пар Мосбиржи (расчёты TOM), кэш 10 минут.
+// Без курса позиции и выплаты в этой валюте не складываются с рублями — см. fxMissing.
+const FX_PAIRS: Array<{ code: string; ticker: string }> = [
+  { code: 'USD', ticker: 'USD000UTSTOM' },
+  { code: 'EUR', ticker: 'EUR_RUB__TOM' },
+  { code: 'CNY', ticker: 'CNYRUB_TOM' },
+];
+const FX_TTL_MS = 10 * 60 * 1000;
+let fxCache: { at: number; rates: Record<string, number> } | null = null;
+
+export const fetchRubRates = async (token: string): Promise<Record<string, number>> => {
+  if (fxCache && Date.now() - fxCache.at < FX_TTL_MS) return fxCache.rates;
+  const rates: Record<string, number> = { RUB: 1 };
+  try {
+    const found = await Promise.all(
+      FX_PAIRS.map(async (pair) => {
+        const data = await post<{ instruments?: Array<{ figi?: string; ticker?: string }> }>(
+          'InstrumentsService',
+          'FindInstrument',
+          token,
+          { query: pair.ticker, instrumentKind: 'INSTRUMENT_TYPE_CURRENCY', apiTradeOnly: false },
+        );
+        const hit = (data.instruments ?? []).find((i) => i.ticker === pair.ticker && i.figi);
+        return { code: pair.code, figi: hit?.figi ?? '' };
+      }),
+    );
+    const figis = found.map((f) => f.figi).filter(Boolean);
+    if (figis.length) {
+      const prices = await post<{ lastPrices?: Array<{ figi?: string; price?: Quotation }> }>(
+        'MarketDataService',
+        'GetLastPrices',
+        token,
+        { instrumentId: figis },
+      );
+      for (const f of found) {
+        if (!f.figi) continue;
+        const price = quotationToNumber(prices.lastPrices?.find((lp) => lp.figi === f.figi)?.price);
+        if (price > 0) rates[f.code] = price;
+      }
+    }
+  } catch {
+    // Курсы не получены: останутся только рубли, валютные позиции помечаются fxMissing
+  }
+  if (Object.keys(rates).length > 1) fxCache = { at: Date.now(), rates };
+  return rates;
+};
+
 const buildPosition = (
   raw: RawPosition,
   info: InstrumentInfo | null,
+  rates: Record<string, number>,
 ): Position | null => {
   const quantity = quotationToNumber(raw.quantity);
   if (!quantity) return null;
@@ -398,6 +423,12 @@ const buildPosition = (
   const cash = isCashPosition(figi, rawTicker, name);
   const rubles = figi === 'RUB000UTSTOM' || rawTicker === 'RUB000UTSTOM';
 
+  // Все деньги позиции переводим в рубли по текущему курсу. Цена за бумагу остаётся в валюте бумаги.
+  const priceCur = normalizeCurrency(posCurrency(raw)) || normalizeCurrency(info?.currency) || 'RUB';
+  const rate = priceCur === 'RUB' ? 1 : rates[priceCur] ?? null;
+  const fxMissing = rate === null;
+  const k = rate ?? 0;
+
   return {
     figi,
     ticker: ticker || figi.slice(0, 6).toUpperCase() || 'ASSET',
@@ -405,14 +436,15 @@ const buildPosition = (
     quantity,
     lot: info?.lot || 1,
     currentPrice,
-    totalValue,
-    invested: cash ? totalValue : Math.max(invested, 0),
-    yieldProfit: cash ? 0 : profit,
+    totalValue: totalValue * k,
+    invested: (cash ? totalValue : Math.max(invested, 0)) * k,
+    yieldProfit: (cash ? 0 : profit) * k,
     yieldPercent: cash || invested <= 0 ? 0 : (profit / invested) * 100,
     type: raw.instrumentType || (cash ? 'currency' : ''),
-    currency: normalizeCurrency(info?.currency) || normalizeCurrency(posCurrency(raw)) || 'RUB',
+    currency: priceCur,
     blocked: Boolean(raw.blocked),
     sector: info?.sector || '',
+    fxMissing,
   };
 };
 
@@ -468,9 +500,10 @@ export const fetchPortfolio = async (
 
   const positions: Position[] = [];
   const byKey = new Map<string, Position>();
+  const rates = await fetchRubRates(token);
 
   rawPositions.forEach((p, i) => {
-    const pos = buildPosition(p, infos[i]);
+    const pos = buildPosition(p, infos[i], rates);
     if (!pos) return;
     // Один и тот же инструмент может прийти дважды (например, на разных режимах торгов)
     const key = `${pos.figi}|${pos.currency}`;
@@ -499,7 +532,10 @@ export const fetchPortfolio = async (
   // берём максимальное из двух, чтобы вкладка не показывала меньшее число
   const totalValue = Math.max(apiTotal, positionsTotal, 0);
   const totalYield = positions.reduce((acc, p) => acc + p.yieldProfit, 0);
-  const investedTotal = positions.reduce((acc, p) => acc + p.invested, 0);
+  // Остаток рублей не считаем вложенным: иначе он размывает доходность портфеля
+  const investedTotal = positions
+    .filter((p) => !isCashPosition(p.figi, p.ticker, p.name))
+    .reduce((acc, p) => acc + p.invested, 0);
 
   return {
     totalValue: +totalValue.toFixed(2),
@@ -687,10 +723,18 @@ export const fetchPortfolioHistory = async (
 
   const total = Float64Array.from(cash);
   const missing = new Set<string>();
+  const rates = await fetchRubRates(token);
 
   figiList.forEach((figi, idx) => {
     const pos = posByFigi.get(figi);
     const change = qtyChange.get(figi) ?? new Float64Array(n);
+    // Бумага в валюте → рубли по текущему курсу; без курса исключаем и отмечаем как недооценённую
+    const posCur = pos?.currency || 'RUB';
+    const rate = posCur === 'RUB' ? 1 : rates[posCur] ?? 0;
+    if (rate === 0) {
+      missing.add(figi);
+      return;
+    }
 
     // Количество на конец каждого дня
     const qty = new Float64Array(n);
@@ -718,7 +762,7 @@ export const fetchPortfolioHistory = async (
     const lastPrice = prices[n - 1];
     const scale = pos && pos.currentPrice > 0 && lastPrice > 0 ? pos.currentPrice / lastPrice : 1;
 
-    for (let i = 0; i < n; i++) total[i] += qty[i] * prices[i] * scale;
+    for (let i = 0; i < n; i++) total[i] += qty[i] * prices[i] * scale * rate;
   });
 
   const points: HistoryPoint[] = keys.map((k, i) => ({
@@ -804,9 +848,10 @@ export const fetchPositionDetail = async (
 
 // ---------- Доход, дивиденды, купоны, календарь ----------
 export interface IncomeSummary {
-  dividends: number;
-  coupons: number;
-  taxes: number;
+  dividends: number; // в рублях, до налога
+  coupons: number; // в рублях, до налога
+  taxes: number; // в рублях, удержано
+  skippedFx: number; // сколько операций не учтено: валюта без курса
 }
 
 export interface PayoutItem {
@@ -816,14 +861,15 @@ export interface PayoutItem {
 }
 
 export interface UpcomingDividend {
+  kind: 'dividend' | 'coupon';
   figi: string;
   ticker: string;
   name: string;
   t: number;
-  perShare: number;
+  perShare: number; // на одну бумагу, в валюте выплаты
   quantity: number;
-  total: number;
-  currency: string;
+  total: number; // всего, в рублях
+  currency: string; // валюта выплаты на бумагу
 }
 
 const YEAR_MS = 365 * DAY_MS;
@@ -832,10 +878,17 @@ const YEAR_MS = 365 * DAY_MS;
 export const fetchIncome = async (token: string, accountId: string): Promise<IncomeSummary> => {
   const now = Date.now();
   const ops = await fetchOperations(token, accountId, now - YEAR_MS, now);
-  const out: IncomeSummary = { dividends: 0, coupons: 0, taxes: 0 };
+  const rates = await fetchRubRates(token);
+  const out: IncomeSummary = { dividends: 0, coupons: 0, taxes: 0, skippedFx: 0 };
   for (const o of ops) {
     const kind = opKind(o.operationType);
-    const payment = o.payment && normalizeCurrency(o.payment.currency) === 'RUB' ? quotationToNumber(o.payment) : 0;
+    const cur = normalizeCurrency(o.payment?.currency) || 'RUB';
+    const rate = cur === 'RUB' ? 1 : rates[cur];
+    if (!rate) {
+      if (o.payment && quotationToNumber(o.payment) !== 0) out.skippedFx += 1;
+      continue;
+    }
+    const payment = quotationToNumber(o.payment) * rate;
     if (kind.includes('TAX')) {
       if (payment < 0) out.taxes += Math.abs(payment);
     } else if (kind.startsWith('DIVIDEND') && payment > 0) {
@@ -887,28 +940,41 @@ export const fetchBondCoupons = async (token: string, figi: string, from: number
 };
 
 // Ближайшие дивиденды по акциям портфеля (календарь на год вперёд)
+// Ближайшие выплаты на год вперёд: дивиденды по акциям и купоны по облигациям
 export const fetchUpcomingDividends = async (token: string, positions: Position[]): Promise<UpcomingDividend[]> => {
   const now = Date.now();
-  const shares = positions.filter((p) => /share/i.test(p.type) && p.figi && p.quantity > 0);
-  const lists = await Promise.all(
-    shares.map(async (p) => {
+  const rates = await fetchRubRates(token);
+  const held = positions.filter((p) => p.figi && p.quantity > 0 && !p.fxMissing);
+  // Неограниченный Promise.all по всем бумагам легко упирается в лимиты T-Invest API.
+  const lists = await mapLimit(held, 5, async (p) => {
+      const isShare = /share/i.test(p.type);
+      const isBond = /bond/i.test(p.type);
+      if (!isShare && !isBond) return [];
       try {
-        const items = await fetchDividends(token, p.figi, now, now + YEAR_MS);
-        return items.map((d) => ({
-          figi: p.figi,
-          ticker: p.ticker,
-          name: p.name,
-          t: d.t,
-          perShare: d.amount,
-          quantity: p.quantity,
-          total: round2(d.amount * p.quantity),
-          currency: d.currency,
-        }));
+        const items = isShare
+          ? await fetchDividends(token, p.figi, now, now + YEAR_MS)
+          : await fetchBondCoupons(token, p.figi, now, now + YEAR_MS);
+        return items
+          .map((d) => {
+            const rate = d.currency === 'RUB' ? 1 : rates[d.currency];
+            if (!rate) return null;
+            return {
+              kind: (isShare ? 'dividend' : 'coupon') as 'dividend' | 'coupon',
+              figi: p.figi,
+              ticker: p.ticker,
+              name: p.name,
+              t: d.t,
+              perShare: d.amount,
+              quantity: p.quantity,
+              total: round2(d.amount * p.quantity * rate),
+              currency: d.currency,
+            };
+          })
+          .filter((x): x is UpcomingDividend => x !== null);
       } catch {
         return [];
       }
-    }),
-  );
+  });
   return lists.flat().filter((d) => d.t >= now).sort((a, b) => a.t - b.t);
 };
 
@@ -921,6 +987,8 @@ export const clearDictionaries = async (): Promise<void> => {
     // хранилище недоступно — кэш просто останется
   }
   instrumentsCache.clear();
+  clearBondCache();
+  fxCache = null;
 };
 
 // ---------- Облигации: погашение, купоны, НКД ----------
@@ -975,6 +1043,8 @@ export const fetchBondSchedule = async (
         currency: coupons[0]?.currency ?? 'RUB',
       };
     } catch {
+      // Сбой сети не кэшируем на 12 часов: следующее открытие попробует снова
+      bondScheduleCache.delete(figi);
       return empty;
     }
   })();
@@ -988,3 +1058,5 @@ export const fetchBondSchedule = async (
 export const clearBondCache = (): void => bondScheduleCache.clear();
 
 // ============================================================================
+
+// ==============================================================================

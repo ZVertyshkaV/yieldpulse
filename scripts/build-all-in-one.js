@@ -26,6 +26,9 @@ const ORDER = [
   'src/screens/PositionDetail.tsx',
   'src/components/Dialog.tsx',
   'src/legal.ts',
+  'src/api/goal.ts',
+  'src/api/updater.ts',
+  'src/screens/GoalScreen.tsx',
 ];
 
 const ANNOTATIONS = {

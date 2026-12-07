@@ -29,6 +29,9 @@
 //   17. src/screens/PositionDetail.tsx
 //   18. src/components/Dialog.tsx
 //   19. src/legal.ts
+//   20. src/api/goal.ts
+//   21. src/api/updater.ts
+//   22. src/screens/GoalScreen.tsx
 
 // ==============================================================================
 // 1. src/types.ts
@@ -112,6 +115,7 @@ export interface Position {
   currency: string;
   blocked: boolean;
   sector: string;
+  fxMissing?: boolean; // курс валюты неизвестен: суммы в рублях не посчитаны
 }
 
 export interface Portfolio {
@@ -168,9 +172,9 @@ export interface Prefs {
   tabOrder: Tab[];
   // Сортировка и фильтры списка позиций (новые в 1.6)
   sortBy: SortBy;
-  // Показывать только позиции в плюсе или только в минусе; null — все
+  // 'all' — все позиции, 'profit' — только в плюсе, 'loss' — только в минусе
   profitFilter: 'all' | 'profit' | 'loss';
-  // Поиск по тикеру или названию
+  // Поиск по тикеру или названию (в экране хранится локально, в настройках не сохраняется)
   search: string;
   // Компактный режим списка позиций
   compactMode: boolean;
@@ -200,6 +204,8 @@ export interface PaymentEvent {
 }
 
 // ============================================================================
+
+// ==============================================================================
 
 // ==============================================================================
 // 2. src/theme.ts
@@ -258,6 +264,8 @@ export const PALETTE = ['#FCD535', '#0ECB81', '#3B82F6', '#A855F7', '#F97316', '
 // ============================================================================
 
 // ==============================================================================
+
+// ==============================================================================
 // 3. src/utils/format.ts
 // ==============================================================================
 
@@ -286,7 +294,7 @@ export const fmt = (n: number, digits = 2): string => {
   const v = Number.isFinite(n) ? n : 0;
   const scale = 10 ** digits;
   const rounded = Math.abs(v) < 0.5 / scale ? 0 : v;
-  const neg = rounded < 0 || Object.is(rounded, -0);
+  const neg = rounded < 0 && rounded !== 0;
   const fixed = Math.abs(rounded).toFixed(digits);
   const [int, frac] = fixed.split('.');
   const withSpaces = int.replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
@@ -300,8 +308,9 @@ export const fmtShort = (n: number): string => {
   const v = Number.isFinite(n) ? n : 0;
   const abs = Math.abs(v);
   const sign = v < 0 ? '\u2212' : '';
-  if (abs >= 1_000_000_000) return `${sign}${fmt(abs / 1_000_000_000, 1)} млрд`;
-  if (abs >= 1_000_000) return `${sign}${fmt(abs / 1_000_000, 2)} млн`;
+  // Порог чуть ниже круглого числа, чтобы 999 700 не превращалось в «1000 тыс»
+  if (abs >= 999_500_000) return `${sign}${fmt(abs / 1_000_000_000, 1)} млрд`;
+  if (abs >= 999_500) return `${sign}${fmt(abs / 1_000_000, 2)} млн`;
   if (abs >= 10_000) return `${sign}${fmt(abs / 1_000, 0)} тыс`;
   return fmt(v, 0);
 };
@@ -339,7 +348,9 @@ export const moneyShort = (n: number, currency = 'RUB'): string =>
 
 export const signedPct = (n: number): string => {
   const v = Number.isFinite(n) ? n : 0;
-  return `${v > 0 ? '+' : ''}${fmt(v, 2)}%`;
+  const text = fmt(v, 2);
+  // Плюс только если после округления число не ноль: не «+0,00%»
+  return `${v > 0 && text !== '0,00' ? '+' : ''}${text}%`;
 };
 
 /** Процент без знака плюс, для нейтральных значений */
@@ -416,8 +427,14 @@ export const plural = (n: number, forms: [string, string, string]): string => {
 };
 
 /** Дней до даты (может быть отрицательным) */
-export const daysUntil = (ts: number): number =>
-  Math.ceil((ts - Date.now()) / 86_400_000);
+export const daysUntil = (ts: number): number => {
+  // Календарные дни: выплата сегодня — 0, завтра — 1, независимо от времени суток
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const date = new Date(ts);
+  date.setHours(0, 0, 0, 0);
+  return Math.round((date.getTime() - today.getTime()) / 86_400_000);
+};
 
 /** «через 5 дней» / «просрочено на 3 дня» */
 export const daysPhrase = (days: number): string => {
@@ -430,6 +447,8 @@ export const daysPhrase = (days: number): string => {
 };
 
 // ============================================================================
+
+// ==============================================================================
 
 // ==============================================================================
 // 4. src/utils/instruments.ts
@@ -466,7 +485,7 @@ const INSTRUMENT_LABELS: Record<string, string> = {
 
 export const instrumentLabel = (type?: string): string => {
   if (!type) return 'Инструмент';
-  return INSTRUMENT_LABELS[type] ?? INSTRUMENT_LABELS[type.toUpperCase()] ?? 'Инструмент';
+  return INSTRUMENT_LABELS[type] ?? INSTRUMENT_LABELS[`INSTRUMENT_TYPE_${instrumentKind(type)}`] ?? 'Инструмент';
 };
 
 // Короткие иконки для компактного списка
@@ -515,13 +534,8 @@ export const isCashPosition = (figi?: string, ticker?: string, name?: string): b
   const t = (ticker || '').toUpperCase();
   const n = (name || '').toLowerCase();
   if (f === 'RUB000UTSTOM' || t === 'RUB000UTSTOM') return true;
-  return n.includes('рубль') || n.includes('руб.');
-};
-
-// К какой секции диаграммы отнести инструмент
-export const isCash = (type?: string): boolean => {
-  const t = instrumentKind(type);
-  return t === 'CURRENCY' || t === 'BOND';
+  // Только остаток рублей: «руб.» в названиях облигаций кэшем не считаем
+  return n === 'рубли' || n === 'рубль' || n === 'российский рубль';
 };
 
 // Цвет сектора для кольцевой диаграммы
@@ -540,6 +554,8 @@ export const instrumentColor = (type?: string, fallback = '#8B95A5'): string =>
   SECTOR_COLORS[instrumentKind(type)] ?? fallback;
 
 // ============================================================================
+
+// ==============================================================================
 
 // ==============================================================================
 // 5. src/api/mock.ts
@@ -607,6 +623,8 @@ export const getMockPortfolio = (): Portfolio => {
 // ============================================================================
 
 // ==============================================================================
+
+// ==============================================================================
 // 6. src/api/storage.ts
 // ==============================================================================
 
@@ -614,10 +632,11 @@ export const getMockPortfolio = (): Portfolio => {
 import * as SecureStore from 'expo-secure-store';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-import type { Prefs } from '../types';
+import type { Portfolio, Prefs } from '../types';
 
 const TOKEN_KEY = 'tinkoff_readonly_token';
 const PREFS_KEY = 'prefs-v2';
+const SNAPSHOT_KEY = 'portfolio-snapshot-v1';
 
 export const saveToken = (token: string): Promise<void> =>
   SecureStore.setItemAsync(TOKEN_KEY, token.trim(), {
@@ -663,6 +682,7 @@ const VALID_TEXT_SIZES = ['small', 'normal', 'large'] as const;
 const VALID_SORT = ['value', 'yield', 'name', 'type'] as const;
 const VALID_PROFIT_FILTER = ['all', 'profit', 'loss'] as const;
 const VALID_PERIODS = [7, 30, 90] as const;
+const VALID_TABS: readonly string[] = ['portfolio', 'goal', 'analytics', 'settings'];
 
 const oneOf = <T,>(value: unknown, allowed: readonly T[], fallback: T): T =>
   allowed.includes(value as T) ? (value as T) : fallback;
@@ -692,16 +712,21 @@ export const loadPrefs = async (): Promise<Prefs> => {
     merged.textSize = oneOf(merged.textSize, VALID_TEXT_SIZES, 'normal');
     merged.sortBy = oneOf(merged.sortBy, VALID_SORT, 'value');
     merged.profitFilter = oneOf(merged.profitFilter, VALID_PROFIT_FILTER, 'all');
-    merged.search = typeof merged.search === 'string' ? merged.search : '';
+    merged.search = ''; // поиск по позициям между запусками не восстанавливаем
     merged.compactMode = merged.compactMode === true;
-    merged.hideBelow = Number.isFinite(merged.hideBelow) ? merged.hideBelow : 0;
+    merged.hideBelow = Number.isFinite(merged.hideBelow) ? Math.max(0, merged.hideBelow) : 0;
     merged.goalIncome = Number.isFinite(merged.goalIncome) && merged.goalIncome > 0 ? merged.goalIncome : 50000;
     merged.goalYear = Number.isFinite(merged.goalYear) ? merged.goalYear : new Date().getFullYear() + 5;
     merged.goalMonthlyAdd = Number.isFinite(merged.goalMonthlyAdd) ? merged.goalMonthlyAdd : 0;
     merged.goalInflation = typeof merged.goalInflation === 'number' && Number.isFinite(merged.goalInflation) ? merged.goalInflation : null;
 
-    // Порядок вкладок должен содержать все три вкладки
-    if (!Array.isArray(merged.tabOrder) || merged.tabOrder.length !== 4) {
+    // Порядок вкладок должен содержать все четыре известные вкладки без повторов
+    if (
+      !Array.isArray(merged.tabOrder) ||
+      merged.tabOrder.length !== 4 ||
+      new Set(merged.tabOrder).size !== 4 ||
+      !merged.tabOrder.every((t) => VALID_TABS.includes(t))
+    ) {
       merged.tabOrder = DEFAULT_PREFS.tabOrder;
     }
     return merged;
@@ -718,15 +743,49 @@ export const savePrefs = async (prefs: Prefs): Promise<void> => {
   }
 };
 
-/** Полное удаление локальных данных (токен + настройки) */
+// Офлайн-снимок: последний удачно загруженный портфель. Нужен, чтобы при потере сети
+// показать реальные цифры с пометкой «Нет сети», а не пустой экран с ошибкой.
+export interface PortfolioSnapshot {
+  portfolio: Portfolio;
+  at: number;
+}
+
+export const saveSnapshot = async (portfolio: Portfolio): Promise<void> => {
+  try {
+    const value: PortfolioSnapshot = { portfolio, at: Date.now() };
+    await AsyncStorage.setItem(SNAPSHOT_KEY, JSON.stringify(value));
+  } catch {
+    // Кэш по best-effort: при переполнении хранилища работаем без офлайн-снимка.
+  }
+};
+
+export const loadSnapshot = async (): Promise<PortfolioSnapshot | null> => {
+  try {
+    const raw = await AsyncStorage.getItem(SNAPSHOT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as PortfolioSnapshot;
+    if (!parsed?.portfolio || !Number.isFinite(parsed.at)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+};
+
+/** Удалить офлайн-снимок вместе с токеном или при очистке кэша. */
+export const removeSnapshot = (): Promise<void> =>
+  AsyncStorage.removeItem(SNAPSHOT_KEY).catch(() => undefined);
+
+/** Полное удаление локальных данных (токен + настройки + офлайн-снимок) */
 export const clearAll = async (): Promise<void> => {
   await Promise.all([
     removeToken().catch(() => undefined),
-    AsyncStorage.multiRemove([PREFS_KEY, 'prefs-v1']).catch(() => undefined),
+    AsyncStorage.multiRemove([PREFS_KEY, 'prefs-v1', SNAPSHOT_KEY]).catch(() => undefined),
   ]);
 };
 
 // ============================================================================
+
+// ==============================================================================
 
 // ==============================================================================
 // 7. src/api/client.ts  <<< ГЛАВНЫЙ ФАЙЛ: сеть и логика T-Invest
@@ -948,31 +1007,6 @@ const kindByType = (type?: string): InstrumentKind | null => {
   }
 };
 
-type InstrumentMeta = {
-  share?: InstrumentInfo;
-  bond?: InstrumentInfo;
-  etf?: InstrumentInfo;
-  currency?: InstrumentInfo;
-  future?: InstrumentInfo;
-  option?: InstrumentInfo;
-};
-
-const metaToInfo = (kind: InstrumentKind, meta: InstrumentMeta): InstrumentInfo | null => {
-  const key: keyof InstrumentMeta =
-    kind === 'futures' ? 'future' : (kind as keyof InstrumentMeta);
-  const raw = meta[key];
-  if (!raw) return null;
-  return {
-    ticker: raw.ticker,
-    name: raw.name,
-    figi: raw.figi,
-    uid: raw.uid,
-    instrumentType: kind,
-    lot: raw.lot,
-    currency: raw.currency,
-  };
-};
-
 // Кэш справочников: в памяти (промис, чтобы параллельные запросы не дублировались)
 // и на диске (AsyncStorage) на 24 часа. Справочники большие (~2 МБ JSON),
 // поэтому на диск сохраняем только нужные поля.
@@ -1097,9 +1131,58 @@ const normalizeCurrency = (c?: string): string => {
   return v.length === 3 ? v : '';
 };
 
+// ---------- Курсы валют к рублю ----------
+// Берём последнюю цену валютных пар Мосбиржи (расчёты TOM), кэш 10 минут.
+// Без курса позиции и выплаты в этой валюте не складываются с рублями — см. fxMissing.
+const FX_PAIRS: Array<{ code: string; ticker: string }> = [
+  { code: 'USD', ticker: 'USD000UTSTOM' },
+  { code: 'EUR', ticker: 'EUR_RUB__TOM' },
+  { code: 'CNY', ticker: 'CNYRUB_TOM' },
+];
+const FX_TTL_MS = 10 * 60 * 1000;
+let fxCache: { at: number; rates: Record<string, number> } | null = null;
+
+export const fetchRubRates = async (token: string): Promise<Record<string, number>> => {
+  if (fxCache && Date.now() - fxCache.at < FX_TTL_MS) return fxCache.rates;
+  const rates: Record<string, number> = { RUB: 1 };
+  try {
+    const found = await Promise.all(
+      FX_PAIRS.map(async (pair) => {
+        const data = await post<{ instruments?: Array<{ figi?: string; ticker?: string }> }>(
+          'InstrumentsService',
+          'FindInstrument',
+          token,
+          { query: pair.ticker, instrumentKind: 'INSTRUMENT_TYPE_CURRENCY', apiTradeOnly: false },
+        );
+        const hit = (data.instruments ?? []).find((i) => i.ticker === pair.ticker && i.figi);
+        return { code: pair.code, figi: hit?.figi ?? '' };
+      }),
+    );
+    const figis = found.map((f) => f.figi).filter(Boolean);
+    if (figis.length) {
+      const prices = await post<{ lastPrices?: Array<{ figi?: string; price?: Quotation }> }>(
+        'MarketDataService',
+        'GetLastPrices',
+        token,
+        { instrumentId: figis },
+      );
+      for (const f of found) {
+        if (!f.figi) continue;
+        const price = quotationToNumber(prices.lastPrices?.find((lp) => lp.figi === f.figi)?.price);
+        if (price > 0) rates[f.code] = price;
+      }
+    }
+  } catch {
+    // Курсы не получены: останутся только рубли, валютные позиции помечаются fxMissing
+  }
+  if (Object.keys(rates).length > 1) fxCache = { at: Date.now(), rates };
+  return rates;
+};
+
 const buildPosition = (
   raw: RawPosition,
   info: InstrumentInfo | null,
+  rates: Record<string, number>,
 ): Position | null => {
   const quantity = quotationToNumber(raw.quantity);
   if (!quantity) return null;
@@ -1132,6 +1215,12 @@ const buildPosition = (
   const cash = isCashPosition(figi, rawTicker, name);
   const rubles = figi === 'RUB000UTSTOM' || rawTicker === 'RUB000UTSTOM';
 
+  // Все деньги позиции переводим в рубли по текущему курсу. Цена за бумагу остаётся в валюте бумаги.
+  const priceCur = normalizeCurrency(posCurrency(raw)) || normalizeCurrency(info?.currency) || 'RUB';
+  const rate = priceCur === 'RUB' ? 1 : rates[priceCur] ?? null;
+  const fxMissing = rate === null;
+  const k = rate ?? 0;
+
   return {
     figi,
     ticker: ticker || figi.slice(0, 6).toUpperCase() || 'ASSET',
@@ -1139,14 +1228,15 @@ const buildPosition = (
     quantity,
     lot: info?.lot || 1,
     currentPrice,
-    totalValue,
-    invested: cash ? totalValue : Math.max(invested, 0),
-    yieldProfit: cash ? 0 : profit,
+    totalValue: totalValue * k,
+    invested: (cash ? totalValue : Math.max(invested, 0)) * k,
+    yieldProfit: (cash ? 0 : profit) * k,
     yieldPercent: cash || invested <= 0 ? 0 : (profit / invested) * 100,
     type: raw.instrumentType || (cash ? 'currency' : ''),
-    currency: normalizeCurrency(info?.currency) || normalizeCurrency(posCurrency(raw)) || 'RUB',
+    currency: priceCur,
     blocked: Boolean(raw.blocked),
     sector: info?.sector || '',
+    fxMissing,
   };
 };
 
@@ -1202,9 +1292,10 @@ export const fetchPortfolio = async (
 
   const positions: Position[] = [];
   const byKey = new Map<string, Position>();
+  const rates = await fetchRubRates(token);
 
   rawPositions.forEach((p, i) => {
-    const pos = buildPosition(p, infos[i]);
+    const pos = buildPosition(p, infos[i], rates);
     if (!pos) return;
     // Один и тот же инструмент может прийти дважды (например, на разных режимах торгов)
     const key = `${pos.figi}|${pos.currency}`;
@@ -1233,7 +1324,10 @@ export const fetchPortfolio = async (
   // берём максимальное из двух, чтобы вкладка не показывала меньшее число
   const totalValue = Math.max(apiTotal, positionsTotal, 0);
   const totalYield = positions.reduce((acc, p) => acc + p.yieldProfit, 0);
-  const investedTotal = positions.reduce((acc, p) => acc + p.invested, 0);
+  // Остаток рублей не считаем вложенным: иначе он размывает доходность портфеля
+  const investedTotal = positions
+    .filter((p) => !isCashPosition(p.figi, p.ticker, p.name))
+    .reduce((acc, p) => acc + p.invested, 0);
 
   return {
     totalValue: +totalValue.toFixed(2),
@@ -1421,10 +1515,18 @@ export const fetchPortfolioHistory = async (
 
   const total = Float64Array.from(cash);
   const missing = new Set<string>();
+  const rates = await fetchRubRates(token);
 
   figiList.forEach((figi, idx) => {
     const pos = posByFigi.get(figi);
     const change = qtyChange.get(figi) ?? new Float64Array(n);
+    // Бумага в валюте → рубли по текущему курсу; без курса исключаем и отмечаем как недооценённую
+    const posCur = pos?.currency || 'RUB';
+    const rate = posCur === 'RUB' ? 1 : rates[posCur] ?? 0;
+    if (rate === 0) {
+      missing.add(figi);
+      return;
+    }
 
     // Количество на конец каждого дня
     const qty = new Float64Array(n);
@@ -1452,7 +1554,7 @@ export const fetchPortfolioHistory = async (
     const lastPrice = prices[n - 1];
     const scale = pos && pos.currentPrice > 0 && lastPrice > 0 ? pos.currentPrice / lastPrice : 1;
 
-    for (let i = 0; i < n; i++) total[i] += qty[i] * prices[i] * scale;
+    for (let i = 0; i < n; i++) total[i] += qty[i] * prices[i] * scale * rate;
   });
 
   const points: HistoryPoint[] = keys.map((k, i) => ({
@@ -1538,9 +1640,10 @@ export const fetchPositionDetail = async (
 
 // ---------- Доход, дивиденды, купоны, календарь ----------
 export interface IncomeSummary {
-  dividends: number;
-  coupons: number;
-  taxes: number;
+  dividends: number; // в рублях, до налога
+  coupons: number; // в рублях, до налога
+  taxes: number; // в рублях, удержано
+  skippedFx: number; // сколько операций не учтено: валюта без курса
 }
 
 export interface PayoutItem {
@@ -1550,14 +1653,15 @@ export interface PayoutItem {
 }
 
 export interface UpcomingDividend {
+  kind: 'dividend' | 'coupon';
   figi: string;
   ticker: string;
   name: string;
   t: number;
-  perShare: number;
+  perShare: number; // на одну бумагу, в валюте выплаты
   quantity: number;
-  total: number;
-  currency: string;
+  total: number; // всего, в рублях
+  currency: string; // валюта выплаты на бумагу
 }
 
 const YEAR_MS = 365 * DAY_MS;
@@ -1566,10 +1670,17 @@ const YEAR_MS = 365 * DAY_MS;
 export const fetchIncome = async (token: string, accountId: string): Promise<IncomeSummary> => {
   const now = Date.now();
   const ops = await fetchOperations(token, accountId, now - YEAR_MS, now);
-  const out: IncomeSummary = { dividends: 0, coupons: 0, taxes: 0 };
+  const rates = await fetchRubRates(token);
+  const out: IncomeSummary = { dividends: 0, coupons: 0, taxes: 0, skippedFx: 0 };
   for (const o of ops) {
     const kind = opKind(o.operationType);
-    const payment = o.payment && normalizeCurrency(o.payment.currency) === 'RUB' ? quotationToNumber(o.payment) : 0;
+    const cur = normalizeCurrency(o.payment?.currency) || 'RUB';
+    const rate = cur === 'RUB' ? 1 : rates[cur];
+    if (!rate) {
+      if (o.payment && quotationToNumber(o.payment) !== 0) out.skippedFx += 1;
+      continue;
+    }
+    const payment = quotationToNumber(o.payment) * rate;
     if (kind.includes('TAX')) {
       if (payment < 0) out.taxes += Math.abs(payment);
     } else if (kind.startsWith('DIVIDEND') && payment > 0) {
@@ -1621,28 +1732,41 @@ export const fetchBondCoupons = async (token: string, figi: string, from: number
 };
 
 // Ближайшие дивиденды по акциям портфеля (календарь на год вперёд)
+// Ближайшие выплаты на год вперёд: дивиденды по акциям и купоны по облигациям
 export const fetchUpcomingDividends = async (token: string, positions: Position[]): Promise<UpcomingDividend[]> => {
   const now = Date.now();
-  const shares = positions.filter((p) => /share/i.test(p.type) && p.figi && p.quantity > 0);
-  const lists = await Promise.all(
-    shares.map(async (p) => {
+  const rates = await fetchRubRates(token);
+  const held = positions.filter((p) => p.figi && p.quantity > 0 && !p.fxMissing);
+  // Неограниченный Promise.all по всем бумагам легко упирается в лимиты T-Invest API.
+  const lists = await mapLimit(held, 5, async (p) => {
+      const isShare = /share/i.test(p.type);
+      const isBond = /bond/i.test(p.type);
+      if (!isShare && !isBond) return [];
       try {
-        const items = await fetchDividends(token, p.figi, now, now + YEAR_MS);
-        return items.map((d) => ({
-          figi: p.figi,
-          ticker: p.ticker,
-          name: p.name,
-          t: d.t,
-          perShare: d.amount,
-          quantity: p.quantity,
-          total: round2(d.amount * p.quantity),
-          currency: d.currency,
-        }));
+        const items = isShare
+          ? await fetchDividends(token, p.figi, now, now + YEAR_MS)
+          : await fetchBondCoupons(token, p.figi, now, now + YEAR_MS);
+        return items
+          .map((d) => {
+            const rate = d.currency === 'RUB' ? 1 : rates[d.currency];
+            if (!rate) return null;
+            return {
+              kind: (isShare ? 'dividend' : 'coupon') as 'dividend' | 'coupon',
+              figi: p.figi,
+              ticker: p.ticker,
+              name: p.name,
+              t: d.t,
+              perShare: d.amount,
+              quantity: p.quantity,
+              total: round2(d.amount * p.quantity * rate),
+              currency: d.currency,
+            };
+          })
+          .filter((x): x is UpcomingDividend => x !== null);
       } catch {
         return [];
       }
-    }),
-  );
+  });
   return lists.flat().filter((d) => d.t >= now).sort((a, b) => a.t - b.t);
 };
 
@@ -1655,6 +1779,8 @@ export const clearDictionaries = async (): Promise<void> => {
     // хранилище недоступно — кэш просто останется
   }
   instrumentsCache.clear();
+  clearBondCache();
+  fxCache = null;
 };
 
 // ---------- Облигации: погашение, купоны, НКД ----------
@@ -1709,6 +1835,8 @@ export const fetchBondSchedule = async (
         currency: coupons[0]?.currency ?? 'RUB',
       };
     } catch {
+      // Сбой сети не кэшируем на 12 часов: следующее открытие попробует снова
+      bondScheduleCache.delete(figi);
       return empty;
     }
   })();
@@ -1722,6 +1850,8 @@ export const fetchBondSchedule = async (
 export const clearBondCache = (): void => bondScheduleCache.clear();
 
 // ============================================================================
+
+// ==============================================================================
 
 // ==============================================================================
 // 8. src/styles.ts
@@ -1968,6 +2098,8 @@ export const applyTheme = (dark: boolean, accent: string, textScale: number, gla
 // ============================================================================
 
 // ==============================================================================
+
+// ==============================================================================
 // 9. src/components/ui.tsx
 // ==============================================================================
 
@@ -2026,22 +2158,25 @@ export const Sparkline: React.FC<{ data: number[]; width: number; height: number
   width,
   height,
 }) => {
-  if (data.length < 2) return <View style={{ height }} />;
+  if (data.length < 2 || width <= 0 || height <= 0) {
+    return <View style={{ height: Math.max(height || 1, 1) }} />;
+  }
 
   const up = data[data.length - 1] >= data[0];
   const color = up ? C.green : C.red;
+  const gid = up ? 'sparkUp' : 'sparkDown';
   const line = sparkPath(data, width, height);
   const area = `${line} L${width} ${height} L0 ${height} Z`;
 
   return (
     <Svg width={width} height={height}>
       <Defs>
-        <LinearGradient id="sparkFill" x1="0" y1="0" x2="0" y2="1">
+        <LinearGradient id={gid} x1="0" y1="0" x2="0" y2="1">
           <Stop offset="0" stopColor={color} stopOpacity={0.35} />
           <Stop offset="1" stopColor={color} stopOpacity={0} />
         </LinearGradient>
       </Defs>
-      <Path d={area} fill="url(#sparkFill)" />
+      <Path d={area} fill={`url(#${gid})`} />
       <Path
         d={line}
         stroke={color}
@@ -2151,15 +2286,12 @@ export const HistoryChart: React.FC<{
       }
     };
     return PanResponder.create({
-      onStartShouldSetPanResponder: (e) => e.nativeEvent.touches.length >= 2,
+      onStartShouldSetPanResponder: () => true,
       onMoveShouldSetPanResponder: (e, g) =>
         e.nativeEvent.touches.length >= 2 || Math.abs(g.dx) > Math.abs(g.dy),
       onPanResponderTerminationRequest: () => false,
       onPanResponderGrant: track,
       onPanResponderMove: track,
-      onPanResponderRelease: (e) => {
-        if (e.nativeEvent.touches.length === 0) setActive(null);
-      },
       onPanResponderTerminate: () => setActive(null),
     });
   }, [width, n]);
@@ -2271,6 +2403,8 @@ const s = StyleSheet.create({
 // ============================================================================
 
 // ==============================================================================
+
+// ==============================================================================
 // 10. src/screens/PortfolioScreen.tsx
 // ==============================================================================
 
@@ -2289,12 +2423,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { ChartPeriod, HistoryResult, Portfolio, Position, Prefs } from '../types';
 import { C } from '../theme';
-import { clock, fmt, money, plural, signedPct } from '../utils/format';
+import { clock, fmt, money, signedPct } from '../utils/format';
 import { instrumentIcon, instrumentLabel } from '../utils/instruments';
 import { HistoryChart, Pill, smoothPoints } from '../components/ui';
 import { CryptoSection } from '../components/Crypto';
 import { s } from '../styles';
 import { PositionDetail } from './PositionDetail';
+import { DISCLAIMER_SHORT } from '../legal';
 
 const PERIODS: ChartPeriod[] = [7, 30, 90];
 
@@ -2321,7 +2456,7 @@ const PositionRow: React.FC<{
             {fmt(share * 100, 1)}%
           </Text>
           <View style={s.rowRight}>
-            <Text style={s.rowValue}>{money(item.totalValue, 0, currency)}</Text>
+            <Text style={s.rowValue}>{item.fxMissing ? '—' : money(item.totalValue, 0, currency)}</Text>
             <Text style={[s.rowDelta, { color: up ? C.green : C.red }]} numberOfLines={1}>
               {signedPct(item.yieldPercent)}
             </Text>
@@ -2352,10 +2487,10 @@ const PositionRow: React.FC<{
         </View>
 
         <View style={s.rowRight}>
-          <Text style={s.rowValue}>{money(item.totalValue, 0, currency)}</Text>
+          <Text style={s.rowValue}>{item.fxMissing ? '—' : money(item.totalValue, 0, currency)}</Text>
           <Text style={[s.rowDelta, { color: up ? C.green : C.red }]} numberOfLines={1}>
             {up ? '+' : ''}
-            {money(item.yieldProfit, 0, currency)} · {signedPct(item.yieldPercent)}
+            {item.fxMissing ? 'курс?' : money(item.yieldProfit, 0, currency)} · {signedPct(item.yieldPercent)}
           </Text>
         </View>
       </View>
@@ -2383,6 +2518,7 @@ type Props = {
   refreshing: boolean;
   updatedAt: number | null;
   fromCache?: boolean;
+  offline?: boolean;
   history: HistoryResult | null;
   historyLoading: boolean;
   period: ChartPeriod;
@@ -2401,6 +2537,7 @@ export const PortfolioScreen: React.FC<Props> = ({
   refreshing,
   updatedAt,
   fromCache = false,
+  offline = false,
   history,
   historyLoading,
   period,
@@ -2415,12 +2552,13 @@ export const PortfolioScreen: React.FC<Props> = ({
   const insets = useSafeAreaInsets();
   const chartWidth = Math.max(width - 64, 100);
   const [selected, setSelected] = useState<Position | null>(null);
+  // Поиск хранится только на экране: не сохраняется в настройках и не пишет на диск при каждой букве
+  const [query, setQuery] = useState('');
   const showBlockedFilter = prefs.showBlocked;
 
   // Сортировка с учётом предпочтений пользователя
   const sorted = useMemo(() => {
     const arr = [...data.positions];
-    const q = prefs.search.trim().toLowerCase();
     arr.sort((a, b) => {
       switch (prefs.sortBy) {
         case 'name':
@@ -2439,17 +2577,17 @@ export const PortfolioScreen: React.FC<Props> = ({
 
   // Фильтры: поиск, заблокированные, мелкие, плюс/минус
   const visible = useMemo(() => {
-    const q = prefs.search.trim().toLowerCase();
+    const q = query.trim().toLowerCase();
     return sorted.filter(
       (p) =>
         (showBlockedFilter || !p.blocked) &&
         p.totalValue >= prefs.hideBelow &&
         (q === '' || p.ticker.toLowerCase().includes(q) || p.name.toLowerCase().includes(q)) &&
         (prefs.profitFilter === 'all' ||
-          (prefs.profitFilter === 'profit' && p.yieldPercent >= 0) ||
+          (prefs.profitFilter === 'profit' && p.yieldPercent > 0) ||
           (prefs.profitFilter === 'loss' && p.yieldPercent < 0)),
     );
-  }, [sorted, showBlockedFilter, prefs.hideBelow, prefs.search, prefs.profitFilter]);
+  }, [sorted, showBlockedFilter, prefs.hideBelow, query, prefs.profitFilter]);
 
   const hiddenCount = sorted.length - visible.length;
 
@@ -2458,12 +2596,17 @@ export const PortfolioScreen: React.FC<Props> = ({
 
   const up = data.totalYield >= 0;
 
-  if (selected) {
+  // Открытая позиция берётся из свежих данных, чтобы цифры обновлялись вместе с портфелем
+  const selectedLive = selected
+    ? data.positions.find((p) => p.figi === selected.figi && p.currency === selected.currency) ?? selected
+    : null;
+
+  if (selected && selectedLive) {
     return (
       <PositionDetail
         token={token}
         accountId={data.accountId}
-        position={selected}
+        position={selectedLive}
         demo={demo}
         currency={data.currency}
         onBack={() => setSelected(null)}
@@ -2489,6 +2632,12 @@ export const PortfolioScreen: React.FC<Props> = ({
           <Text style={s.demoText}>Демо-режим · данные вымышленные</Text>
         </View>
       )}
+      {offline && (
+        <View style={s.demoBanner}>
+          <Text style={s.demoText}>Нет сети · показан последний сохранённый портфель</Text>
+        </View>
+      )}
+      <Text style={s.footer}>{DISCLAIMER_SHORT}</Text>
 
       <Text style={s.label}>Стоимость портфеля</Text>
       <Text
@@ -2561,8 +2710,8 @@ export const PortfolioScreen: React.FC<Props> = ({
         style={s.searchInput}
         placeholder="Поиск: тикер или название"
         placeholderTextColor={C.dim}
-        value={prefs.search}
-        onChangeText={(t) => onPrefs({ search: t })}
+        value={query}
+        onChangeText={setQuery}
         autoCapitalize="none"
         autoCorrect={false}
         clearButtonMode="while-editing"
@@ -2615,10 +2764,10 @@ export const PortfolioScreen: React.FC<Props> = ({
       {!needsLoad && visible.length === 0 && (
         <View style={s.empty}>
           <Text style={s.emptyText}>
-            {prefs.search || prefs.profitFilter !== 'all' ? 'Ничего не найдено' : 'Позиций нет'}
+            {query || prefs.profitFilter !== 'all' ? 'Ничего не найдено' : 'Позиций нет'}
           </Text>
           <Text style={s.emptyHint}>
-            {prefs.search || prefs.profitFilter !== 'all'
+            {query || prefs.profitFilter !== 'all'
               ? 'Сбросьте фильтры или поиск'
               : 'Купите бумагу, проверьте фильтры в настройках или токен'}
           </Text>
@@ -2638,20 +2787,24 @@ export const PortfolioScreen: React.FC<Props> = ({
 // ============================================================================
 
 // ==============================================================================
+
+// ==============================================================================
 // 11. src/screens/AnalyticsScreen.tsx
 // ==============================================================================
 
 // Экран «Аналитика»: структура портфеля, отрасли, доход, календарь дивидендов
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { IncomeSummary, UpcomingDividend } from '../api/client';
 import type { Portfolio, Position, Slice } from '../types';
 import { C, PALETTE } from '../theme';
-import { dateTime, fmt, money, plural, signedPct } from '../utils/format';
+import { daysPhrase, fmt, money, signedPct } from '../utils/format';
 import { Donut } from '../components/ui';
+import { isCashPosition } from '../utils/instruments';
 import { s } from '../styles';
+import { DISCLAIMER_SHORT } from '../legal';
 
 type View3 = 'positions' | 'sectors' | 'income' | 'calendar';
 
@@ -2672,13 +2825,29 @@ const SECTOR_RU: Record<string, string> = {
 
 const sectorName = (x?: string): string => {
   if (!x) return 'Не указано';
-  return SECTOR_RU[x.toLowerCase()] ?? x;
+  // API может отдавать real-estate, real_estate или RealEstate
+  const key = x
+    .trim()
+    .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
+    .toLowerCase()
+    .replace(/[-\s]+/g, '_');
+  return SECTOR_RU[key] ?? x;
 };
 
 const dmy = (t: number): string => {
   const d = new Date(t);
   const p = (x: number) => String(x).padStart(2, '0');
   return `${p(d.getDate())}.${p(d.getMonth() + 1)}.${d.getFullYear()}`;
+};
+
+// Разница именно по календарным дням: выплата сегодня — 0, завтра — 1,
+// даже если до неё осталось меньше 24 часов.
+const calendarDaysUntil = (t: number): number => {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const date = new Date(t);
+  date.setHours(0, 0, 0, 0);
+  return Math.round((date.getTime() - today.getTime()) / 86_400_000);
 };
 
 const PositionCard: React.FC<{ title: string; item: Position | null }> = ({ title, item }) => {
@@ -2709,13 +2878,14 @@ type Props = {
   data: Portfolio;
   demo: boolean;
   income: IncomeSummary | null;
-  upcoming: UpcomingDividend[];
+  incomeLoading: boolean;
+  upcoming: UpcomingDividend[] | null; // null — календарь ещё грузится
 };
 
-export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, upcoming }) => {
+export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoading, upcoming }) => {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const donutSize = Math.max(Math.min(width - 96, 220), 120);
+  const donutSize = Math.max(Math.min(width - 48, 220), 140);
   const [view, setView] = useState<View3>('positions');
   const [picked, setPicked] = useState<number | null>(null);
 
@@ -2723,6 +2893,9 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, upcoming 
     () => [...data.positions].sort((a, b) => b.totalValue - a.totalValue),
     [data.positions],
   );
+
+  // Календарь — только дивиденды по акциям; купоны видны на вкладке «Цель»
+  const dividendsOnly = useMemo(() => (upcoming === null ? null : upcoming.filter((d) => d.kind === 'dividend')), [upcoming]);
 
   const positionSlices: Slice[] = useMemo(() => {
     const head = sorted.slice(0, 6);
@@ -2738,11 +2911,19 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, upcoming 
       const k = sectorName(p.sector);
       map.set(k, (map.get(k) ?? 0) + p.totalValue);
     }
-    return [...map.entries()]
-      .sort((a, b) => b[1] - a[1])
-      .map(([label, value], i) => ({ label, value, color: PALETTE[i % PALETTE.length] }));
+    const sortedSectors = [...map.entries()].sort((a, b) => b[1] - a[1]);
+    const head = sortedSectors.slice(0, 8);
+    const tail = sortedSectors.slice(8).reduce((acc, [, value]) => acc + value, 0);
+    const base = head.map(([label, value], i) => ({
+      label,
+      value,
+      color: PALETTE[i % PALETTE.length],
+    }));
+    return tail > 0 ? [...base, { label: 'Прочее', value: tail, color: C.grey }] : base;
   }, [data.positions]);
 
+  // Налог — это вычет, а не часть дохода. Кольцо показывает начисления до налога,
+  // а «Итого после налогов» считается в карточке ниже, чтобы не складывать налог с доходом.
   const incomeSlices: Slice[] = useMemo(() => {
     if (!income) return [];
     return [
@@ -2753,19 +2934,25 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, upcoming 
 
   const slices = view === 'positions' ? positionSlices : view === 'sectors' ? sectorSlices : incomeSlices;
   const sliceTotal = slices.reduce((acc, x) => acc + x.value, 0);
-  const sel = picked !== null ? slices[picked] : null;
+  const sel = picked !== null && picked < slices.length ? slices[picked] : null;
+
+  // Данные обновились и выбранный сектор исчез — сбрасываем выбор
+  useEffect(() => {
+    if (picked !== null && picked >= slices.length) setPicked(null);
+  }, [picked, slices.length]);
 
   const rated = useMemo(() => sorted.filter((p) => p.invested > 0 && p.quantity > 0), [sorted]);
   const best = rated.reduce<Position | null>((acc, p) => (!acc || p.yieldPercent > acc.yieldPercent ? p : acc), null);
   const worst = rated.reduce<Position | null>((acc, p) => (!acc || p.yieldPercent < acc.yieldPercent ? p : acc), null);
-  const investValue = data.positions.reduce((acc, p) => acc + p.invested, 0);
+  // Вложено — только по бумагам: остаток рублей сюда не входит
+  const investValue = data.positions
+    .filter((p) => !isCashPosition(p.figi, p.ticker, p.name))
+    .reduce((acc, p) => acc + p.invested, 0);
   const winnerColor = data.totalYield >= 0 ? C.green : C.red;
-
-  const now = Date.now();
-  const soonCut = now + 14 * 24 * 60 * 60 * 1000;
 
   return (
     <ScrollView contentContainerStyle={[s.page, { paddingBottom: 28 + insets.bottom }]}>
+      <Text style={s.footer}>{DISCLAIMER_SHORT}</Text>
       <View style={s.statRow}>
         <View style={[s.card, s.statCard]}>
           <Text style={s.statLabel}>Прибыль</Text>
@@ -2803,7 +2990,7 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, upcoming 
             <Donut data={slices} size={donutSize} />
             <View style={{ position: 'absolute', alignItems: 'center', paddingHorizontal: 30 }}>
               <Text style={{ color: C.dim, fontSize: 12 }} numberOfLines={1}>
-                {sel ? sel.label : 'Всего'}
+                {sel ? sel.label : view === 'income' ? 'До налога' : 'Всего'}
               </Text>
               <Text style={{ color: C.text, fontSize: 16, fontWeight: '800' }} numberOfLines={1} adjustsFontSizeToFit>
                 {sel ? money(sel.value, 0, data.currency) : money(sliceTotal, 0, data.currency)}
@@ -2834,6 +3021,8 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, upcoming 
         <View style={[s.card, { marginTop: 12 }]}>
           {demo ? (
             <Text style={s.emptyHint}>Доход доступен после подключения токена</Text>
+          ) : incomeLoading ? (
+            <Text style={s.emptyHint}>Загружаем доход за 12 месяцев…</Text>
           ) : !income ? (
             <Text style={s.emptyHint}>Доход не загрузился</Text>
           ) : (
@@ -2869,16 +3058,20 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, upcoming 
             <View style={s.card}>
               <Text style={s.emptyHint}>Календарь доступен после подключения токена</Text>
             </View>
-          ) : upcoming.length === 0 ? (
+          ) : dividendsOnly === null ? (
+            <View style={s.card}>
+              <Text style={s.emptyHint}>Загружаем календарь выплат…</Text>
+            </View>
+          ) : dividendsOnly.length === 0 ? (
             <View style={s.card}>
               <Text style={s.emptyHint}>
                 В ближайший год по вашим акциям выплат в данных API не найдено
               </Text>
             </View>
           ) : (
-            upcoming.map((d, i) => {
-              const soon = d.t <= soonCut;
-              const days = Math.max(0, Math.ceil((d.t - now) / (24 * 60 * 60 * 1000)));
+            dividendsOnly.map((d, i) => {
+              const days = Math.max(0, calendarDaysUntil(d.t));
+              const soon = days <= 14;
               return (
                 <View key={`${d.figi}-${d.t}-${i}`} style={[s.card, soon && { borderColor: C.accent }]}>
                   <View style={s.bestRow}>
@@ -2888,9 +3081,9 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, upcoming 
                     {soon && <Text style={{ color: C.accent, fontWeight: '800', fontSize: 12 }}>скоро</Text>}
                   </View>
                   <View style={s.infoRow}>
-                    <Text style={s.infoKey}>{dmy(d.t)} · через {days} дн.</Text>
+                    <Text style={s.infoKey}>{dmy(d.t)} · {daysPhrase(days)}</Text>
                     <Text style={s.infoVal}>
-                      {money(d.total, 2, d.currency)} ({fmt(d.quantity, 0)} шт × {money(d.perShare, 2, d.currency)})
+                      {money(d.total, 2, 'RUB')} ({fmt(d.quantity, 0)} шт × {money(d.perShare, 2, d.currency)})
                     </Text>
                   </View>
                 </View>
@@ -2908,9 +3101,14 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, upcoming 
           <View style={s.sectionHead}>
             <Text style={s.sectionTitle}>Лучшая и худшая</Text>
           </View>
-          <PositionCard title="Лучшая позиция" item={best} />
-          <PositionCard title="Худшая позиция" item={worst} />
-          {!best && (
+          {rated.length >= 2 ? (
+            <>
+              <PositionCard title="Лучшая позиция" item={best} />
+              <PositionCard title="Худшая позиция" item={worst} />
+            </>
+          ) : rated.length === 1 ? (
+            <PositionCard title="Единственная позиция" item={best} />
+          ) : (
             <View style={s.empty}>
               <Text style={s.emptyText}>Пока нечего анализировать</Text>
             </View>
@@ -2924,6 +3122,8 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, upcoming 
 // ============================================================================
 
 // ==============================================================================
+
+// ==============================================================================
 // 12. src/screens/SettingsScreen.tsx
 // ==============================================================================
 
@@ -2931,7 +3131,6 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, upcoming 
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Linking,
   Pressable,
   ScrollView,
@@ -2945,7 +3144,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { AccentKey, ChartPeriod, Prefs, Tab, TextSize, ThemeMode } from '../types';
 import { C, ACCENTS } from '../theme';
 import { s } from '../styles';
-import { dateTime, fmt } from '../utils/format';
+import { dateTime } from '../utils/format';
 import { Dialog, LegalModal, type DialogButton } from '../components/Dialog';
 import { PRIVACY_TEXT, PRIVACY_TITLE, SUPPORT_EMAIL, TERMS_TEXT, TERMS_TITLE } from '../legal';
 import {
@@ -3124,14 +3323,11 @@ export const SettingsScreen: React.FC<Props> = ({
     } catch (e) {
       const msg = e instanceof Error ? e.message : 'не удалось скачать обновление';
       setUpdateError(msg);
-      Alert.alert(
-        'Обновление не удалось',
-        `${msg}\n\nЕсли установка запрещена, разрешите приложению установку в настройках Android. Скачать вручную: ${APK_URL}`,
-        [
-          { text: 'Закрыть', style: 'cancel' },
-          { text: 'Открыть ссылку', onPress: () => void Linking.openURL(APK_URL) },
-        ],
-      );
+      setDlg({
+        title: 'Обновление не удалось',
+        message: `${msg}\n\nЕсли установка запрещена, разрешите приложению установку в настройках Android.`,
+        buttons: [{ text: 'Закрыть' }, { text: 'Открыть ссылку', onPress: () => void Linking.openURL(APK_URL) }],
+      });
     } finally {
       setDownloading(false);
       setDownloadPhase(null);
@@ -3143,14 +3339,11 @@ export const SettingsScreen: React.FC<Props> = ({
       void runCheck();
       return;
     }
-    Alert.alert(
-      `Обновить до ${latest.version}?`,
-      `Скачается ${latest.sizeMb} МБ. После загрузки Android попросит подтвердить установку. Токен и настройки сохранятся.`,
-      [
-        { text: 'Отмена', style: 'cancel' },
-        { text: 'Скачать', onPress: () => void beginDownload() },
-      ],
-    );
+    setDlg({
+      title: `Обновить до ${latest.version}?`,
+      message: `Скачается ${latest.sizeMb} МБ. После загрузки Android попросит подтвердить установку. Токен и настройки сохранятся.`,
+      buttons: [{ text: 'Отмена' }, { text: 'Скачать', onPress: () => void beginDownload() }],
+    });
   }, [latest, beginDownload, runCheck]);
 
   useEffect(() => setDraft(token), [token]);
@@ -3158,8 +3351,10 @@ export const SettingsScreen: React.FC<Props> = ({
   const trimmed = draft.trim();
   const canSave = trimmed.length >= 20 && !busy;
 
-  const isPreset = HIDE_OPTIONS.some((o) => o.v === prefs.hideBelow && o.v !== CUSTOM);
-  const hideValue = isPreset ? prefs.hideBelow : CUSTOM;
+  const presetHide = HIDE_OPTIONS.some((o) => o.v === prefs.hideBelow && o.v !== CUSTOM);
+  // Режим «Своя» хранится отдельно: иначе поле исчезало бы, как только введённое число совпало с пресетом
+  const [customHide, setCustomHide] = useState(!presetHide);
+  const hideValue = customHide ? CUSTOM : prefs.hideBelow;
 
   const handleSave = () =>
     setDlg({
@@ -3278,11 +3473,16 @@ export const SettingsScreen: React.FC<Props> = ({
           options={HIDE_OPTIONS}
           value={hideValue}
           onChange={(v) => {
-            if (v === CUSTOM) onPrefs({ hideBelow: isPreset ? 2000 : prefs.hideBelow });
-            else onPrefs({ hideBelow: v });
+            if (v === CUSTOM) {
+              setCustomHide(true);
+              if (presetHide) onPrefs({ hideBelow: 2000 });
+            } else {
+              setCustomHide(false);
+              onPrefs({ hideBelow: v });
+            }
           }}
         />
-        {!isPreset && (
+        {customHide && (
           <View style={{ marginTop: 10 }}>
             <Text style={s.inputLabel}>Сумма в ₽</Text>
             <TextInput
@@ -3392,7 +3592,7 @@ export const SettingsScreen: React.FC<Props> = ({
 
         {downloadPhase !== null && (
           <View style={s.progressTrack}>
-            <View style={[s.progressFill, { width: `${Math.round(downloadPhase * 100)}%` }]} />
+            <View style={[s.progressFill, { width: `${Math.min(100, Math.max(0, Math.round(downloadPhase * 100)))}%` }]} />
           </View>
         )}
 
@@ -3493,6 +3693,8 @@ export const SettingsScreen: React.FC<Props> = ({
 // ============================================================================
 
 // ==============================================================================
+
+// ==============================================================================
 // 13. App.tsx
 // ==============================================================================
 
@@ -3523,7 +3725,7 @@ import {
   type UpcomingDividend,
 } from './src/api/client';
 import { getMockPortfolio } from './src/api/mock';
-import { DEFAULT_PREFS, loadPrefs, loadToken, removeToken, savePrefs, saveToken } from './src/api/storage';
+import { DEFAULT_PREFS, loadPrefs, loadSnapshot, loadToken, removeSnapshot, removeToken, savePrefs, saveSnapshot, saveToken } from './src/api/storage';
 import type { ChartPeriod, HistoryResult, Portfolio, Prefs, Tab } from './src/types';
 import { ACCENTS, C } from './src/theme';
 import { applyTheme, s } from './src/styles';
@@ -3531,8 +3733,9 @@ import { PortfolioScreen } from './src/screens/PortfolioScreen';
 import { AnalyticsScreen } from './src/screens/AnalyticsScreen';
 import { GoalScreen } from './src/screens/GoalScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
+import { currentVersion } from './src/api/updater';
 
-const APP_VERSION = '1.7.0';
+const APP_VERSION = currentVersion();
 const REFRESH_THROTTLE_MS = 10000;
 const AUTO_REFRESH_MS = 60000;
 
@@ -3570,11 +3773,13 @@ const Root: React.FC = () => {
   const [updatedAt, setUpdatedAt] = useState<number | null>(null);
   const [accountName, setAccountName] = useState('');
   const [fromCache, setFromCache] = useState(false);
+  const [offline, setOffline] = useState(false);
   const [period, setPeriod] = useState<ChartPeriod>(DEFAULT_PREFS.defaultPeriod);
   const [history, setHistory] = useState<HistoryResult | null>(null);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [income, setIncome] = useState<IncomeSummary | null>(null);
-  const [upcoming, setUpcoming] = useState<UpcomingDividend[]>([]);
+  const [upcoming, setUpcoming] = useState<UpcomingDividend[] | null>(null);
+  const [incomeLoading, setIncomeLoading] = useState(false);
 
   // Тема: тёмная/светлая/системная/стекло, акцент, размер текста — до отрисовки экранов
   const glass = prefs.themeMode === 'glass';
@@ -3611,6 +3816,7 @@ const Root: React.FC = () => {
       setUpdatedAt(null);
       setAccountName('');
       setFromCache(false);
+      setOffline(false);
       return;
     }
 
@@ -3621,16 +3827,35 @@ const Root: React.FC = () => {
       setDemo(false);
       setNeedsLoad(false);
       setFromCache(false);
+      setOffline(false);
+      void saveSnapshot(portfolio);
       lastFetch.current = { token: current, at: Date.now() };
       setError(null);
       setUpdatedAt(Date.now());
       setAccountName(portfolio.accountName);
     } catch (e) {
       if (!alive.current || id !== requestId.current) return;
-      setError(`Не удалось обновить портфель: ${describeError(e)}`);
-      if (e instanceof ApiError && e.isAuth && !opts.silent) {
-        setTab('settings');
+      const auth = e instanceof ApiError && e.isAuth;
+      if (auth && !opts.silent) setTab('settings');
+
+      // Сетевой сбой / лимиты: показываем последний удачно загруженный портфель.
+      if (!auth) {
+        const snap = await loadSnapshot();
+        if (snap && alive.current && id === requestId.current) {
+          setData(snap.portfolio);
+          setDemo(false);
+          setNeedsLoad(false);
+          setUpdatedAt(snap.at);
+          setFromCache(true);
+          setOffline(true);
+          setError(null);
+          return;
+        }
       }
+      setOffline(false);
+      setDemo(false);
+      setNeedsLoad(true);
+      setError(`Не удалось обновить портфель: ${describeError(e)}`);
     }
   }, []);
 
@@ -3648,6 +3873,7 @@ const Root: React.FC = () => {
         setNeedsLoad(true);
       } else {
         await load(stored, { silent: true });
+        // Ошибка загрузки обрабатывается в load(): там же поднимается офлайн-снимок.
       }
       if (!cancelled) setLoading(false);
     })();
@@ -3676,7 +3902,11 @@ const Root: React.FC = () => {
     if (!__DEV__ && updates.isUpdatePending) void Updates.reloadAsync();
   }, [updates.isUpdatePending]);
 
-  // График по операциям: при смене портфеля, периода или токена
+  // Состав портфеля и 10-минутное «ведро» времени: по ним решаем, пора ли пересчитать историю
+  const positionsKey = data.positions.map((p) => `${p.figi}:${p.quantity}`).join(',');
+  const historyBucket = updatedAt ? Math.floor(updatedAt / 600000) : 0;
+
+  // График по операциям: при смене состава портфеля, периода или токена, и раз в 10 минут
   useEffect(() => {
     if (demo || !token || !data.accountId || data.accountId === 'DEMO') {
       setHistory(null);
@@ -3697,22 +3927,30 @@ const Root: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [demo, token, data, period]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [demo, token, data.accountId, positionsKey, historyBucket, period]);
 
-  // Доход за год и календарь дивидендов по акциям
+  // Доход за год и календарь дивидендов по акциям.
+  // Зависим от состава портфеля, а не от всего объекта data: иначе каждое автообновление (раз в минуту) дёргало бы API заново.
   useEffect(() => {
     if (demo || !token || !data.accountId || data.accountId === 'DEMO') {
       setIncome(null);
-      setUpcoming([]);
+      setUpcoming(null);
+      setIncomeLoading(false);
       return;
     }
     let cancelled = false;
+    setIncomeLoading(true);
+    setUpcoming(null);
     fetchIncome(token, data.accountId)
       .then((r) => {
         if (!cancelled) setIncome(r);
       })
       .catch(() => {
         if (!cancelled) setIncome(null);
+      })
+      .finally(() => {
+        if (!cancelled) setIncomeLoading(false);
       });
     fetchUpcomingDividends(token, data.positions)
       .then((r) => {
@@ -3724,7 +3962,8 @@ const Root: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [demo, token, data]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [demo, token, data.accountId, positionsKey]);
 
   useEffect(() => {
     setPeriod(prefs.defaultPeriod);
@@ -3744,6 +3983,8 @@ const Root: React.FC = () => {
       const clean = value.trim();
       setBusy(true);
       try {
+        // Сначала проверяем токен: неверный не сохраняем и не переключаем на «Позиции»
+        await checkToken(clean);
         await saveToken(clean);
         setToken(clean);
         await load(clean, { force: true });
@@ -3778,9 +4019,11 @@ const Root: React.FC = () => {
     } catch {
       // хранилище может быть недоступно — состояние всё равно сбрасываем
     }
+    void removeSnapshot();
     requestId.current++;
     lastFetch.current = null;
     setFromCache(false);
+    setOffline(false);
     setNeedsLoad(false);
     setToken('');
     setData(getMockPortfolio());
@@ -3793,6 +4036,7 @@ const Root: React.FC = () => {
   const onDemo = useCallback(() => {
     setData(getMockPortfolio());
     setDemo(true);
+    setOffline(false);
     setNeedsLoad(false);
     setError(null);
     setUpdatedAt(null);
@@ -3814,6 +4058,8 @@ const Root: React.FC = () => {
 
   const onClearCache = useCallback(async () => {
     await clearDictionaries();
+    void removeSnapshot();
+    setOffline(false);
     lastFetch.current = null;
   }, []);
 
@@ -3828,6 +4074,13 @@ const Root: React.FC = () => {
       return next;
     });
   }, []);
+
+  // План выплат на 12 месяцев (до налога) — основа прогноза цели. В демо-режиме плана нет.
+  const planned = useMemo(() => {
+    if (demo || !token || needsLoad || !data.accountId) return { gross: 0, count: 0 };
+    if (upcoming === null) return null;
+    return { gross: upcoming.reduce((acc, d) => acc + d.total, 0), count: upcoming.length };
+  }, [demo, token, needsLoad, data.accountId, upcoming]);
 
   const tabs = prefs.tabOrder
     .map((k) => TABS_DEF.find((t) => t.key === k))
@@ -3885,6 +4138,7 @@ const Root: React.FC = () => {
             refreshing={refreshing}
             updatedAt={updatedAt}
             fromCache={fromCache}
+            offline={offline}
             history={history}
             historyLoading={historyLoading}
             period={period}
@@ -3897,10 +4151,24 @@ const Root: React.FC = () => {
           />
         )}
         {tab === 'goal' && (
-          <GoalScreen data={data} income={income} prefs={prefs} onPrefs={updatePrefs} demo={demo} />
+          <GoalScreen
+            data={data}
+            income={income}
+            incomeLoading={incomeLoading}
+            planned={planned}
+            prefs={prefs}
+            onPrefs={updatePrefs}
+            demo={demo}
+          />
         )}
         {tab === 'analytics' && (
-          <AnalyticsScreen data={data} demo={demo} income={income} upcoming={upcoming} />
+          <AnalyticsScreen
+            data={data}
+            demo={demo}
+            income={income}
+            incomeLoading={incomeLoading}
+            upcoming={upcoming}
+          />
         )}
         {tab === 'settings' && (
           <SettingsScreen
@@ -3959,6 +4227,8 @@ export default function App(): React.ReactElement {
 // ============================================================================
 
 // ==============================================================================
+
+// ==============================================================================
 // 14. index.ts
 // ==============================================================================
 
@@ -3970,6 +4240,8 @@ import App from './App';
 registerRootComponent(App);
 
 // ============================================================================
+
+// ==============================================================================
 
 // ==============================================================================
 // 15. src/api/crypto.ts
@@ -4043,6 +4315,8 @@ export const fetchCoinChart = (id: CoinId, days: 7 | 30 | 90): Promise<Cached<Co
 // ============================================================================
 
 // ==============================================================================
+
+// ==============================================================================
 // 16. src/components/Crypto.tsx
 // ==============================================================================
 
@@ -4071,7 +4345,11 @@ const DAY_OPTIONS: Array<7 | 30 | 90> = [7, 30, 90];
 const changeSince = (pts: CoinChartPoint[], ms: number): number | null => {
   if (pts.length < 2) return null;
   const last = pts[pts.length - 1];
-  const base = pts.find((p) => p.t >= last.t - ms) ?? pts[0];
+  const cutoff = last.t - ms;
+  const base = pts.find((p) => p.t >= cutoff);
+  if (!base) return null;
+  // Если график заметно короче выбранного периода, не выдаём изменение за меньший срок
+  if (base.t - cutoff > Math.max(DAY_MS, ms * 0.1)) return null;
   return base.price > 0 ? (last.price / base.price - 1) * 100 : null;
 };
 
@@ -4188,7 +4466,7 @@ export const CryptoSection: React.FC = () => {
             {chart?.stale ? ' · данные устарели' : ''}
           </Text>
           <Text style={[s.axisText, { color: change7 === null ? C.dim : change7 >= 0 ? C.green : C.red }]}>
-            за {days} дней: {change7 === null ? '—' : signedPct(change7)}
+            {change7 === null ? 'нет данных за период' : `за ${days} дней: ${signedPct(change7)}`}
           </Text>
         </View>
 
@@ -4212,11 +4490,13 @@ export const CryptoSection: React.FC = () => {
 // ============================================================================
 
 // ==============================================================================
+
+// ==============================================================================
 // 17. src/screens/PositionDetail.tsx
 // ==============================================================================
 
 // Детали позиции: график с подписями, доход (дивиденды или купоны), операции
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -4235,6 +4515,7 @@ import { daysUntil, dateRu, fmt, money, signedPct } from '../utils/format';
 import { instrumentLabel } from '../utils/instruments';
 import { Pill, Sparkline } from '../components/ui';
 import { s } from '../styles';
+import { DISCLAIMER_SHORT } from '../legal';
 
 const PERIODS: ChartPeriod[] = [7, 30, 90];
 const DAY = 24 * 60 * 60 * 1000;
@@ -4287,13 +4568,18 @@ export const PositionDetail: React.FC<Props> = ({ token, accountId, position, de
   const [payouts, setPayouts] = useState<PayoutItem[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
+  // Цена нужна только для масштаба свечей: через ref, чтобы автообновление не перезагружало график
+  const priceRef = useRef(position.currentPrice);
+  priceRef.current = position.currentPrice;
 
   const isBond = /bond/i.test(position.type);
   const isShare = /share/i.test(position.type);
-  const cur = position.currency || currency;
+  const cur = position.currency || currency; // валюта цены и выплат бумаги
+  const baseCur = currency || 'RUB'; // суммы позиции считаются в рублях
   const digits = position.quantity % 1 === 0 ? 0 : 2;
   const avg = position.quantity > 0 ? position.invested / position.quantity : 0;
   const up = position.yieldProfit >= 0;
+  const fx = Boolean(position.fxMissing); // курс валюты неизвестен — рублёвых сумм нет
 
   // График и операции
   useEffect(() => {
@@ -4301,7 +4587,7 @@ export const PositionDetail: React.FC<Props> = ({ token, accountId, position, de
     let cancelled = false;
     setLoading(true);
     setFailed(false);
-    fetchPositionDetail(token, accountId, position.figi, period, position.currentPrice)
+    fetchPositionDetail(token, accountId, position.figi, period, priceRef.current)
       .then((d) => {
         if (!cancelled) setDetail(d);
       })
@@ -4317,7 +4603,7 @@ export const PositionDetail: React.FC<Props> = ({ token, accountId, position, de
     return () => {
       cancelled = true;
     };
-  }, [token, accountId, position.figi, position.currentPrice, period, demo]);
+  }, [token, accountId, position.figi, period, demo]);
 
   // Дивиденды (акции) или купоны (облигации) за три года и год вперёд
   useEffect(() => {
@@ -4371,9 +4657,8 @@ export const PositionDetail: React.FC<Props> = ({ token, accountId, position, de
     };
   }, [token, position.figi, demo, isBond]);
 
-  const daysToMaturity = bondSchedule?.maturity
-    ? daysUntil(bondSchedule.maturity)
-    : null;
+  const maturity = bondSchedule && bondSchedule.maturity > 0 ? bondSchedule.maturity : null;
+  const daysToMaturity = maturity !== null ? daysUntil(maturity) : null;
   const nextCouponDays = bondSchedule?.nextCoupon
     ? daysUntil(bondSchedule.nextCoupon.date)
     : null;
@@ -4397,6 +4682,7 @@ export const PositionDetail: React.FC<Props> = ({ token, accountId, position, de
       <Pressable onPress={onBack} hitSlop={12} style={{ paddingVertical: 10 }} accessibilityRole="button">
         <Text style={[s.eye, { fontSize: 14 }]}>← К позициям</Text>
       </Pressable>
+      <Text style={s.footer}>{DISCLAIMER_SHORT}</Text>
 
       <View style={[s.rowTop, { marginBottom: 6 }]}>
         <View style={s.tickerBadge}>
@@ -4420,7 +4706,7 @@ export const PositionDetail: React.FC<Props> = ({ token, accountId, position, de
         <Pill value={position.yieldPercent} />
         <Text style={[s.heroProfit, { color: up ? C.green : C.red }]}>
           {up ? '+' : ''}
-          {money(position.yieldProfit, 2, cur)} · всего, с покупки
+          {fx ? '—' : money(position.yieldProfit, 2, baseCur)} · всего, с покупки
         </Text>
       </View>
 
@@ -4432,7 +4718,7 @@ export const PositionDetail: React.FC<Props> = ({ token, accountId, position, de
             <Text style={s.infoVal}>
               {daysToMaturity !== null
                 ? daysToMaturity > 0
-                  ? `${daysToMaturity} дн · ${dateRu(bondSchedule!.maturity)}`
+                  ? `${daysToMaturity} дн · ${dateRu(maturity)}`
                   : 'погашена'
                 : '—'}
             </Text>
@@ -4512,21 +4798,21 @@ export const PositionDetail: React.FC<Props> = ({ token, accountId, position, de
             </View>
             <View style={s.infoRow}>
               <Text style={s.infoKey}>Средняя цена покупки</Text>
-              <Text style={s.infoVal}>{money(avg, 2, cur)}</Text>
+              <Text style={s.infoVal}>{fx ? '—' : money(avg, 2, baseCur)}</Text>
             </View>
             <View style={s.infoRow}>
               <Text style={s.infoKey}>Вложено</Text>
-              <Text style={s.infoVal}>{money(position.invested, 0, cur)}</Text>
+              <Text style={s.infoVal}>{fx ? '—' : money(position.invested, 0, baseCur)}</Text>
             </View>
             <View style={s.infoRow}>
               <Text style={s.infoKey}>Стоимость сейчас</Text>
-              <Text style={s.infoVal}>{money(position.totalValue, 0, cur)}</Text>
+              <Text style={s.infoVal}>{fx ? '—' : money(position.totalValue, 0, baseCur)}</Text>
             </View>
             <View style={s.infoRow}>
               <Text style={s.infoKey}>Прибыль (₽ и %)</Text>
               <Text style={[s.infoVal, { color: up ? C.green : C.red }]}>
                 {up ? '+' : ''}
-                {money(position.yieldProfit, 0, cur)} · {signedPct(position.yieldPercent)}
+                {fx ? '—' : `${money(position.yieldProfit, 0, baseCur)} · ${signedPct(position.yieldPercent)}`}
               </Text>
             </View>
           </View>
@@ -4635,6 +4921,8 @@ export const PositionDetail: React.FC<Props> = ({ token, accountId, position, de
 // ============================================================================
 
 // ==============================================================================
+
+// ==============================================================================
 // 18. src/components/Dialog.tsx
 // ==============================================================================
 
@@ -4726,6 +5014,8 @@ export const LegalModal: React.FC<{
 );
 
 // ============================================================================
+
+// ==============================================================================
 
 // ==============================================================================
 // 19. src/legal.ts
@@ -4861,3 +5151,575 @@ export const TERMS_TEXT: string[] = [
 
   '14. Контакты. По любым вопросам, связанным с Соглашением: ' + SUPPORT_EMAIL + '.',
 ];
+
+// Короткий дисклеймер для экранов с ценами и аналитикой (требования RuStore и 39-ФЗ).
+// Полные формулировки — в TERMS_TEXT выше; здесь даём то, что видно без перехода в документы.
+export const DISCLAIMER_SHORT =
+  'Справочные данные, не индивидуальная инвестиционная рекомендация. Инвестиции связаны с риском потери капитала, прошлая доходность не гарантирует будущей. Приложение не оказывает брокерские услуги и не связано с Т-Банком (АО).';
+
+// ============================================================================
+
+// ==============================================================================
+// 20. src/api/goal.ts
+// ==============================================================================
+
+// Прогноз пассивного дохода. Все суммы — рубли. Доходы — НЕТТО (после НДФЛ 13%), налог учитывается один раз.
+import type { IncomeSummary } from './client';
+
+export const NDFL = 0.13;
+export const HORIZON_YEARS = 12;
+// Фолбэк, если ни фактических, ни плановых выплат нет: условная доходность 6% годовых до налога
+export const FALLBACK_GROSS_YIELD = 0.06;
+
+export interface PlannedIncome {
+  gross: number; // ожидаемые выплаты на 12 месяцев, в рублях до налога
+  count: number; // сколько выплат найдено
+}
+
+export interface GoalInput {
+  value: number; // стоимость портфеля, ₽
+  income: IncomeSummary | null; // факт за последние 12 месяцев
+  planned: PlannedIncome | null; // план на следующие 12 месяцев (null — ещё грузится)
+  target: number; // желаемый доход в год, нетто, ₽
+  currentYear: number;
+  goalYear: number;
+  monthlyAdd: number; // пополнение в месяц, ₽
+  inflationPct: number | null; // рост пополнений с инфляцией, % в год; null — пополнения постоянные
+}
+
+// plan — основа из объявленных выплат; fact — из операций за год; estimate — фолбэк 6%
+export type Basis = 'plan' | 'fact' | 'estimate';
+
+export interface YearPoint {
+  year: number;
+  income: number; // нетто-доход в этом году
+  portfolio: number; // стоимость на начало года
+}
+
+export interface GoalPlan {
+  points: YearPoint[];
+  basis: Basis;
+  factNet: number | null; // факт за 12 месяцев, нетто (null — операций нет)
+  plannedNet: number | null; // план на 12 месяцев, нетто (null — выплат нет)
+  currentNet: number; // основа прогноза, нетто в год
+  netYield: number; // доходность нетто в год
+  progress: number; // currentNet / target, без округления
+  reachIndex: number | null; // через сколько лет цель (0 — уже достигнута), null — в горизонте нет
+  reachYear: number | null;
+  yearsLeft: number;
+  goalYearPast: boolean;
+  shiftYears: number | null; // >0 — раньше года цели, <0 — позже
+  requiredCapital: number | null; // капитал, при котором доход = цели, при текущей доходности
+  requiredMonthly: number | null; // пополнение в месяц, чтобы успеть к году цели; 0 — уже хватает
+}
+
+const netOf = (gross: number): number => gross * (1 - NDFL);
+
+// Доход в году idx при данном пополнении: портфель растёт на доход и пополнения
+const simulate = (value: number, yieldNet: number, monthly: number, infl: number, years: number): number[] => {
+  const incomes: number[] = [];
+  let portfolio = value;
+  for (let i = 0; i <= years; i++) {
+    incomes.push(portfolio * yieldNet);
+    portfolio = portfolio + portfolio * yieldNet + monthly * 12 * Math.pow(1 + infl, i);
+  }
+  return incomes;
+};
+
+export const buildGoalPlan = (input: GoalInput): GoalPlan => {
+  const { value, income, planned, target, currentYear, goalYear, monthlyAdd, inflationPct } = input;
+  const safeValue = Number.isFinite(value) && value > 0 ? value : 0;
+  const safeTarget = Number.isFinite(target) && target > 0 ? target : 0;
+  const infl = inflationPct !== null && Number.isFinite(inflationPct) ? inflationPct / 100 : 0;
+  const add = Number.isFinite(monthlyAdd) && monthlyAdd > 0 ? monthlyAdd : 0;
+
+  const factNet =
+    income && income.dividends + income.coupons > 0 ? income.dividends + income.coupons - income.taxes : null;
+  const plannedNet = planned && planned.count > 0 && planned.gross > 0 ? netOf(planned.gross) : null;
+
+  // Основа: факт за полный год надёжнее — объявленные выплаты могут быть ещё не все.
+  // Если факта нет (например, новый счёт), берём объявленный план; если и его нет — условную доходность.
+  let basis: Basis;
+  let currentNet: number;
+  if (factNet !== null) {
+    basis = 'fact';
+    currentNet = factNet;
+  } else if (plannedNet !== null) {
+    basis = 'plan';
+    currentNet = plannedNet;
+  } else {
+    basis = 'estimate';
+    currentNet = safeValue * netOf(FALLBACK_GROSS_YIELD);
+  }
+  const netYield = safeValue > 0 ? currentNet / safeValue : 0;
+
+  const incomes = simulate(safeValue, netYield, add, infl, HORIZON_YEARS);
+  const points: YearPoint[] = [];
+  let portfolio = safeValue;
+  for (let i = 0; i <= HORIZON_YEARS; i++) {
+    points.push({ year: currentYear + i, income: incomes[i], portfolio });
+    portfolio = portfolio + incomes[i] + add * 12 * Math.pow(1 + infl, i);
+  }
+
+  const reachIdx = points.findIndex((p) => safeTarget > 0 && p.income >= safeTarget);
+  const reachIndex = reachIdx === -1 ? null : reachIdx;
+  const yearsLeft = goalYear - currentYear;
+  const goalYearPast = yearsLeft < 0;
+  const shiftYears = reachIndex === null ? null : yearsLeft - reachIndex;
+
+  // Сколько капитала нужно при текущей доходности
+  const requiredCapital = safeTarget > 0 && netYield > 0 ? safeTarget / netYield : null;
+
+  // Минимальное пополнение в месяц, чтобы к году цели доход достиг цели (бисекция)
+  let requiredMonthly: number | null = null;
+  if (safeTarget > 0 && yearsLeft >= 1 && yearsLeft <= HORIZON_YEARS && netYield > 0) {
+    const enough = (m: number) => simulate(safeValue, netYield, m, infl, yearsLeft)[yearsLeft] >= safeTarget;
+    if (enough(0)) {
+      requiredMonthly = 0;
+    } else if (enough(1e9)) {
+      let lo = 0;
+      let hi = 1e9;
+      for (let k = 0; k < 60; k++) {
+        const mid = (lo + hi) / 2;
+        if (enough(mid)) hi = mid;
+        else lo = mid;
+      }
+      requiredMonthly = Math.ceil(hi / 100) * 100;
+    }
+  }
+
+  return {
+    points,
+    basis,
+    factNet,
+    plannedNet,
+    currentNet,
+    netYield,
+    progress: safeTarget > 0 ? currentNet / safeTarget : 0,
+    reachIndex,
+    reachYear: reachIndex === null ? null : currentYear + reachIndex,
+    yearsLeft,
+    goalYearPast,
+    shiftYears,
+    requiredCapital,
+    requiredMonthly,
+  };
+};
+
+// ============================================================================
+
+// ==============================================================================
+// 21. src/api/updater.ts
+// ==============================================================================
+
+// Обновление APK через GitHub Releases: проверка, скачивание, запуск установщика Android.
+import Constants from 'expo-constants';
+import * as FileSystem from 'expo-file-system';
+import * as IntentLauncher from 'expo-intent-launcher';
+
+// Публичный репозиторий с APK в Releases (обновления и юр. документы на GitHub Pages).
+export const GITHUB_REPO = 'ZVertyshkaV/trueyieldi-releases';
+export const APK_URL = `https://github.com/${GITHUB_REPO}/releases/latest`;
+
+export interface LatestRelease {
+  version: string;
+  sizeMb: string;
+  url: string;
+  size: number;
+}
+
+export const currentVersion = (): string => Constants.expoConfig?.version ?? '0.0.0';
+
+// Сравнение версий вида 1.2.10 > 1.2.9 (по числам, не по строкам)
+export const isNewer = (remote: string, local: string): boolean => {
+  const a = remote.replace(/^v/i, '').split('.').map((x) => parseInt(x, 10) || 0);
+  const b = local.replace(/^v/i, '').split('.').map((x) => parseInt(x, 10) || 0);
+  const len = Math.max(a.length, b.length);
+  for (let i = 0; i < len; i++) {
+    const x = a[i] ?? 0;
+    const y = b[i] ?? 0;
+    if (x !== y) return x > y;
+  }
+  return false;
+};
+
+// Возвращает данные о новой версии или null, если установлена последняя
+// Результат проверки кэшируем на 10 минут: экран настроек открывают часто, а у GitHub API лимит запросов
+let updateCache: { at: number; value: LatestRelease | null } | null = null;
+const UPDATE_TTL_MS = 10 * 60 * 1000;
+
+export const checkForUpdate = async (): Promise<LatestRelease | null> => {
+  // Репозиторий не настроен — проверка недоступна, но это не ошибка для пользователя
+  if (GITHUB_REPO.startsWith('YOUR_GITHUB_USER')) return null;
+  if (updateCache && Date.now() - updateCache.at < UPDATE_TTL_MS) return updateCache.value;
+
+  const res = await fetch(`https://api.github.com/repos/${GITHUB_REPO}/releases/latest`, {
+    headers: { Accept: 'application/vnd.github+json' },
+  });
+  if (!res.ok) throw new Error(`GitHub вернул ошибку ${res.status}`);
+  const json = (await res.json()) as {
+    tag_name?: string;
+    assets?: Array<{ name: string; browser_download_url: string; size: number }>;
+  };
+  const version = (json.tag_name ?? '').replace(/^v/i, '');
+  const apk = (json.assets ?? []).find((a) => a.name.toLowerCase().endsWith('.apk'));
+  if (!version || !apk) throw new Error('В последнем релизе нет APK');
+  const value: LatestRelease | null = isNewer(version, currentVersion())
+    ? {
+        version,
+        size: apk.size,
+        sizeMb: (apk.size / 1024 / 1024).toFixed(1),
+        url: apk.browser_download_url,
+      }
+    : null;
+  updateCache = { at: Date.now(), value };
+  return value;
+};
+
+// Скачивает APK и открывает системный установщик. onProgress получает долю загрузки 0..1.
+export const updateApp = async (onProgress: (percent: number) => void): Promise<void> => {
+  const release = await checkForUpdate();
+  if (!release) throw new Error('Установлена последняя версия');
+
+  // Expo SDK 58: cacheDirectory заменён на Paths.cache.
+  const target = `${FileSystem.Paths.cache}true-yieldi-${release.version}.apk`;
+  const task = FileSystem.createDownloadResumable(release.url, target, {}, (p) => {
+    const total = p.totalBytesExpectedToWrite || release.size || 1;
+    onProgress(Math.min(1, p.totalBytesWritten / total));
+  });
+
+  const result = await task.downloadAsync();
+  if (!result || result.status !== 200) throw new Error('Не удалось скачать APK');
+
+  // Android 7+ требует content:// вместо file://
+  const contentUri = await FileSystem.getContentUriAsync(result.uri);
+  await IntentLauncher.startActivityAsync('android.intent.action.INSTALL_PACKAGE', {
+    data: contentUri,
+    flags: 1,
+    type: 'application/vnd.android.package-archive',
+  });
+};
+
+// ============================================================================
+
+// ==============================================================================
+// 22. src/screens/GoalScreen.tsx
+// ==============================================================================
+
+// Вкладка «Цель»: сколько пассивного дохода (нетто, ₽/год) и когда он будет достигнут
+import React, { useEffect, useMemo, useState } from 'react';
+import { Pressable, ScrollView, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import Svg, { Circle, Line, Path, Text as SvgText } from 'react-native-svg';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import type { IncomeSummary } from '../api/client';
+import { buildGoalPlan, HORIZON_YEARS, type GoalPlan, type PlannedIncome } from '../api/goal';
+import type { Portfolio, Prefs } from '../types';
+import { C } from '../theme';
+import { s } from '../styles';
+import { fmt, money, moneyShort, plural } from '../utils/format';
+
+type Props = {
+  data: Portfolio;
+  income: IncomeSummary | null;
+  incomeLoading?: boolean;
+  planned: PlannedIncome | null; // null — выплаты ещё грузятся
+  prefs: Prefs;
+  onPrefs: (patch: Partial<Prefs>) => void;
+  demo: boolean;
+};
+
+const INFLATION_OPTIONS: Array<{ v: number | null; label: string }> = [
+  { v: null, label: 'выкл' },
+  { v: 4, label: '4%' },
+  { v: 6, label: '6%' },
+  { v: 8, label: '8%' },
+];
+
+const years = (n: number) => `${n} ${plural(n, ['год', 'года', 'лет'])}`;
+
+// Кольцо прогресса (0..1). Процент — вниз, чтобы 99,6% не превращалось в «100%».
+const ProgressRing: React.FC<{ progress: number; size: number }> = ({ progress, size }) => {
+  const stroke = 12;
+  const r = (size - stroke) / 2;
+  const circ = 2 * Math.PI * r;
+  const clamped = Math.max(0, Math.min(1, Number.isFinite(progress) ? progress : 0));
+  const percent = Math.floor(clamped * 100);
+  return (
+    <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
+      <Svg width={size} height={size}>
+        <Circle cx={size / 2} cy={size / 2} r={r} stroke={C.line} strokeWidth={stroke} fill="none" />
+        {clamped > 0 && (
+          <Circle
+            cx={size / 2}
+            cy={size / 2}
+            r={r}
+            stroke={clamped >= 1 ? C.green : C.accent}
+            strokeWidth={stroke}
+            fill="none"
+            strokeLinecap="round"
+            strokeDasharray={`${circ * clamped} ${circ}`}
+            rotation={-90}
+            origin={`${size / 2}, ${size / 2}`}
+          />
+        )}
+      </Svg>
+      <View style={{ position: 'absolute', alignItems: 'center' }}>
+        <Text style={{ color: C.text, fontSize: 22, fontWeight: '800' }}>{percent}%</Text>
+        <Text style={{ color: C.dim, fontSize: 11 }}>от цели</Text>
+      </View>
+    </View>
+  );
+};
+
+// Доход в год по годам. Линия цели — только если цель задана. Подписи: первый, последний и промежуточные годы.
+const ForecastChart: React.FC<{ plan: GoalPlan; target: number; width: number; height: number }> = ({
+  plan,
+  target,
+  width,
+  height,
+}) => {
+  const pts = plan.points;
+  if (width <= 0 || height <= 0 || pts.length < 2) return null;
+
+  const pad = { l: 44, r: 8, t: 10, b: 22 };
+  const w = Math.max(width - pad.l - pad.r, 1);
+  const h = Math.max(height - pad.t - pad.b, 1);
+  const hasTarget = target > 0;
+  const maxY = Math.max(hasTarget ? target * 1.15 : 0, ...pts.map((p) => p.income), 1);
+  const xOf = (i: number) => pad.l + (i / (pts.length - 1)) * w;
+  const yOf = (v: number) => pad.t + h - (v / maxY) * h;
+
+  const path = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${xOf(i).toFixed(1)} ${yOf(p.income).toFixed(1)}`).join(' ');
+  const targetY = yOf(target).toFixed(1);
+
+  const step = Math.max(1, Math.round((pts.length - 1) / 4));
+  const labelIdx: number[] = [];
+  for (let i = 0; i < pts.length - 1; i += step) labelIdx.push(i);
+  labelIdx.push(pts.length - 1);
+
+  return (
+    <Svg width={width} height={height}>
+      {hasTarget && (
+        <>
+          <Line x1={pad.l} x2={width - pad.r} y1={targetY} y2={targetY} stroke={C.green} strokeDasharray="4 4" strokeWidth={1} />
+          <SvgText x={width - pad.r} y={Number(targetY) - 4} fill={C.green} fontSize={10} textAnchor="end">
+            цель
+          </SvgText>
+        </>
+      )}
+      <Path d={path} stroke={C.accent} strokeWidth={2.2} fill="none" strokeLinejoin="round" strokeLinecap="round" />
+      {labelIdx.map((i) => (
+        <SvgText
+          key={i}
+          x={xOf(i)}
+          y={height - 6}
+          fill={C.dim}
+          fontSize={10}
+          textAnchor={i === 0 ? 'start' : i === pts.length - 1 ? 'end' : 'middle'}
+        >
+          {String(pts[i].year)}
+        </SvgText>
+      ))}
+    </Svg>
+  );
+};
+
+const Row: React.FC<{ k: string; v: string; color?: string }> = ({ k, v, color }) => (
+  <View style={s.infoRow}>
+    <Text style={s.infoKey}>{k}</Text>
+    <Text style={[s.infoVal, color ? { color } : null]}>{v}</Text>
+  </View>
+);
+
+export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = false, planned, prefs, onPrefs, demo }) => {
+  const { width } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const currentYear = new Date().getFullYear();
+
+  const [targetDraft, setTargetDraft] = useState(String(prefs.goalIncome));
+  const [addDraft, setAddDraft] = useState(prefs.goalMonthlyAdd ? String(prefs.goalMonthlyAdd) : '');
+  useEffect(() => setTargetDraft(String(prefs.goalIncome)), [prefs.goalIncome]);
+  useEffect(() => setAddDraft(prefs.goalMonthlyAdd ? String(prefs.goalMonthlyAdd) : ''), [prefs.goalMonthlyAdd]);
+
+  const yearOptions = useMemo(() => {
+    const base = [currentYear + 3, currentYear + 5, currentYear + 7, currentYear + 10];
+    if (!base.includes(prefs.goalYear)) base.push(prefs.goalYear);
+    return base.sort((a, b) => a - b);
+  }, [currentYear, prefs.goalYear]);
+
+  const loading = incomeLoading || planned === null;
+  const plan = useMemo(
+    () =>
+      buildGoalPlan({
+        value: data.totalValue,
+        income: loading ? null : income,
+        planned: loading ? null : planned,
+        target: prefs.goalIncome,
+        currentYear,
+        goalYear: prefs.goalYear,
+        monthlyAdd: prefs.goalMonthlyAdd,
+        inflationPct: prefs.goalInflation,
+      }),
+    [data.totalValue, income, planned, loading, prefs.goalIncome, currentYear, prefs.goalYear, prefs.goalMonthlyAdd, prefs.goalInflation],
+  );
+
+  const cur = data.currency || 'RUB';
+  const chartWidth = Math.max(width - 64, 0);
+  const tenYear = plan.points[Math.min(10, HORIZON_YEARS)];
+  const skipped = income?.skippedFx ?? 0;
+
+  const basisText =
+    plan.basis === 'fact'
+      ? `Основа: фактические выплаты за последние 12 месяцев (${money(plan.factNet ?? 0, 0, cur)} нетто)`
+      : plan.basis === 'plan'
+        ? `Основа: объявленные выплаты на 12 месяцев вперёд (${money(plan.plannedNet ?? 0, 0, cur)} нетто). Факта за год нет`
+        : 'Основа: выплат не найдено, условная доходность 6% годовых до налога — это оценка, не факт';
+
+  let banner: { text: string; color: string };
+  if (demo) {
+    banner = { text: 'Демо-режим: прогноз построен на вымышленных данных', color: C.dim };
+  } else if (loading) {
+    banner = { text: 'Загружаем доходы и план выплат…', color: C.dim };
+  } else if (prefs.goalIncome <= 0) {
+    banner = { text: 'Укажите желаемый доход в год', color: C.dim };
+  } else if (plan.reachIndex === null) {
+    banner = { text: `В горизонте ${years(HORIZON_YEARS)} цель не достигается при текущих условиях`, color: C.red };
+  } else if (plan.reachIndex === 0) {
+    banner = { text: 'Цель уже достигнута: доход по основе прогноза не меньше желаемого', color: C.green };
+  } else if (plan.goalYearPast) {
+    banner = { text: `Год цели уже прошёл. Цель достижима через ${years(plan.reachIndex)}`, color: C.dim };
+  } else if ((plan.shiftYears ?? 0) >= 0) {
+    banner = { text: `Цель достигается к ${plan.reachYear}: на ${years(plan.shiftYears ?? 0)} раньше ${prefs.goalYear}`, color: C.green };
+  } else {
+    banner = { text: `Цель достигается к ${plan.reachYear}: на ${years(-(plan.shiftYears ?? 0))} позже ${prefs.goalYear}`, color: C.red };
+  }
+
+  const commitTarget = () => {
+    const n = Number(targetDraft.replace(/\s/g, '').replace(',', '.'));
+    if (Number.isFinite(n) && n > 0) onPrefs({ goalIncome: Math.round(n) });
+    else setTargetDraft(String(prefs.goalIncome));
+  };
+  const commitAdd = () => {
+    const n = Number(addDraft.replace(/\s/g, '').replace(',', '.'));
+    onPrefs({ goalMonthlyAdd: Number.isFinite(n) && n >= 0 ? Math.round(n) : 0 });
+  };
+
+  return (
+    <ScrollView contentContainerStyle={[s.page, { paddingBottom: 28 + insets.bottom }]}>
+      {demo && (
+        <View style={s.demoBanner}>
+          <Text style={s.demoText}>Демо-режим: прогноз построен на вымышленных данных</Text>
+        </View>
+      )}
+
+      <Text style={s.sectionTitle}>Желаемый доход</Text>
+      <View style={s.card}>
+        <Text style={s.inputLabel}>Нетто, ₽ в год</Text>
+        <TextInput
+          style={s.input}
+          keyboardType="number-pad"
+          value={targetDraft}
+          onChangeText={setTargetDraft}
+          onEndEditing={commitTarget}
+          onSubmitEditing={commitTarget}
+          placeholder="например, 150000"
+          placeholderTextColor="#5A6472"
+        />
+
+        <View style={{ height: 12 }} />
+        <Text style={s.inputLabel}>Год цели</Text>
+        <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap', marginTop: 4 }}>
+          {yearOptions.map((y) => {
+            const on = prefs.goalYear === y;
+            return (
+              <Pressable key={y} onPress={() => onPrefs({ goalYear: y })} style={[s.periodBtn, on && s.periodBtnActive]} accessibilityRole="button">
+                <Text style={[s.periodText, on && s.periodTextActive]}>{y}</Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        <View style={{ height: 12 }} />
+        <Text style={s.inputLabel}>Пополнение, ₽ в месяц</Text>
+        <TextInput
+          style={s.input}
+          keyboardType="number-pad"
+          value={addDraft}
+          onChangeText={setAddDraft}
+          onEndEditing={commitAdd}
+          onSubmitEditing={commitAdd}
+          placeholder="0"
+          placeholderTextColor="#5A6472"
+        />
+
+        <View style={{ height: 12 }} />
+        <Text style={s.inputLabel}>Рост пополнений с инфляцией, в год</Text>
+        <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap', marginTop: 4 }}>
+          {INFLATION_OPTIONS.map((o) => {
+            const on = prefs.goalInflation === o.v;
+            return (
+              <Pressable key={o.label} onPress={() => onPrefs({ goalInflation: o.v })} style={[s.periodBtn, on && s.periodBtnActive]} accessibilityRole="button">
+                <Text style={[s.periodText, on && s.periodTextActive]}>{o.label}</Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      </View>
+
+      <View style={[s.card, { alignItems: 'center', marginTop: 12 }]}>
+        <ProgressRing progress={plan.progress} size={160} />
+        <Text style={{ color: banner.color, fontSize: 14, fontWeight: '700', textAlign: 'center', marginTop: 12 }}>
+          {banner.text}
+        </Text>
+        {!loading && !demo && <Text style={[s.hint, { textAlign: 'center', marginTop: 6 }]}>{basisText}</Text>}
+        {skipped > 0 && (
+          <Text style={[s.hint, { textAlign: 'center', marginTop: 6, color: C.red }]}>
+            Не учтено выплат в валюте без курса: {skipped}. Доход может быть занижен.
+          </Text>
+        )}
+      </View>
+
+      <Text style={s.sectionTitle}>Доход</Text>
+      <View style={s.card}>
+        <Row k="По плану на 12 месяцев, нетто" v={loading ? '…' : plan.plannedNet !== null ? money(plan.plannedNet, 0, cur) : 'нет выплат в плане'} />
+        <Row k="Факт за 12 месяцев, нетто" v={loading ? '…' : plan.factNet !== null ? money(plan.factNet, 0, cur) : 'операций нет'} />
+        <Row k="Доходность нетто, основа" v={`${fmt(plan.netYield * 100, 2)}%`} />
+        <Row k="Стоимость портфеля" v={money(data.totalValue, 0, cur)} />
+      </View>
+
+      <Text style={s.sectionTitle}>Что нужно</Text>
+      <View style={s.card}>
+        <Row
+          k="Капитал, чтобы доход = цели (при текущей доходности)"
+          v={plan.requiredCapital !== null ? money(plan.requiredCapital, 0, cur) : '—'}
+        />
+        <Row
+          k={`Пополнение в месяц, чтобы успеть к ${prefs.goalYear}`}
+          v={
+            plan.requiredMonthly === null
+              ? plan.goalYearPast
+                ? 'год цели прошёл'
+                : '—'
+              : plan.requiredMonthly === 0
+                ? 'не нужно'
+                : money(plan.requiredMonthly, 0, cur)
+          }
+        />
+        <Row k="Портфель через 10 лет" v={tenYear ? moneyShort(tenYear.portfolio, cur) : '—'} />
+        <Row k="Доход через 10 лет, в год" v={tenYear ? money(tenYear.income, 0, cur) : '—'} />
+      </View>
+
+      <View style={s.chartCard}>
+        <ForecastChart plan={plan} target={prefs.goalIncome} width={chartWidth} height={170} />
+        <Text style={s.axisText}>
+          Доход в год по годам. Доход реинвестируется, цены активов не растут — осторожная оценка. Пополнения растут с инфляцией, если она задана.
+        </Text>
+      </View>
+
+      <Text style={s.footer}>
+        Расчёт ориентировочный и не является инвестиционной рекомендацией. Налог 13% учтён один раз — в доходе. Плановые выплаты могут измениться.
+      </Text>
+    </ScrollView>
+  );
+};

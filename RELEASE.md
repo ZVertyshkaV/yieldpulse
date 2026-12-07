@@ -3,17 +3,18 @@
 ## Перед релизом
 - [ ] `npm run typecheck` — нет ошибок TS
 - [ ] `npm run lint` — нет предупреждений
-- [ ] `app.json` — версия и versionCode синхронизированы с `App.tsx` (APP_VERSION)
+- [ ] `app.json` — версия и versionCode; `package.json` / `package-lock.json` — та же версия (в `App.tsx` APP_VERSION больше нет, он берётся из `expoConfig`)
 - [ ] `changelog.json` — запись для новой версии с заголовком `title` и массивом `items`
 - [ ] Токен Т-Инвестиций работает (проверка в настройках)
 - [ ] APK устанавливается на чистое устройство
 
 ## Релиз
 ```bash
-# Обновить версию в трёх местах:
+# Обновить версию:
 # app.json: version + android.versionCode
-# App.tsx: const APP_VERSION = 'x.y.z'
+# package.json / package-lock.json: version
 # changelog.json: добавить запись в начало entries[]
+# App.tsx не трогать — APP_VERSION берётся из expoConfig
 ```
 
 ```bash

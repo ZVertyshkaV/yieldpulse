@@ -1,14 +1,17 @@
+
 // Экран «Аналитика»: структура портфеля, отрасли, доход, календарь дивидендов
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { IncomeSummary, UpcomingDividend } from '../api/client';
 import type { Portfolio, Position, Slice } from '../types';
 import { C, PALETTE } from '../theme';
-import { dateTime, fmt, money, plural, signedPct } from '../utils/format';
+import { daysPhrase, fmt, money, signedPct } from '../utils/format';
 import { Donut } from '../components/ui';
+import { isCashPosition } from '../utils/instruments';
 import { s } from '../styles';
+import { DISCLAIMER_SHORT } from '../legal';
 
 type View3 = 'positions' | 'sectors' | 'income' | 'calendar';
 
@@ -29,13 +32,29 @@ const SECTOR_RU: Record<string, string> = {
 
 const sectorName = (x?: string): string => {
   if (!x) return 'Не указано';
-  return SECTOR_RU[x.toLowerCase()] ?? x;
+  // API может отдавать real-estate, real_estate или RealEstate
+  const key = x
+    .trim()
+    .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
+    .toLowerCase()
+    .replace(/[-\s]+/g, '_');
+  return SECTOR_RU[key] ?? x;
 };
 
 const dmy = (t: number): string => {
   const d = new Date(t);
   const p = (x: number) => String(x).padStart(2, '0');
   return `${p(d.getDate())}.${p(d.getMonth() + 1)}.${d.getFullYear()}`;
+};
+
+// Разница именно по календарным дням: выплата сегодня — 0, завтра — 1,
+// даже если до неё осталось меньше 24 часов.
+const calendarDaysUntil = (t: number): number => {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const date = new Date(t);
+  date.setHours(0, 0, 0, 0);
+  return Math.round((date.getTime() - today.getTime()) / 86_400_000);
 };
 
 const PositionCard: React.FC<{ title: string; item: Position | null }> = ({ title, item }) => {
@@ -66,13 +85,14 @@ type Props = {
   data: Portfolio;
   demo: boolean;
   income: IncomeSummary | null;
-  upcoming: UpcomingDividend[];
+  incomeLoading: boolean;
+  upcoming: UpcomingDividend[] | null; // null — календарь ещё грузится
 };
 
-export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, upcoming }) => {
+export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoading, upcoming }) => {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const donutSize = Math.max(Math.min(width - 96, 220), 120);
+  const donutSize = Math.max(Math.min(width - 48, 220), 140);
   const [view, setView] = useState<View3>('positions');
   const [picked, setPicked] = useState<number | null>(null);
 
@@ -80,6 +100,9 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, upcoming 
     () => [...data.positions].sort((a, b) => b.totalValue - a.totalValue),
     [data.positions],
   );
+
+  // Календарь — только дивиденды по акциям; купоны видны на вкладке «Цель»
+  const dividendsOnly = useMemo(() => (upcoming === null ? null : upcoming.filter((d) => d.kind === 'dividend')), [upcoming]);
 
   const positionSlices: Slice[] = useMemo(() => {
     const head = sorted.slice(0, 6);
@@ -95,11 +118,19 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, upcoming 
       const k = sectorName(p.sector);
       map.set(k, (map.get(k) ?? 0) + p.totalValue);
     }
-    return [...map.entries()]
-      .sort((a, b) => b[1] - a[1])
-      .map(([label, value], i) => ({ label, value, color: PALETTE[i % PALETTE.length] }));
+    const sortedSectors = [...map.entries()].sort((a, b) => b[1] - a[1]);
+    const head = sortedSectors.slice(0, 8);
+    const tail = sortedSectors.slice(8).reduce((acc, [, value]) => acc + value, 0);
+    const base = head.map(([label, value], i) => ({
+      label,
+      value,
+      color: PALETTE[i % PALETTE.length],
+    }));
+    return tail > 0 ? [...base, { label: 'Прочее', value: tail, color: C.grey }] : base;
   }, [data.positions]);
 
+  // Налог — это вычет, а не часть дохода. Кольцо показывает начисления до налога,
+  // а «Итого после налогов» считается в карточке ниже, чтобы не складывать налог с доходом.
   const incomeSlices: Slice[] = useMemo(() => {
     if (!income) return [];
     return [
@@ -110,19 +141,25 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, upcoming 
 
   const slices = view === 'positions' ? positionSlices : view === 'sectors' ? sectorSlices : incomeSlices;
   const sliceTotal = slices.reduce((acc, x) => acc + x.value, 0);
-  const sel = picked !== null ? slices[picked] : null;
+  const sel = picked !== null && picked < slices.length ? slices[picked] : null;
+
+  // Данные обновились и выбранный сектор исчез — сбрасываем выбор
+  useEffect(() => {
+    if (picked !== null && picked >= slices.length) setPicked(null);
+  }, [picked, slices.length]);
 
   const rated = useMemo(() => sorted.filter((p) => p.invested > 0 && p.quantity > 0), [sorted]);
   const best = rated.reduce<Position | null>((acc, p) => (!acc || p.yieldPercent > acc.yieldPercent ? p : acc), null);
   const worst = rated.reduce<Position | null>((acc, p) => (!acc || p.yieldPercent < acc.yieldPercent ? p : acc), null);
-  const investValue = data.positions.reduce((acc, p) => acc + p.invested, 0);
+  // Вложено — только по бумагам: остаток рублей сюда не входит
+  const investValue = data.positions
+    .filter((p) => !isCashPosition(p.figi, p.ticker, p.name))
+    .reduce((acc, p) => acc + p.invested, 0);
   const winnerColor = data.totalYield >= 0 ? C.green : C.red;
-
-  const now = Date.now();
-  const soonCut = now + 14 * 24 * 60 * 60 * 1000;
 
   return (
     <ScrollView contentContainerStyle={[s.page, { paddingBottom: 28 + insets.bottom }]}>
+      <Text style={s.footer}>{DISCLAIMER_SHORT}</Text>
       <View style={s.statRow}>
         <View style={[s.card, s.statCard]}>
           <Text style={s.statLabel}>Прибыль</Text>
@@ -160,7 +197,7 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, upcoming 
             <Donut data={slices} size={donutSize} />
             <View style={{ position: 'absolute', alignItems: 'center', paddingHorizontal: 30 }}>
               <Text style={{ color: C.dim, fontSize: 12 }} numberOfLines={1}>
-                {sel ? sel.label : 'Всего'}
+                {sel ? sel.label : view === 'income' ? 'До налога' : 'Всего'}
               </Text>
               <Text style={{ color: C.text, fontSize: 16, fontWeight: '800' }} numberOfLines={1} adjustsFontSizeToFit>
                 {sel ? money(sel.value, 0, data.currency) : money(sliceTotal, 0, data.currency)}
@@ -191,6 +228,8 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, upcoming 
         <View style={[s.card, { marginTop: 12 }]}>
           {demo ? (
             <Text style={s.emptyHint}>Доход доступен после подключения токена</Text>
+          ) : incomeLoading ? (
+            <Text style={s.emptyHint}>Загружаем доход за 12 месяцев…</Text>
           ) : !income ? (
             <Text style={s.emptyHint}>Доход не загрузился</Text>
           ) : (
@@ -226,16 +265,20 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, upcoming 
             <View style={s.card}>
               <Text style={s.emptyHint}>Календарь доступен после подключения токена</Text>
             </View>
-          ) : upcoming.length === 0 ? (
+          ) : dividendsOnly === null ? (
+            <View style={s.card}>
+              <Text style={s.emptyHint}>Загружаем календарь выплат…</Text>
+            </View>
+          ) : dividendsOnly.length === 0 ? (
             <View style={s.card}>
               <Text style={s.emptyHint}>
                 В ближайший год по вашим акциям выплат в данных API не найдено
               </Text>
             </View>
           ) : (
-            upcoming.map((d, i) => {
-              const soon = d.t <= soonCut;
-              const days = Math.max(0, Math.ceil((d.t - now) / (24 * 60 * 60 * 1000)));
+            dividendsOnly.map((d, i) => {
+              const days = Math.max(0, calendarDaysUntil(d.t));
+              const soon = days <= 14;
               return (
                 <View key={`${d.figi}-${d.t}-${i}`} style={[s.card, soon && { borderColor: C.accent }]}>
                   <View style={s.bestRow}>
@@ -245,9 +288,9 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, upcoming 
                     {soon && <Text style={{ color: C.accent, fontWeight: '800', fontSize: 12 }}>скоро</Text>}
                   </View>
                   <View style={s.infoRow}>
-                    <Text style={s.infoKey}>{dmy(d.t)} · через {days} дн.</Text>
+                    <Text style={s.infoKey}>{dmy(d.t)} · {daysPhrase(days)}</Text>
                     <Text style={s.infoVal}>
-                      {money(d.total, 2, d.currency)} ({fmt(d.quantity, 0)} шт × {money(d.perShare, 2, d.currency)})
+                      {money(d.total, 2, 'RUB')} ({fmt(d.quantity, 0)} шт × {money(d.perShare, 2, d.currency)})
                     </Text>
                   </View>
                 </View>
@@ -265,9 +308,14 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, upcoming 
           <View style={s.sectionHead}>
             <Text style={s.sectionTitle}>Лучшая и худшая</Text>
           </View>
-          <PositionCard title="Лучшая позиция" item={best} />
-          <PositionCard title="Худшая позиция" item={worst} />
-          {!best && (
+          {rated.length >= 2 ? (
+            <>
+              <PositionCard title="Лучшая позиция" item={best} />
+              <PositionCard title="Худшая позиция" item={worst} />
+            </>
+          ) : rated.length === 1 ? (
+            <PositionCard title="Единственная позиция" item={best} />
+          ) : (
             <View style={s.empty}>
               <Text style={s.emptyText}>Пока нечего анализировать</Text>
             </View>
@@ -279,3 +327,5 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, upcoming 
 };
 
 // ============================================================================
+
+// ==============================================================================

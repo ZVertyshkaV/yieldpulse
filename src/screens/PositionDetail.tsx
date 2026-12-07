@@ -1,5 +1,6 @@
+
 // Детали позиции: график с подписями, доход (дивиденды или купоны), операции
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -18,6 +19,7 @@ import { daysUntil, dateRu, fmt, money, signedPct } from '../utils/format';
 import { instrumentLabel } from '../utils/instruments';
 import { Pill, Sparkline } from '../components/ui';
 import { s } from '../styles';
+import { DISCLAIMER_SHORT } from '../legal';
 
 const PERIODS: ChartPeriod[] = [7, 30, 90];
 const DAY = 24 * 60 * 60 * 1000;
@@ -70,13 +72,18 @@ export const PositionDetail: React.FC<Props> = ({ token, accountId, position, de
   const [payouts, setPayouts] = useState<PayoutItem[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
+  // Цена нужна только для масштаба свечей: через ref, чтобы автообновление не перезагружало график
+  const priceRef = useRef(position.currentPrice);
+  priceRef.current = position.currentPrice;
 
   const isBond = /bond/i.test(position.type);
   const isShare = /share/i.test(position.type);
-  const cur = position.currency || currency;
+  const cur = position.currency || currency; // валюта цены и выплат бумаги
+  const baseCur = currency || 'RUB'; // суммы позиции считаются в рублях
   const digits = position.quantity % 1 === 0 ? 0 : 2;
   const avg = position.quantity > 0 ? position.invested / position.quantity : 0;
   const up = position.yieldProfit >= 0;
+  const fx = Boolean(position.fxMissing); // курс валюты неизвестен — рублёвых сумм нет
 
   // График и операции
   useEffect(() => {
@@ -84,7 +91,7 @@ export const PositionDetail: React.FC<Props> = ({ token, accountId, position, de
     let cancelled = false;
     setLoading(true);
     setFailed(false);
-    fetchPositionDetail(token, accountId, position.figi, period, position.currentPrice)
+    fetchPositionDetail(token, accountId, position.figi, period, priceRef.current)
       .then((d) => {
         if (!cancelled) setDetail(d);
       })
@@ -100,7 +107,7 @@ export const PositionDetail: React.FC<Props> = ({ token, accountId, position, de
     return () => {
       cancelled = true;
     };
-  }, [token, accountId, position.figi, position.currentPrice, period, demo]);
+  }, [token, accountId, position.figi, period, demo]);
 
   // Дивиденды (акции) или купоны (облигации) за три года и год вперёд
   useEffect(() => {
@@ -154,9 +161,8 @@ export const PositionDetail: React.FC<Props> = ({ token, accountId, position, de
     };
   }, [token, position.figi, demo, isBond]);
 
-  const daysToMaturity = bondSchedule?.maturity
-    ? daysUntil(bondSchedule.maturity)
-    : null;
+  const maturity = bondSchedule && bondSchedule.maturity > 0 ? bondSchedule.maturity : null;
+  const daysToMaturity = maturity !== null ? daysUntil(maturity) : null;
   const nextCouponDays = bondSchedule?.nextCoupon
     ? daysUntil(bondSchedule.nextCoupon.date)
     : null;
@@ -180,6 +186,7 @@ export const PositionDetail: React.FC<Props> = ({ token, accountId, position, de
       <Pressable onPress={onBack} hitSlop={12} style={{ paddingVertical: 10 }} accessibilityRole="button">
         <Text style={[s.eye, { fontSize: 14 }]}>← К позициям</Text>
       </Pressable>
+      <Text style={s.footer}>{DISCLAIMER_SHORT}</Text>
 
       <View style={[s.rowTop, { marginBottom: 6 }]}>
         <View style={s.tickerBadge}>
@@ -203,7 +210,7 @@ export const PositionDetail: React.FC<Props> = ({ token, accountId, position, de
         <Pill value={position.yieldPercent} />
         <Text style={[s.heroProfit, { color: up ? C.green : C.red }]}>
           {up ? '+' : ''}
-          {money(position.yieldProfit, 2, cur)} · всего, с покупки
+          {fx ? '—' : money(position.yieldProfit, 2, baseCur)} · всего, с покупки
         </Text>
       </View>
 
@@ -215,7 +222,7 @@ export const PositionDetail: React.FC<Props> = ({ token, accountId, position, de
             <Text style={s.infoVal}>
               {daysToMaturity !== null
                 ? daysToMaturity > 0
-                  ? `${daysToMaturity} дн · ${dateRu(bondSchedule!.maturity)}`
+                  ? `${daysToMaturity} дн · ${dateRu(maturity)}`
                   : 'погашена'
                 : '—'}
             </Text>
@@ -295,21 +302,21 @@ export const PositionDetail: React.FC<Props> = ({ token, accountId, position, de
             </View>
             <View style={s.infoRow}>
               <Text style={s.infoKey}>Средняя цена покупки</Text>
-              <Text style={s.infoVal}>{money(avg, 2, cur)}</Text>
+              <Text style={s.infoVal}>{fx ? '—' : money(avg, 2, baseCur)}</Text>
             </View>
             <View style={s.infoRow}>
               <Text style={s.infoKey}>Вложено</Text>
-              <Text style={s.infoVal}>{money(position.invested, 0, cur)}</Text>
+              <Text style={s.infoVal}>{fx ? '—' : money(position.invested, 0, baseCur)}</Text>
             </View>
             <View style={s.infoRow}>
               <Text style={s.infoKey}>Стоимость сейчас</Text>
-              <Text style={s.infoVal}>{money(position.totalValue, 0, cur)}</Text>
+              <Text style={s.infoVal}>{fx ? '—' : money(position.totalValue, 0, baseCur)}</Text>
             </View>
             <View style={s.infoRow}>
               <Text style={s.infoKey}>Прибыль (₽ и %)</Text>
               <Text style={[s.infoVal, { color: up ? C.green : C.red }]}>
                 {up ? '+' : ''}
-                {money(position.yieldProfit, 0, cur)} · {signedPct(position.yieldPercent)}
+                {fx ? '—' : `${money(position.yieldProfit, 0, baseCur)} · ${signedPct(position.yieldPercent)}`}
               </Text>
             </View>
           </View>
@@ -416,3 +423,5 @@ export const PositionDetail: React.FC<Props> = ({ token, accountId, position, de
 };
 
 // ============================================================================
+
+// ==============================================================================

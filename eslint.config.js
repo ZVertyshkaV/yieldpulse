@@ -5,7 +5,6 @@ module.exports = [
     languageOptions: {
       ecmaVersion: 'latest',
       sourceType: 'module',
-      ecmaFeatures: { jsx: true },
       parser: require('@typescript-eslint/parser'),
       parserOptions: { project: './tsconfig.json' },
     },

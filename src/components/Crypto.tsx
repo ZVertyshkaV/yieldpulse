@@ -1,3 +1,4 @@
+
 // Блок «Криптовалюты» на экране «Аналитика»: BTC и ETH в ₽ и $, график 7/30/90 дней
 import React, { useEffect, useState } from 'react';
 import { Pressable, Text, useWindowDimensions, View } from 'react-native';
@@ -23,7 +24,11 @@ const DAY_OPTIONS: Array<7 | 30 | 90> = [7, 30, 90];
 const changeSince = (pts: CoinChartPoint[], ms: number): number | null => {
   if (pts.length < 2) return null;
   const last = pts[pts.length - 1];
-  const base = pts.find((p) => p.t >= last.t - ms) ?? pts[0];
+  const cutoff = last.t - ms;
+  const base = pts.find((p) => p.t >= cutoff);
+  if (!base) return null;
+  // Если график заметно короче выбранного периода, не выдаём изменение за меньший срок
+  if (base.t - cutoff > Math.max(DAY_MS, ms * 0.1)) return null;
   return base.price > 0 ? (last.price / base.price - 1) * 100 : null;
 };
 
@@ -140,7 +145,7 @@ export const CryptoSection: React.FC = () => {
             {chart?.stale ? ' · данные устарели' : ''}
           </Text>
           <Text style={[s.axisText, { color: change7 === null ? C.dim : change7 >= 0 ? C.green : C.red }]}>
-            за {days} дней: {change7 === null ? '—' : signedPct(change7)}
+            {change7 === null ? 'нет данных за период' : `за ${days} дней: ${signedPct(change7)}`}
           </Text>
         </View>
 
@@ -162,3 +167,5 @@ export const CryptoSection: React.FC = () => {
 };
 
 // ============================================================================
+
+// ==============================================================================

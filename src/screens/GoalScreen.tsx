@@ -1,419 +1,317 @@
-// Экран «Цель»: когда портфель начнёт приносить нужный пассивный доход.
-// Своя логика: считаем не «накопления», а именно доход, который приносит портфель.
-import React, { useMemo, useState } from 'react';
-import {
-  Pressable,
-  ScrollView,
-  Text,
-  TextInput,
-  useWindowDimensions,
-  View,
-} from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+// Вкладка «Цель»: сколько пассивного дохода (нетто, ₽/год) и когда он будет достигнут
+import React, { useEffect, useMemo, useState } from 'react';
+import { Pressable, ScrollView, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import Svg, { Circle, Line, Path, Text as SvgText } from 'react-native-svg';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import type { Portfolio, Prefs } from '../types';
 import type { IncomeSummary } from '../api/client';
-import { buildGoalPlan, passiveIncomeFrom, incomeAssetsShare } from '../api/goal';
+import { buildGoalPlan, HORIZON_YEARS, type GoalPlan, type PlannedIncome } from '../api/goal';
+import type { Portfolio, Prefs } from '../types';
 import { C } from '../theme';
-import { fmt, money, moneyShort, pct, signedPct } from '../utils/format';
 import { s } from '../styles';
-
-const HORIZON = 12;
-
-// ---------- Кольцо прогресса ----------
-const ProgressRing: React.FC<{ progress: number; size?: number }> = ({ progress, size = 132 }) => {
-  const stroke = 11;
-  const r = (size - stroke) / 2;
-  const c = 2 * Math.PI * r;
-  const shown = Math.max(0, Math.min(progress, 1));
-  return (
-    <Svg width={size} height={size}>
-      <Circle cx={size / 2} cy={size / 2} r={r} stroke={C.card2} strokeWidth={stroke} fill="none" />
-      <Circle
-        cx={size / 2}
-        cy={size / 2}
-        r={r}
-        stroke={C.accent}
-        strokeWidth={stroke}
-        fill="none"
-        strokeLinecap="round"
-        strokeDasharray={`${c * shown} ${c}`}
-        transform={`rotate(-90 ${size / 2} ${size / 2})`}
-      />
-      <SvgText
-        x={size / 2}
-        y={size / 2 + 7}
-        fill={C.text}
-        fontSize={size * 0.22}
-        fontWeight="800"
-        textAnchor="middle"
-      >
-        {fmt(shown * 100, shown < 0.1 && shown > 0 ? 1 : 0)}%
-      </SvgText>
-    </Svg>
-  );
-};
-
-// ---------- График прогноза ----------
-const ForecastChart: React.FC<{
-  width: number;
-  base: Array<{ year: number; income: number }>;
-  safe: Array<{ year: number; income: number }>;
-  target: number;
-  targetYear: number;
-}> = ({ width, base, safe, target, targetYear }) => {
-  const h = 190;
-  const padL = 44;
-  const padR = 12;
-  const padT = 16;
-  const padB = 26;
-  const w = Math.max(width - padL - padR, 60);
-
-  const all = [...base, ...safe].map((p) => p.income);
-  const maxY = Math.max(target * 1.15, ...all, 1);
-  const years = base.map((p) => p.year);
-  const minYear = years[0] ?? new Date().getFullYear();
-  const maxYear = years[years.length - 1] ?? minYear + 1;
-  const spanYear = Math.max(maxYear - minYear, 1);
-
-  const x = (year: number) => padL + ((year - minYear) / spanYear) * w;
-  const y = (v: number) => padT + (1 - v / maxY) * (h - padT - padB);
-
-  const path = (pts: Array<{ year: number; income: number }>): string => {
-    if (pts.length < 2) return '';
-    let d = `M ${x(pts[0].year)} ${y(pts[0].income)}`;
-    for (let i = 1; i < pts.length; i++) {
-      const p0 = pts[i - 1];
-      const p1 = pts[i];
-      const cx = (x(p0.year) + x(p1.year)) / 2;
-      d += ` C ${cx} ${y(p0.income)}, ${cx} ${y(p1.income)}, ${x(p1.year)} ${y(p1.income)}`;
-    }
-    return d;
-  };
-
-  // Подписи по оси Y: 4 уровня
-  const yTicks = [0, maxY / 3, (maxY * 2) / 3, maxY];
-
-  return (
-    <Svg width={width} height={h}>
-      {yTicks.map((v, i) => (
-        <React.Fragment key={i}>
-          <Line x1={padL} y1={y(v)} x2={padL + w} y2={y(v)} stroke={C.line} strokeWidth={1} />
-          <SvgText x={padL - 6} y={y(v) + 4} fill={C.dim} fontSize={9} textAnchor="end">
-            {moneyShort(v)}
-          </SvgText>
-        </React.Fragment>
-      ))}
-
-      {/* Горизонт цели */}
-      <Line
-        x1={padL}
-        y1={y(target)}
-        x2={padL + w}
-        y2={y(target)}
-        stroke={C.green}
-        strokeWidth={1.2}
-        strokeDasharray="4 4"
-      />
-
-      {/* Год цели */}
-      {targetYear >= minYear && targetYear <= maxYear && (
-        <Line
-          x1={x(targetYear)}
-          y1={padT}
-          x2={x(targetYear)}
-          y2={h - padB}
-          stroke={C.accent}
-          strokeWidth={1.2}
-          strokeDasharray="4 4"
-        />
-      )}
-
-      <Path d={path(safe)} stroke={'#A78BFA'} strokeWidth={2} fill="none" />
-      <Path d={path(base)} stroke={C.accent} strokeWidth={2.4} fill="none" />
-
-      {years
-        .filter((_, i) => i % Math.ceil(years.length / 5) === 0)
-        .map((yr) => (
-          <SvgText key={yr} x={x(yr)} y={h - 8} fill={C.dim} fontSize={9} textAnchor="middle">
-            {yr}
-          </SvgText>
-        ))}
-    </Svg>
-  );
-};
-
-// ---------- Метрика ----------
-const Metric: React.FC<{ label: string; value: string; hint?: string; color: string }> = ({
-  label,
-  value,
-  hint,
-  color,
-}) => (
-  <View style={[s.card, { flex: 1, minWidth: 150 }]}>
-    <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 6 }}>
-      <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: color, marginRight: 6 }} />
-      <Text style={s.statLabel}>{label}</Text>
-    </View>
-    <Text style={[s.statValue, { fontSize: 16 }]}>{value}</Text>
-    {hint ? <Text style={s.updateFootnote}>{hint}</Text> : null}
-  </View>
-);
+import { fmt, money, moneyShort, plural } from '../utils/format';
 
 type Props = {
-  data: Portfolio | null;
+  data: Portfolio;
   income: IncomeSummary | null;
+  incomeLoading?: boolean;
+  planned: PlannedIncome | null; // null — выплаты ещё грузятся
   prefs: Prefs;
   onPrefs: (patch: Partial<Prefs>) => void;
   demo: boolean;
 };
 
-export const GoalScreen: React.FC<Props> = ({ data, income, prefs, onPrefs, demo }) => {
+const INFLATION_OPTIONS: Array<{ v: number | null; label: string }> = [
+  { v: null, label: 'выкл' },
+  { v: 4, label: '4%' },
+  { v: 6, label: '6%' },
+  { v: 8, label: '8%' },
+];
+
+const years = (n: number) => `${n} ${plural(n, ['год', 'года', 'лет'])}`;
+
+// Кольцо прогресса (0..1). Процент — вниз, чтобы 99,6% не превращалось в «100%».
+const ProgressRing: React.FC<{ progress: number; size: number }> = ({ progress, size }) => {
+  const stroke = 12;
+  const r = (size - stroke) / 2;
+  const circ = 2 * Math.PI * r;
+  const clamped = Math.max(0, Math.min(1, Number.isFinite(progress) ? progress : 0));
+  const percent = Math.floor(clamped * 100);
+  return (
+    <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
+      <Svg width={size} height={size}>
+        <Circle cx={size / 2} cy={size / 2} r={r} stroke={C.line} strokeWidth={stroke} fill="none" />
+        {clamped > 0 && (
+          <Circle
+            cx={size / 2}
+            cy={size / 2}
+            r={r}
+            stroke={clamped >= 1 ? C.green : C.accent}
+            strokeWidth={stroke}
+            fill="none"
+            strokeLinecap="round"
+            strokeDasharray={`${circ * clamped} ${circ}`}
+            rotation={-90}
+            origin={`${size / 2}, ${size / 2}`}
+          />
+        )}
+      </Svg>
+      <View style={{ position: 'absolute', alignItems: 'center' }}>
+        <Text style={{ color: C.text, fontSize: 22, fontWeight: '800' }}>{percent}%</Text>
+        <Text style={{ color: C.dim, fontSize: 11 }}>от цели</Text>
+      </View>
+    </View>
+  );
+};
+
+// Доход в год по годам. Линия цели — только если цель задана. Подписи: первый, последний и промежуточные годы.
+const ForecastChart: React.FC<{ plan: GoalPlan; target: number; width: number; height: number }> = ({
+  plan,
+  target,
+  width,
+  height,
+}) => {
+  const pts = plan.points;
+  if (width <= 0 || height <= 0 || pts.length < 2) return null;
+
+  const pad = { l: 44, r: 8, t: 10, b: 22 };
+  const w = Math.max(width - pad.l - pad.r, 1);
+  const h = Math.max(height - pad.t - pad.b, 1);
+  const hasTarget = target > 0;
+  const maxY = Math.max(hasTarget ? target * 1.15 : 0, ...pts.map((p) => p.income), 1);
+  const xOf = (i: number) => pad.l + (i / (pts.length - 1)) * w;
+  const yOf = (v: number) => pad.t + h - (v / maxY) * h;
+
+  const path = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${xOf(i).toFixed(1)} ${yOf(p.income).toFixed(1)}`).join(' ');
+  const targetY = yOf(target).toFixed(1);
+
+  const step = Math.max(1, Math.round((pts.length - 1) / 4));
+  const labelIdx: number[] = [];
+  for (let i = 0; i < pts.length - 1; i += step) labelIdx.push(i);
+  labelIdx.push(pts.length - 1);
+
+  return (
+    <Svg width={width} height={height}>
+      {hasTarget && (
+        <>
+          <Line x1={pad.l} x2={width - pad.r} y1={targetY} y2={targetY} stroke={C.green} strokeDasharray="4 4" strokeWidth={1} />
+          <SvgText x={width - pad.r} y={Number(targetY) - 4} fill={C.green} fontSize={10} textAnchor="end">
+            цель
+          </SvgText>
+        </>
+      )}
+      <Path d={path} stroke={C.accent} strokeWidth={2.2} fill="none" strokeLinejoin="round" strokeLinecap="round" />
+      {labelIdx.map((i) => (
+        <SvgText
+          key={i}
+          x={xOf(i)}
+          y={height - 6}
+          fill={C.dim}
+          fontSize={10}
+          textAnchor={i === 0 ? 'start' : i === pts.length - 1 ? 'end' : 'middle'}
+        >
+          {String(pts[i].year)}
+        </SvgText>
+      ))}
+    </Svg>
+  );
+};
+
+const Row: React.FC<{ k: string; v: string; color?: string }> = ({ k, v, color }) => (
+  <View style={s.infoRow}>
+    <Text style={s.infoKey}>{k}</Text>
+    <Text style={[s.infoVal, color ? { color } : null]}>{v}</Text>
+  </View>
+);
+
+export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = false, planned, prefs, onPrefs, demo }) => {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const [openParams, setOpenParams] = useState(false);
+  const currentYear = new Date().getFullYear();
+
   const [targetDraft, setTargetDraft] = useState(String(prefs.goalIncome));
-  const [addDraft, setAddDraft] = useState(String(prefs.goalMonthlyAdd));
+  const [addDraft, setAddDraft] = useState(prefs.goalMonthlyAdd ? String(prefs.goalMonthlyAdd) : '');
+  useEffect(() => setTargetDraft(String(prefs.goalIncome)), [prefs.goalIncome]);
+  useEffect(() => setAddDraft(prefs.goalMonthlyAdd ? String(prefs.goalMonthlyAdd) : ''), [prefs.goalMonthlyAdd]);
 
-  const currentIncome = useMemo(
-    () => passiveIncomeFrom(income, data?.positions ?? [], data?.totalValue ?? 0),
-    [income, data],
-  );
+  const yearOptions = useMemo(() => {
+    const base = [currentYear + 3, currentYear + 5, currentYear + 7, currentYear + 10];
+    if (!base.includes(prefs.goalYear)) base.push(prefs.goalYear);
+    return base.sort((a, b) => a - b);
+  }, [currentYear, prefs.goalYear]);
 
+  const loading = incomeLoading || planned === null;
   const plan = useMemo(
     () =>
-      buildGoalPlan(
-        data,
-        currentIncome,
-        prefs.goalIncome,
-        prefs.goalYear,
-        prefs.goalMonthlyAdd,
-        prefs.goalInflation,
-        HORIZON,
-      ),
-    [data, currentIncome, prefs.goalIncome, prefs.goalYear, prefs.goalMonthlyAdd, prefs.goalInflation],
+      buildGoalPlan({
+        value: data.totalValue,
+        income: loading ? null : income,
+        planned: loading ? null : planned,
+        target: prefs.goalIncome,
+        currentYear,
+        goalYear: prefs.goalYear,
+        monthlyAdd: prefs.goalMonthlyAdd,
+        inflationPct: prefs.goalInflation,
+      }),
+    [data.totalValue, income, planned, loading, prefs.goalIncome, currentYear, prefs.goalYear, prefs.goalMonthlyAdd, prefs.goalInflation],
   );
 
-  const assetsShare = useMemo(() => incomeAssetsShare(data?.positions ?? []), [data]);
+  const cur = data.currency || 'RUB';
+  const chartWidth = Math.max(width - 64, 0);
+  const tenYear = plan.points[Math.min(10, HORIZON_YEARS)];
+  const skipped = income?.skippedFx ?? 0;
 
-  if (!plan || !data) {
-    return (
-      <View style={[s.center, { padding: 24 }]}>
-        <Text style={s.emptyText}>Нет данных для расчёта цели</Text>
-        <Text style={s.emptyHint}>Подключите токен Т-Инвестиций в настройках</Text>
-      </View>
-    );
+  const basisText =
+    plan.basis === 'fact'
+      ? `Основа: фактические выплаты за последние 12 месяцев (${money(plan.factNet ?? 0, 0, cur)} нетто)`
+      : plan.basis === 'plan'
+        ? `Основа: объявленные выплаты на 12 месяцев вперёд (${money(plan.plannedNet ?? 0, 0, cur)} нетто). Факта за год нет`
+        : 'Основа: выплат не найдено, условная доходность 6% годовых до налога — это оценка, не факт';
+
+  let banner: { text: string; color: string };
+  if (demo) {
+    banner = { text: 'Демо-режим: прогноз построен на вымышленных данных', color: C.dim };
+  } else if (loading) {
+    banner = { text: 'Загружаем доходы и план выплат…', color: C.dim };
+  } else if (prefs.goalIncome <= 0) {
+    banner = { text: 'Укажите желаемый доход в год', color: C.dim };
+  } else if (plan.reachIndex === null) {
+    banner = { text: `В горизонте ${years(HORIZON_YEARS)} цель не достигается при текущих условиях`, color: C.red };
+  } else if (plan.reachIndex === 0) {
+    banner = { text: 'Цель уже достигнута: доход по основе прогноза не меньше желаемого', color: C.green };
+  } else if (plan.goalYearPast) {
+    banner = { text: `Год цели уже прошёл. Цель достижима через ${years(plan.reachIndex)}`, color: C.dim };
+  } else if ((plan.shiftYears ?? 0) >= 0) {
+    banner = { text: `Цель достигается к ${plan.reachYear}: на ${years(plan.shiftYears ?? 0)} раньше ${prefs.goalYear}`, color: C.green };
+  } else {
+    banner = { text: `Цель достигается к ${plan.reachYear}: на ${years(-(plan.shiftYears ?? 0))} позже ${prefs.goalYear}`, color: C.red };
   }
 
-  const late = plan.shift !== null && plan.shift < 0;
-  const early = plan.shift !== null && plan.shift > 0;
+  const commitTarget = () => {
+    const n = Number(targetDraft.replace(/\s/g, '').replace(',', '.'));
+    if (Number.isFinite(n) && n > 0) onPrefs({ goalIncome: Math.round(n) });
+    else setTargetDraft(String(prefs.goalIncome));
+  };
+  const commitAdd = () => {
+    const n = Number(addDraft.replace(/\s/g, '').replace(',', '.'));
+    onPrefs({ goalMonthlyAdd: Number.isFinite(n) && n >= 0 ? Math.round(n) : 0 });
+  };
 
   return (
     <ScrollView contentContainerStyle={[s.page, { paddingBottom: 28 + insets.bottom }]}>
       {demo && (
         <View style={s.demoBanner}>
-          <Text style={s.demoText}>Демо-режим · данные вымышленные</Text>
+          <Text style={s.demoText}>Демо-режим: прогноз построен на вымышленных данных</Text>
         </View>
       )}
 
-      {/* Кольцо + доход */}
-      <View style={[s.card, { alignItems: 'center', paddingVertical: 22 }]}>
-        <ProgressRing progress={plan.progress} />
-        <Text style={[s.label, { marginTop: 14 }]}>Пассивный доход</Text>
-        <Text style={{ color: C.text, fontSize: 21, fontWeight: '800' }} numberOfLines={1}>
-          {money(plan.currentIncome, 0)} / {money(plan.target, 0)} в год
-        </Text>
-        <Text style={[s.updateFootnote, { marginTop: 8 }]}>
-          {plan.reachYear !== null
-            ? late
-              ? `⚠ Ориентировочно к ${plan.reachYear} году`
-              : `✓ Достижимо к ${plan.reachYear} году`
-            : 'В горизонте 12 лет цель не достигается'}
-        </Text>
-      </View>
-
-      {/* График */}
-      <View style={s.chartCard}>
-        <ForecastChart
-          width={width - 32}
-          base={plan.base.years}
-          safe={plan.safe.years}
-          target={plan.target}
-          targetYear={plan.targetYear}
+      <Text style={s.sectionTitle}>Желаемый доход</Text>
+      <View style={s.card}>
+        <Text style={s.inputLabel}>Нетто, ₽ в год</Text>
+        <TextInput
+          style={s.input}
+          keyboardType="number-pad"
+          value={targetDraft}
+          onChangeText={setTargetDraft}
+          onEndEditing={commitTarget}
+          onSubmitEditing={commitTarget}
+          placeholder="например, 150000"
+          placeholderTextColor="#5A6472"
         />
-        <View style={{ flexDirection: 'row', gap: 16, marginTop: 10, flexWrap: 'wrap' }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-            <View style={{ width: 14, height: 3, backgroundColor: C.accent, borderRadius: 2 }} />
-            <Text style={s.axisText}>Основной</Text>
-          </View>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-            <View style={{ width: 14, height: 3, backgroundColor: '#A78BFA', borderRadius: 2 }} />
-            <Text style={s.axisText}>Осторожный</Text>
-          </View>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-            <View style={{ width: 14, height: 1.5, backgroundColor: C.green }} />
-            <Text style={s.axisText}>Цель {moneyShort(plan.target)}</Text>
-          </View>
-        </View>
-      </View>
 
-      {/* Риск */}
-      {(late || early) && (
-        <View
-          style={[
-            s.card,
-            {
-              borderLeftWidth: 3,
-              borderLeftColor: late ? '#E8A33D' : C.green,
-              backgroundColor: late ? 'rgba(232,163,61,0.10)' : 'rgba(107,203,119,0.10)',
-            },
-          ]}
-        >
-          <Text style={{ color: late ? '#E8A33D' : C.green, fontSize: 12, fontWeight: '800', marginBottom: 6 }}>
-            {late ? 'РИСК' : 'ЗАПАС'}
-          </Text>
-          <Text style={{ color: C.text, fontSize: 13.5, lineHeight: 20 }}>
-            {late
-              ? `При текущем темпе цель будет достигнута в ${plan.reachYear} году — на ${Math.abs(plan.shift!)} ${Math.abs(plan.shift!) === 1 ? 'год' : 'года'} позже, чем вы планировали (${plan.targetYear}).`
-              : `Цель будет достигнута в ${plan.reachYear} году — на ${plan.shift} ${plan.shift === 1 ? 'год' : 'года'} раньше плана (${plan.targetYear}).`}
-          </Text>
-        </View>
-      )}
-
-      {/* Метрики */}
-      <View style={{ flexDirection: 'row', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
-        <Metric
-          label="Див. доходность"
-          value={pct(plan.yieldPct, 2)}
-          hint="на текущий портфель"
-          color="#4C9BE8"
-        />
-        <Metric
-          label="Доходные активы"
-          value={pct(assetsShare * 100, 0)}
-          hint="акции, облигации, фонды"
-          color="#A78BFA"
-        />
-        <Metric
-          label="Портфель"
-          value={moneyShort(data.totalValue) + ' ₽'}
-          hint={`через 10 лет: ${moneyShort(plan.base.years[9]?.portfolio ?? 0)} ₽`}
-          color={C.green}
-        />
-        <Metric
-          label="Осторожный сценарий"
-          value={plan.safe.reachYear ? String(plan.safe.reachYear) : '—'}
-          hint="пессимистичная оценка"
-          color="#E8A33D"
-        />
-      </View>
-
-      {/* Инфляция */}
-      {plan.inflationTarget !== null ? (
-        <View style={[s.card, { backgroundColor: 'rgba(167,139,250,0.10)', borderWidth: 1, borderColor: 'rgba(167,139,250,0.28)' }]}>
-          <Text style={{ color: '#A78BFA', fontSize: 12, fontWeight: '800', marginBottom: 6 }}>
-            ИНТЕРЕСНО ЗНАТЬ
-          </Text>
-          <Text style={{ color: C.text, fontSize: 13, lineHeight: 20 }}>
-            С поправкой на инфляцию {prefs.goalInflation}% к {plan.targetYear} году ваша цель —
-            это {money(plan.inflationTarget, 0)} в год. Поправку можно выключить в параметрах ниже.
-          </Text>
-        </View>
-      ) : (
-        <View style={s.card}>
-          <Text style={{ color: C.dim, fontSize: 13, lineHeight: 20 }}>
-            Включите поправку на инфляцию в параметрах ниже, чтобы увидеть реальную покупательную
-            способность цели к {plan.targetYear} году.
-          </Text>
-        </View>
-      )}
-
-      {/* Параметры */}
-      <Pressable
-        style={[s.btn, s.btnGhost]}
-        onPress={() => setOpenParams((v) => !v)}
-        accessibilityRole="button"
-      >
-        <Text style={s.btnGhostText}>
-          {openParams ? '− Свернуть параметры' : '+ Все параметры и сценарии'}
-        </Text>
-      </Pressable>
-
-      {openParams && (
-        <View style={s.card}>
-          <Text style={s.inputLabel}>Цель: доход в год, ₽</Text>
-          <TextInput
-            style={s.searchInput}
-            keyboardType="numeric"
-            value={targetDraft}
-            onChangeText={setTargetDraft}
-            onEndEditing={() => {
-              const n = parseInt(targetDraft.replace(/\D/g, ''), 10);
-              if (Number.isFinite(n) && n > 0) onPrefs({ goalIncome: n });
-              else setTargetDraft(String(prefs.goalIncome));
-            }}
-            placeholder="50000"
-            placeholderTextColor={C.dim}
-          />
-
-          <Text style={s.inputLabel}>Пополнение в месяц, ₽</Text>
-          <TextInput
-            style={s.searchInput}
-            keyboardType="numeric"
-            value={addDraft}
-            onChangeText={setAddDraft}
-            onEndEditing={() => {
-              const n = parseInt(addDraft.replace(/\D/g, ''), 10);
-              onPrefs({ goalMonthlyAdd: Number.isFinite(n) && n >= 0 ? n : 0 });
-              if (!Number.isFinite(n)) setAddDraft('0');
-            }}
-            placeholder="0"
-            placeholderTextColor={C.dim}
-          />
-
-          <Text style={s.inputLabel}>Год достижения</Text>
-          {[3, 5, 7, 10].map((offset) => {
-            const year = new Date().getFullYear() + offset;
-            const on = prefs.goalYear === year;
+        <View style={{ height: 12 }} />
+        <Text style={s.inputLabel}>Год цели</Text>
+        <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap', marginTop: 4 }}>
+          {yearOptions.map((y) => {
+            const on = prefs.goalYear === y;
             return (
-              <Pressable
-                key={year}
-                onPress={() => onPrefs({ goalYear: year })}
-                style={[s.periodBtn, on && s.periodBtnActive, { marginRight: 8, marginBottom: 8 }]}
-              >
-                <Text style={[s.periodText, on && s.periodTextActive]}>{year}</Text>
+              <Pressable key={y} onPress={() => onPrefs({ goalYear: y })} style={[s.periodBtn, on && s.periodBtnActive]} accessibilityRole="button">
+                <Text style={[s.periodText, on && s.periodTextActive]}>{y}</Text>
               </Pressable>
             );
           })}
+        </View>
 
-          <Text style={s.inputLabel}>Поправка на инфляцию</Text>
-          {[
-            { v: null, label: 'Выкл' },
-            { v: 4, label: '4%' },
-            { v: 6, label: '6%' },
-            { v: 8, label: '8%' },
-          ].map((o) => {
+        <View style={{ height: 12 }} />
+        <Text style={s.inputLabel}>Пополнение, ₽ в месяц</Text>
+        <TextInput
+          style={s.input}
+          keyboardType="number-pad"
+          value={addDraft}
+          onChangeText={setAddDraft}
+          onEndEditing={commitAdd}
+          onSubmitEditing={commitAdd}
+          placeholder="0"
+          placeholderTextColor="#5A6472"
+        />
+
+        <View style={{ height: 12 }} />
+        <Text style={s.inputLabel}>Рост пополнений с инфляцией, в год</Text>
+        <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap', marginTop: 4 }}>
+          {INFLATION_OPTIONS.map((o) => {
             const on = prefs.goalInflation === o.v;
             return (
-              <Pressable
-                key={String(o.v)}
-                onPress={() => onPrefs({ goalInflation: o.v })}
-                style={[s.periodBtn, on && s.periodBtnActive, { marginRight: 8, marginBottom: 8 }]}
-              >
+              <Pressable key={o.label} onPress={() => onPrefs({ goalInflation: o.v })} style={[s.periodBtn, on && s.periodBtnActive]} accessibilityRole="button">
                 <Text style={[s.periodText, on && s.periodTextActive]}>{o.label}</Text>
               </Pressable>
             );
           })}
-
-          <Text style={[s.updateFootnote, { textAlign: 'left', marginTop: 12 }]}>
-            Прогноз — арифметика на текущих данных, не инвестиционная рекомендация.
-            Считаем, что выплаты реинвестируются, налог 13%, доходность сохраняется.
-          </Text>
         </View>
-      )}
+      </View>
+
+      <View style={[s.card, { alignItems: 'center', marginTop: 12 }]}>
+        <ProgressRing progress={plan.progress} size={160} />
+        <Text style={{ color: banner.color, fontSize: 14, fontWeight: '700', textAlign: 'center', marginTop: 12 }}>
+          {banner.text}
+        </Text>
+        {!loading && !demo && <Text style={[s.hint, { textAlign: 'center', marginTop: 6 }]}>{basisText}</Text>}
+        {skipped > 0 && (
+          <Text style={[s.hint, { textAlign: 'center', marginTop: 6, color: C.red }]}>
+            Не учтено выплат в валюте без курса: {skipped}. Доход может быть занижен.
+          </Text>
+        )}
+      </View>
+
+      <Text style={s.sectionTitle}>Доход</Text>
+      <View style={s.card}>
+        <Row k="По плану на 12 месяцев, нетто" v={loading ? '…' : plan.plannedNet !== null ? money(plan.plannedNet, 0, cur) : 'нет выплат в плане'} />
+        <Row k="Факт за 12 месяцев, нетто" v={loading ? '…' : plan.factNet !== null ? money(plan.factNet, 0, cur) : 'операций нет'} />
+        <Row k="Доходность нетто, основа" v={`${fmt(plan.netYield * 100, 2)}%`} />
+        <Row k="Стоимость портфеля" v={money(data.totalValue, 0, cur)} />
+      </View>
+
+      <Text style={s.sectionTitle}>Что нужно</Text>
+      <View style={s.card}>
+        <Row
+          k="Капитал, чтобы доход = цели (при текущей доходности)"
+          v={plan.requiredCapital !== null ? money(plan.requiredCapital, 0, cur) : '—'}
+        />
+        <Row
+          k={`Пополнение в месяц, чтобы успеть к ${prefs.goalYear}`}
+          v={
+            plan.requiredMonthly === null
+              ? plan.goalYearPast
+                ? 'год цели прошёл'
+                : '—'
+              : plan.requiredMonthly === 0
+                ? 'не нужно'
+                : money(plan.requiredMonthly, 0, cur)
+          }
+        />
+        <Row k="Портфель через 10 лет" v={tenYear ? moneyShort(tenYear.portfolio, cur) : '—'} />
+        <Row k="Доход через 10 лет, в год" v={tenYear ? money(tenYear.income, 0, cur) : '—'} />
+      </View>
+
+      <View style={s.chartCard}>
+        <ForecastChart plan={plan} target={prefs.goalIncome} width={chartWidth} height={170} />
+        <Text style={s.axisText}>
+          Доход в год по годам. Доход реинвестируется, цены активов не растут — осторожная оценка. Пополнения растут с инфляцией, если она задана.
+        </Text>
+      </View>
+
+      <Text style={s.footer}>
+        Расчёт ориентировочный и не является инвестиционной рекомендацией. Налог 13% учтён один раз — в доходе. Плановые выплаты могут измениться.
+      </Text>
     </ScrollView>
   );
 };
-
-// ============================================================================

@@ -1,3 +1,4 @@
+
 // Корневой файл приложения: состояние, загрузка, настройки, вкладки
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -25,7 +26,7 @@ import {
   type UpcomingDividend,
 } from './src/api/client';
 import { getMockPortfolio } from './src/api/mock';
-import { DEFAULT_PREFS, loadPrefs, loadToken, removeToken, savePrefs, saveToken } from './src/api/storage';
+import { DEFAULT_PREFS, loadPrefs, loadSnapshot, loadToken, removeSnapshot, removeToken, savePrefs, saveSnapshot, saveToken } from './src/api/storage';
 import type { ChartPeriod, HistoryResult, Portfolio, Prefs, Tab } from './src/types';
 import { ACCENTS, C } from './src/theme';
 import { applyTheme, s } from './src/styles';
@@ -33,8 +34,9 @@ import { PortfolioScreen } from './src/screens/PortfolioScreen';
 import { AnalyticsScreen } from './src/screens/AnalyticsScreen';
 import { GoalScreen } from './src/screens/GoalScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
+import { currentVersion } from './src/api/updater';
 
-const APP_VERSION = '1.7.0';
+const APP_VERSION = currentVersion();
 const REFRESH_THROTTLE_MS = 10000;
 const AUTO_REFRESH_MS = 60000;
 
@@ -72,11 +74,13 @@ const Root: React.FC = () => {
   const [updatedAt, setUpdatedAt] = useState<number | null>(null);
   const [accountName, setAccountName] = useState('');
   const [fromCache, setFromCache] = useState(false);
+  const [offline, setOffline] = useState(false);
   const [period, setPeriod] = useState<ChartPeriod>(DEFAULT_PREFS.defaultPeriod);
   const [history, setHistory] = useState<HistoryResult | null>(null);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [income, setIncome] = useState<IncomeSummary | null>(null);
-  const [upcoming, setUpcoming] = useState<UpcomingDividend[]>([]);
+  const [upcoming, setUpcoming] = useState<UpcomingDividend[] | null>(null);
+  const [incomeLoading, setIncomeLoading] = useState(false);
 
   // Тема: тёмная/светлая/системная/стекло, акцент, размер текста — до отрисовки экранов
   const glass = prefs.themeMode === 'glass';
@@ -113,6 +117,7 @@ const Root: React.FC = () => {
       setUpdatedAt(null);
       setAccountName('');
       setFromCache(false);
+      setOffline(false);
       return;
     }
 
@@ -123,16 +128,35 @@ const Root: React.FC = () => {
       setDemo(false);
       setNeedsLoad(false);
       setFromCache(false);
+      setOffline(false);
+      void saveSnapshot(portfolio);
       lastFetch.current = { token: current, at: Date.now() };
       setError(null);
       setUpdatedAt(Date.now());
       setAccountName(portfolio.accountName);
     } catch (e) {
       if (!alive.current || id !== requestId.current) return;
-      setError(`Не удалось обновить портфель: ${describeError(e)}`);
-      if (e instanceof ApiError && e.isAuth && !opts.silent) {
-        setTab('settings');
+      const auth = e instanceof ApiError && e.isAuth;
+      if (auth && !opts.silent) setTab('settings');
+
+      // Сетевой сбой / лимиты: показываем последний удачно загруженный портфель.
+      if (!auth) {
+        const snap = await loadSnapshot();
+        if (snap && alive.current && id === requestId.current) {
+          setData(snap.portfolio);
+          setDemo(false);
+          setNeedsLoad(false);
+          setUpdatedAt(snap.at);
+          setFromCache(true);
+          setOffline(true);
+          setError(null);
+          return;
+        }
       }
+      setOffline(false);
+      setDemo(false);
+      setNeedsLoad(true);
+      setError(`Не удалось обновить портфель: ${describeError(e)}`);
     }
   }, []);
 
@@ -150,6 +174,7 @@ const Root: React.FC = () => {
         setNeedsLoad(true);
       } else {
         await load(stored, { silent: true });
+        // Ошибка загрузки обрабатывается в load(): там же поднимается офлайн-снимок.
       }
       if (!cancelled) setLoading(false);
     })();
@@ -178,7 +203,11 @@ const Root: React.FC = () => {
     if (!__DEV__ && updates.isUpdatePending) void Updates.reloadAsync();
   }, [updates.isUpdatePending]);
 
-  // График по операциям: при смене портфеля, периода или токена
+  // Состав портфеля и 10-минутное «ведро» времени: по ним решаем, пора ли пересчитать историю
+  const positionsKey = data.positions.map((p) => `${p.figi}:${p.quantity}`).join(',');
+  const historyBucket = updatedAt ? Math.floor(updatedAt / 600000) : 0;
+
+  // График по операциям: при смене состава портфеля, периода или токена, и раз в 10 минут
   useEffect(() => {
     if (demo || !token || !data.accountId || data.accountId === 'DEMO') {
       setHistory(null);
@@ -199,22 +228,30 @@ const Root: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [demo, token, data, period]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [demo, token, data.accountId, positionsKey, historyBucket, period]);
 
-  // Доход за год и календарь дивидендов по акциям
+  // Доход за год и календарь дивидендов по акциям.
+  // Зависим от состава портфеля, а не от всего объекта data: иначе каждое автообновление (раз в минуту) дёргало бы API заново.
   useEffect(() => {
     if (demo || !token || !data.accountId || data.accountId === 'DEMO') {
       setIncome(null);
-      setUpcoming([]);
+      setUpcoming(null);
+      setIncomeLoading(false);
       return;
     }
     let cancelled = false;
+    setIncomeLoading(true);
+    setUpcoming(null);
     fetchIncome(token, data.accountId)
       .then((r) => {
         if (!cancelled) setIncome(r);
       })
       .catch(() => {
         if (!cancelled) setIncome(null);
+      })
+      .finally(() => {
+        if (!cancelled) setIncomeLoading(false);
       });
     fetchUpcomingDividends(token, data.positions)
       .then((r) => {
@@ -226,7 +263,8 @@ const Root: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [demo, token, data]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [demo, token, data.accountId, positionsKey]);
 
   useEffect(() => {
     setPeriod(prefs.defaultPeriod);
@@ -246,6 +284,8 @@ const Root: React.FC = () => {
       const clean = value.trim();
       setBusy(true);
       try {
+        // Сначала проверяем токен: неверный не сохраняем и не переключаем на «Позиции»
+        await checkToken(clean);
         await saveToken(clean);
         setToken(clean);
         await load(clean, { force: true });
@@ -280,9 +320,11 @@ const Root: React.FC = () => {
     } catch {
       // хранилище может быть недоступно — состояние всё равно сбрасываем
     }
+    void removeSnapshot();
     requestId.current++;
     lastFetch.current = null;
     setFromCache(false);
+    setOffline(false);
     setNeedsLoad(false);
     setToken('');
     setData(getMockPortfolio());
@@ -295,6 +337,7 @@ const Root: React.FC = () => {
   const onDemo = useCallback(() => {
     setData(getMockPortfolio());
     setDemo(true);
+    setOffline(false);
     setNeedsLoad(false);
     setError(null);
     setUpdatedAt(null);
@@ -316,6 +359,8 @@ const Root: React.FC = () => {
 
   const onClearCache = useCallback(async () => {
     await clearDictionaries();
+    void removeSnapshot();
+    setOffline(false);
     lastFetch.current = null;
   }, []);
 
@@ -330,6 +375,13 @@ const Root: React.FC = () => {
       return next;
     });
   }, []);
+
+  // План выплат на 12 месяцев (до налога) — основа прогноза цели. В демо-режиме плана нет.
+  const planned = useMemo(() => {
+    if (demo || !token || needsLoad || !data.accountId) return { gross: 0, count: 0 };
+    if (upcoming === null) return null;
+    return { gross: upcoming.reduce((acc, d) => acc + d.total, 0), count: upcoming.length };
+  }, [demo, token, needsLoad, data.accountId, upcoming]);
 
   const tabs = prefs.tabOrder
     .map((k) => TABS_DEF.find((t) => t.key === k))
@@ -387,6 +439,7 @@ const Root: React.FC = () => {
             refreshing={refreshing}
             updatedAt={updatedAt}
             fromCache={fromCache}
+            offline={offline}
             history={history}
             historyLoading={historyLoading}
             period={period}
@@ -399,10 +452,24 @@ const Root: React.FC = () => {
           />
         )}
         {tab === 'goal' && (
-          <GoalScreen data={data} income={income} prefs={prefs} onPrefs={updatePrefs} demo={demo} />
+          <GoalScreen
+            data={data}
+            income={income}
+            incomeLoading={incomeLoading}
+            planned={planned}
+            prefs={prefs}
+            onPrefs={updatePrefs}
+            demo={demo}
+          />
         )}
         {tab === 'analytics' && (
-          <AnalyticsScreen data={data} demo={demo} income={income} upcoming={upcoming} />
+          <AnalyticsScreen
+            data={data}
+            demo={demo}
+            income={income}
+            incomeLoading={incomeLoading}
+            upcoming={upcoming}
+          />
         )}
         {tab === 'settings' && (
           <SettingsScreen
@@ -459,3 +526,5 @@ export default function App(): React.ReactElement {
 }
 
 // ============================================================================
+
+// ==============================================================================

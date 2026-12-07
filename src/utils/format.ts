@@ -1,3 +1,4 @@
+
 // Утилиты форматирования чисел и денег
 import type { MoneyValue, Quotation } from '../types';
 
@@ -23,7 +24,7 @@ export const fmt = (n: number, digits = 2): string => {
   const v = Number.isFinite(n) ? n : 0;
   const scale = 10 ** digits;
   const rounded = Math.abs(v) < 0.5 / scale ? 0 : v;
-  const neg = rounded < 0 || Object.is(rounded, -0);
+  const neg = rounded < 0 && rounded !== 0;
   const fixed = Math.abs(rounded).toFixed(digits);
   const [int, frac] = fixed.split('.');
   const withSpaces = int.replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
@@ -37,8 +38,9 @@ export const fmtShort = (n: number): string => {
   const v = Number.isFinite(n) ? n : 0;
   const abs = Math.abs(v);
   const sign = v < 0 ? '\u2212' : '';
-  if (abs >= 1_000_000_000) return `${sign}${fmt(abs / 1_000_000_000, 1)} млрд`;
-  if (abs >= 1_000_000) return `${sign}${fmt(abs / 1_000_000, 2)} млн`;
+  // Порог чуть ниже круглого числа, чтобы 999 700 не превращалось в «1000 тыс»
+  if (abs >= 999_500_000) return `${sign}${fmt(abs / 1_000_000_000, 1)} млрд`;
+  if (abs >= 999_500) return `${sign}${fmt(abs / 1_000_000, 2)} млн`;
   if (abs >= 10_000) return `${sign}${fmt(abs / 1_000, 0)} тыс`;
   return fmt(v, 0);
 };
@@ -76,7 +78,9 @@ export const moneyShort = (n: number, currency = 'RUB'): string =>
 
 export const signedPct = (n: number): string => {
   const v = Number.isFinite(n) ? n : 0;
-  return `${v > 0 ? '+' : ''}${fmt(v, 2)}%`;
+  const text = fmt(v, 2);
+  // Плюс только если после округления число не ноль: не «+0,00%»
+  return `${v > 0 && text !== '0,00' ? '+' : ''}${text}%`;
 };
 
 /** Процент без знака плюс, для нейтральных значений */
@@ -153,8 +157,14 @@ export const plural = (n: number, forms: [string, string, string]): string => {
 };
 
 /** Дней до даты (может быть отрицательным) */
-export const daysUntil = (ts: number): number =>
-  Math.ceil((ts - Date.now()) / 86_400_000);
+export const daysUntil = (ts: number): number => {
+  // Календарные дни: выплата сегодня — 0, завтра — 1, независимо от времени суток
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const date = new Date(ts);
+  date.setHours(0, 0, 0, 0);
+  return Math.round((date.getTime() - today.getTime()) / 86_400_000);
+};
 
 /** «через 5 дней» / «просрочено на 3 дня» */
 export const daysPhrase = (days: number): string => {
@@ -167,3 +177,5 @@ export const daysPhrase = (days: number): string => {
 };
 
 // ============================================================================
+
+// ==============================================================================

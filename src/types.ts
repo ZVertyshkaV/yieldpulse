@@ -1,3 +1,4 @@
+
 // Общие типы данных приложения
 export interface Quotation {
   units?: string | number;
@@ -76,6 +77,7 @@ export interface Position {
   currency: string;
   blocked: boolean;
   sector: string;
+  fxMissing?: boolean; // курс валюты неизвестен: суммы в рублях не посчитаны
 }
 
 export interface Portfolio {
@@ -132,9 +134,9 @@ export interface Prefs {
   tabOrder: Tab[];
   // Сортировка и фильтры списка позиций (новые в 1.6)
   sortBy: SortBy;
-  // Показывать только позиции в плюсе или только в минусе; null — все
+  // 'all' — все позиции, 'profit' — только в плюсе, 'loss' — только в минусе
   profitFilter: 'all' | 'profit' | 'loss';
-  // Поиск по тикеру или названию
+  // Поиск по тикеру или названию (в экране хранится локально, в настройках не сохраняется)
   search: string;
   // Компактный режим списка позиций
   compactMode: boolean;
@@ -164,3 +166,5 @@ export interface PaymentEvent {
 }
 
 // ============================================================================
+
+// ==============================================================================

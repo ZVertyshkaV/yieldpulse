@@ -1,11 +1,13 @@
+
 // Хранилище: токен — в защищённом хранилище, настройки — в AsyncStorage.
 import * as SecureStore from 'expo-secure-store';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-import type { Prefs } from '../types';
+import type { Portfolio, Prefs } from '../types';
 
 const TOKEN_KEY = 'tinkoff_readonly_token';
 const PREFS_KEY = 'prefs-v2';
+const SNAPSHOT_KEY = 'portfolio-snapshot-v1';
 
 export const saveToken = (token: string): Promise<void> =>
   SecureStore.setItemAsync(TOKEN_KEY, token.trim(), {
@@ -51,6 +53,7 @@ const VALID_TEXT_SIZES = ['small', 'normal', 'large'] as const;
 const VALID_SORT = ['value', 'yield', 'name', 'type'] as const;
 const VALID_PROFIT_FILTER = ['all', 'profit', 'loss'] as const;
 const VALID_PERIODS = [7, 30, 90] as const;
+const VALID_TABS: readonly string[] = ['portfolio', 'goal', 'analytics', 'settings'];
 
 const oneOf = <T,>(value: unknown, allowed: readonly T[], fallback: T): T =>
   allowed.includes(value as T) ? (value as T) : fallback;
@@ -80,16 +83,21 @@ export const loadPrefs = async (): Promise<Prefs> => {
     merged.textSize = oneOf(merged.textSize, VALID_TEXT_SIZES, 'normal');
     merged.sortBy = oneOf(merged.sortBy, VALID_SORT, 'value');
     merged.profitFilter = oneOf(merged.profitFilter, VALID_PROFIT_FILTER, 'all');
-    merged.search = typeof merged.search === 'string' ? merged.search : '';
+    merged.search = ''; // поиск по позициям между запусками не восстанавливаем
     merged.compactMode = merged.compactMode === true;
-    merged.hideBelow = Number.isFinite(merged.hideBelow) ? merged.hideBelow : 0;
+    merged.hideBelow = Number.isFinite(merged.hideBelow) ? Math.max(0, merged.hideBelow) : 0;
     merged.goalIncome = Number.isFinite(merged.goalIncome) && merged.goalIncome > 0 ? merged.goalIncome : 50000;
     merged.goalYear = Number.isFinite(merged.goalYear) ? merged.goalYear : new Date().getFullYear() + 5;
     merged.goalMonthlyAdd = Number.isFinite(merged.goalMonthlyAdd) ? merged.goalMonthlyAdd : 0;
     merged.goalInflation = typeof merged.goalInflation === 'number' && Number.isFinite(merged.goalInflation) ? merged.goalInflation : null;
 
-    // Порядок вкладок должен содержать все три вкладки
-    if (!Array.isArray(merged.tabOrder) || merged.tabOrder.length !== 4) {
+    // Порядок вкладок должен содержать все четыре известные вкладки без повторов
+    if (
+      !Array.isArray(merged.tabOrder) ||
+      merged.tabOrder.length !== 4 ||
+      new Set(merged.tabOrder).size !== 4 ||
+      !merged.tabOrder.every((t) => VALID_TABS.includes(t))
+    ) {
       merged.tabOrder = DEFAULT_PREFS.tabOrder;
     }
     return merged;
@@ -106,12 +114,46 @@ export const savePrefs = async (prefs: Prefs): Promise<void> => {
   }
 };
 
-/** Полное удаление локальных данных (токен + настройки) */
+// Офлайн-снимок: последний удачно загруженный портфель. Нужен, чтобы при потере сети
+// показать реальные цифры с пометкой «Нет сети», а не пустой экран с ошибкой.
+export interface PortfolioSnapshot {
+  portfolio: Portfolio;
+  at: number;
+}
+
+export const saveSnapshot = async (portfolio: Portfolio): Promise<void> => {
+  try {
+    const value: PortfolioSnapshot = { portfolio, at: Date.now() };
+    await AsyncStorage.setItem(SNAPSHOT_KEY, JSON.stringify(value));
+  } catch {
+    // Кэш по best-effort: при переполнении хранилища работаем без офлайн-снимка.
+  }
+};
+
+export const loadSnapshot = async (): Promise<PortfolioSnapshot | null> => {
+  try {
+    const raw = await AsyncStorage.getItem(SNAPSHOT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as PortfolioSnapshot;
+    if (!parsed?.portfolio || !Number.isFinite(parsed.at)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+};
+
+/** Удалить офлайн-снимок вместе с токеном или при очистке кэша. */
+export const removeSnapshot = (): Promise<void> =>
+  AsyncStorage.removeItem(SNAPSHOT_KEY).catch(() => undefined);
+
+/** Полное удаление локальных данных (токен + настройки + офлайн-снимок) */
 export const clearAll = async (): Promise<void> => {
   await Promise.all([
     removeToken().catch(() => undefined),
-    AsyncStorage.multiRemove([PREFS_KEY, 'prefs-v1']).catch(() => undefined),
+    AsyncStorage.multiRemove([PREFS_KEY, 'prefs-v1', SNAPSHOT_KEY]).catch(() => undefined),
   ]);
 };
 
 // ============================================================================
+
+// ==============================================================================

@@ -1,3 +1,4 @@
+
 // Определения типов инструментов T-Invest API.
 // Поле positions[].instrumentType в ответе GetPortfolio — строка с именем enum
 // (INSTRUMENT_TYPE_SHARE и т.д.), поэтому маппим по полному имени.
@@ -29,7 +30,7 @@ const INSTRUMENT_LABELS: Record<string, string> = {
 
 export const instrumentLabel = (type?: string): string => {
   if (!type) return 'Инструмент';
-  return INSTRUMENT_LABELS[type] ?? INSTRUMENT_LABELS[type.toUpperCase()] ?? 'Инструмент';
+  return INSTRUMENT_LABELS[type] ?? INSTRUMENT_LABELS[`INSTRUMENT_TYPE_${instrumentKind(type)}`] ?? 'Инструмент';
 };
 
 // Короткие иконки для компактного списка
@@ -78,13 +79,8 @@ export const isCashPosition = (figi?: string, ticker?: string, name?: string): b
   const t = (ticker || '').toUpperCase();
   const n = (name || '').toLowerCase();
   if (f === 'RUB000UTSTOM' || t === 'RUB000UTSTOM') return true;
-  return n.includes('рубль') || n.includes('руб.');
-};
-
-// К какой секции диаграммы отнести инструмент
-export const isCash = (type?: string): boolean => {
-  const t = instrumentKind(type);
-  return t === 'CURRENCY' || t === 'BOND';
+  // Только остаток рублей: «руб.» в названиях облигаций кэшем не считаем
+  return n === 'рубли' || n === 'рубль' || n === 'российский рубль';
 };
 
 // Цвет сектора для кольцевой диаграммы
@@ -103,3 +99,5 @@ export const instrumentColor = (type?: string, fallback = '#8B95A5'): string =>
   SECTOR_COLORS[instrumentKind(type)] ?? fallback;
 
 // ============================================================================
+
+// ==============================================================================

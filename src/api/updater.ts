@@ -1,126 +1,89 @@
-// Обновление приложения «в один тап»: скачиваем свежий APK с GitHub Releases
-// и запускаем системный установщик Android.
-//
-// ВАЖНО: релизы лежат в ПУБЛИЧНОМ репозитории trueyieldi-releases.
-// Основной код — в приватном репозитории, но анонимно его API не читается,
-// поэтому обновления не приходили. Публичный репозиторий содержит только APK.
-//
-// Для установки APK из приложения нужны разрешения:
-//   - INTERNET                        — скачать файл
-//   - REQUEST_INSTALL_PACKAGES        — запустить установщик (выдаётся в настройках)
-import { Platform } from 'react-native';
-import * as FileSystem from 'expo-file-system/legacy';
+// Обновление APK через GitHub Releases: проверка, скачивание, запуск установщика Android.
+import Constants from 'expo-constants';
+import * as FileSystem from 'expo-file-system';
 import * as IntentLauncher from 'expo-intent-launcher';
-import * as Application from 'expo-application';
 
-// Репозиторий только для релизов APK (публичный — читается без токена)
-const RELEASES_REPO = 'ZVertyshkaV/trueyieldi-releases';
-
-// Постоянная ссылка на последний APK в GitHub Releases
-export const APK_URL = `https://github.com/${RELEASES_REPO}/releases/latest/download/TrueYieldi.apk`;
-
-// GitHub API: последний релиз (для сравнения версий и показа «что нового»)
-const LATEST_API = `https://api.github.com/repos/${RELEASES_REPO}/releases/latest`;
-
-const APK_PATH = `${FileSystem.cacheDirectory}TrueYieldi-update.apk`;
+// Публичный репозиторий с APK в Releases (обновления и юр. документы на GitHub Pages).
+export const GITHUB_REPO = 'ZVertyshkaV/trueyieldi-releases';
+export const APK_URL = `https://github.com/${GITHUB_REPO}/releases/latest`;
 
 export interface LatestRelease {
   version: string;
-  notes: string;
-  sizeMb: number;
-  publishedAt: string;
+  sizeMb: string;
+  url: string;
+  size: number;
 }
 
-// Сравнение версий вида "1.3.0" > "1.2.9" — возвращает true, если remote новее local
+export const currentVersion = (): string => Constants.expoConfig?.version ?? '0.0.0';
+
+// Сравнение версий вида 1.2.10 > 1.2.9 (по числам, не по строкам)
 export const isNewer = (remote: string, local: string): boolean => {
-  const parse = (v: string) =>
-    v
-      .replace(/^v/i, '')
-      .split('.')
-      .map((x) => parseInt(x, 10) || 0);
-  const a = parse(remote);
-  const b = parse(local);
-  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+  const a = remote.replace(/^v/i, '').split('.').map((x) => parseInt(x, 10) || 0);
+  const b = local.replace(/^v/i, '').split('.').map((x) => parseInt(x, 10) || 0);
+  const len = Math.max(a.length, b.length);
+  for (let i = 0; i < len; i++) {
     const x = a[i] ?? 0;
     const y = b[i] ?? 0;
-    if (x > y) return true;
-    if (x < y) return false;
+    if (x !== y) return x > y;
   }
   return false;
 };
 
-// Текущая версия установленного приложения
-export const currentVersion = (): string =>
-  Application.nativeApplicationVersion ?? '0.0.0';
+// Возвращает данные о новой версии или null, если установлена последняя
+// Результат проверки кэшируем на 10 минут: экран настроек открывают часто, а у GitHub API лимит запросов
+let updateCache: { at: number; value: LatestRelease | null } | null = null;
+const UPDATE_TTL_MS = 10 * 60 * 1000;
 
-// Узнаём, есть ли на GitHub релиз новее текущего
 export const checkForUpdate = async (): Promise<LatestRelease | null> => {
-  try {
-    const res = await fetch(LATEST_API, {
-      headers: {
-        Accept: 'application/vnd.github+json',
-        // Без User-Agent GitHub может отклонить запрос
-        'User-Agent': 'TrueYieldi-App',
-      },
-    });
-    if (!res.ok) return null;
-    const data = (await res.json()) as {
-      tag_name?: string;
-      name?: string;
-      body?: string;
-      published_at?: string;
-      assets?: Array<{ name?: string; size?: number }>;
-    };
-    const version = (data.tag_name || data.name || '').replace(/^v/i, '');
-    if (!version || !isNewer(version, currentVersion())) return null;
+  // Репозиторий не настроен — проверка недоступна, но это не ошибка для пользователя
+  if (GITHUB_REPO.startsWith('YOUR_GITHUB_USER')) return null;
+  if (updateCache && Date.now() - updateCache.at < UPDATE_TTL_MS) return updateCache.value;
 
-    const asset = data.assets?.find((a) => a.name === 'TrueYieldi.apk');
-    return {
-      version,
-      notes: data.body || '',
-      sizeMb: asset?.size ? Math.round((asset.size / 1024 / 1024) * 10) / 10 : 0,
-      publishedAt: data.published_at || '',
-    };
-  } catch {
-    // Нет сети или GitHub недоступен — молча считаем, что обновлений нет
-    return null;
-  }
+  const res = await fetch(`https://api.github.com/repos/${GITHUB_REPO}/releases/latest`, {
+    headers: { Accept: 'application/vnd.github+json' },
+  });
+  if (!res.ok) throw new Error(`GitHub вернул ошибку ${res.status}`);
+  const json = (await res.json()) as {
+    tag_name?: string;
+    assets?: Array<{ name: string; browser_download_url: string; size: number }>;
+  };
+  const version = (json.tag_name ?? '').replace(/^v/i, '');
+  const apk = (json.assets ?? []).find((a) => a.name.toLowerCase().endsWith('.apk'));
+  if (!version || !apk) throw new Error('В последнем релизе нет APK');
+  const value: LatestRelease | null = isNewer(version, currentVersion())
+    ? {
+        version,
+        size: apk.size,
+        sizeMb: (apk.size / 1024 / 1024).toFixed(1),
+        url: apk.browser_download_url,
+      }
+    : null;
+  updateCache = { at: Date.now(), value };
+  return value;
 };
 
-// Скачивание APK с прогрессом. onProgress получает 0..1
-export const downloadApk = async (onProgress?: (value: number) => void): Promise<string> => {
-  // Старый файл мог остаться от неудачной попытки
-  try {
-    const info = await FileSystem.getInfoAsync(APK_PATH);
-    if (info.exists) await FileSystem.deleteAsync(APK_PATH, { idempotent: true });
-  } catch {
-    // удалять нечего
-  }
+// Скачивает APK и открывает системный установщик. onProgress получает долю загрузки 0..1.
+export const updateApp = async (onProgress: (percent: number) => void): Promise<void> => {
+  const release = await checkForUpdate();
+  if (!release) throw new Error('Установлена последняя версия');
 
-  const res = await FileSystem.downloadAsync(APK_URL, APK_PATH);
-  onProgress?.(1);
-  if (res.status !== 200) {
-    throw new Error(`сервер вернул ${res.status}`);
-  }
-  return res.uri;
-};
+  // Expo SDK 58: cacheDirectory заменён на Paths.cache.
+  const target = `${FileSystem.Paths.cache}true-yieldi-${release.version}.apk`;
+  const task = FileSystem.createDownloadResumable(release.url, target, {}, (p) => {
+    const total = p.totalBytesExpectedToWrite || release.size || 1;
+    onProgress(Math.min(1, p.totalBytesWritten / total));
+  });
 
-// Запуск системного установщика для скачанного файла
-export const installApk = async (uri: string): Promise<void> => {
-  if (Platform.OS !== 'android') throw new Error('Установка доступна только на Android');
+  const result = await task.downloadAsync();
+  if (!result || result.status !== 200) throw new Error('Не удалось скачать APK');
 
-  // content:// обязателен: file:// Android 7+ не отдаёт другим приложениям
-  const contentUri = await FileSystem.getContentUriAsync(uri);
-
-  await IntentLauncher.startActivityAsync('android.intent.action.VIEW', {
+  // Android 7+ требует content:// вместо file://
+  const contentUri = await FileSystem.getContentUriAsync(result.uri);
+  await IntentLauncher.startActivityAsync('android.intent.action.INSTALL_PACKAGE', {
     data: contentUri,
-    flags: 1, // FLAG_GRANT_READ_URI_PERMISSION
+    flags: 1,
     type: 'application/vnd.android.package-archive',
   });
 };
 
-// Полный сценарий обновления
-export const updateApp = async (onProgress?: (value: number) => void): Promise<void> => {
-  const uri = await downloadApk(onProgress);
-  await installApk(uri);
-};
+// ============================================================================
