@@ -68,8 +68,12 @@ export const buildGoalPlan = (input: GoalInput): GoalPlan => {
   const infl = inflationPct !== null && Number.isFinite(inflationPct) ? inflationPct / 100 : 0;
   const add = Number.isFinite(monthlyAdd) && monthlyAdd > 0 ? monthlyAdd : 0;
 
+  // Из выплаты вычитаем только налог с дивидендов/купонов. Налог с продажи бумаг
+  // к пассивному доходу отношения не имеет и раньше занижал программу.
   const factNet =
-    income && income.dividends + income.coupons > 0 ? income.dividends + income.coupons - income.taxes : null;
+    income && income.dividends + income.coupons > 0
+      ? income.dividends - (income.dividendTax ?? 0) + income.coupons - (income.couponTax ?? 0)
+      : null;
   const plannedNet = planned && planned.count > 0 && planned.gross > 0 ? netOf(planned.gross) : null;
 
   // Основа: факт за полный год надёжнее — объявленные выплаты могут быть ещё не все.

@@ -47,17 +47,21 @@ const build = () => StyleSheet.create({
   },
   chartAxis: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 10 },
   axisText: { color: C.dim, fontSize: 11 },
-  periodRow: { flexDirection: 'row', marginTop: 12, gap: 8 },
+  periodRow: { flexDirection: 'row', flexWrap: 'wrap', marginTop: 12, gap: 8 },
+  // Минимальная высота 44 — комфортное касание пальцем (рекомендация RuStore/Apple HIG).
   periodBtn: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 8,
+    minHeight: 44,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    borderRadius: 10,
     backgroundColor: C.card2,
     borderWidth: 1,
     borderColor: C.line,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   periodBtnActive: { backgroundColor: C.accentSoft, borderColor: C.accent },
-  periodText: { color: C.dim, fontSize: 12, fontWeight: '600' },
+  periodText: { color: C.dim, fontSize: 13, fontWeight: '600' },
   periodTextActive: { color: C.accent },
 
   sectionHead: {
@@ -121,15 +125,18 @@ const build = () => StyleSheet.create({
   },
   filterRow: { flexDirection: 'row', gap: 8, marginBottom: 12, flexWrap: 'wrap' },
   chipBtn: {
+    minHeight: 44,
     paddingHorizontal: 14,
-    paddingVertical: 7,
+    paddingVertical: 11,
     borderRadius: 10,
     backgroundColor: C.card,
     borderWidth: 1,
     borderColor: C.line,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   chipBtnActive: { backgroundColor: C.accentSoft, borderColor: C.accent },
-  chipText: { color: C.dim, fontSize: 12.5, fontWeight: '600' },
+  chipText: { color: C.dim, fontSize: 13, fontWeight: '600' },
   chipTextActive: { color: C.accent },
 
   empty: { padding: 34, alignItems: 'center' },
@@ -167,18 +174,19 @@ const build = () => StyleSheet.create({
   inputLabel: { color: C.dim, fontSize: 12 },
   eye: { color: C.accent, fontSize: 12, fontWeight: '600' },
   input: {
+    minHeight: 48,
     backgroundColor: C.card2,
     borderRadius: 11,
     paddingHorizontal: 13,
     paddingVertical: 12,
     color: C.text,
-    fontSize: 13.5,
+    fontSize: 15,
     borderWidth: 1,
     borderColor: C.line,
     marginBottom: 12,
   },
 
-  btn: { borderRadius: 12, paddingVertical: 13, alignItems: 'center', marginTop: 8 },
+  btn: { minHeight: 48, borderRadius: 12, paddingVertical: 13, alignItems: 'center', justifyContent: 'center', marginTop: 8 },
   btnPrimary: { backgroundColor: C.accent },
   btnPrimaryText: { color: '#0B0E11', fontSize: 14.5, fontWeight: '800' },
   btnGhost: { backgroundColor: 'transparent', borderWidth: 1, borderColor: C.line },
@@ -210,10 +218,11 @@ const build = () => StyleSheet.create({
   },
 
   tabSafe: { backgroundColor: C.card, borderTopWidth: 1, borderTopColor: C.line },
-  tabBar: { flexDirection: 'row', paddingTop: 8, paddingBottom: 6 },
-  tabItem: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 4 },
-  tabIcon: { fontSize: 17, color: C.dim, marginBottom: 3 },
-  tabLabel: { fontSize: 11, color: C.dim, fontWeight: '600' },
+  tabBar: { flexDirection: 'row', paddingTop: 6, paddingBottom: 4 },
+  // Кнопка нижней навигации должна быть не меньше 44×44 в высоту.
+  tabItem: { flex: 1, minHeight: 56, alignItems: 'center', justifyContent: 'center', paddingVertical: 6 },
+  tabIcon: { fontSize: 20, color: C.dim, marginBottom: 2 },
+  tabLabel: { fontSize: 12, color: C.dim, fontWeight: '600' },
 });
 
 const base = build();

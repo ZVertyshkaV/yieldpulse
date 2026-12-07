@@ -850,7 +850,9 @@ export const fetchPositionDetail = async (
 export interface IncomeSummary {
   dividends: number; // в рублях, до налога
   coupons: number; // в рублях, до налога
-  taxes: number; // в рублях, удержано
+  taxes: number; // все удержанные налоги за период, ₽
+  dividendTax: number; // налог именно с дивидендов, ₽
+  couponTax: number; // налог именно с купонов, ₽
   skippedFx: number; // сколько операций не учтено: валюта без курса
 }
 
@@ -873,13 +875,23 @@ export interface UpcomingDividend {
 }
 
 const YEAR_MS = 365 * DAY_MS;
+// Если API отдаёт только dividendNet (уже после НДФЛ), восстанавливаем базу,
+// чтобы цель не вычитала налог второй раз.
+const DIVIDEND_TAX_RATE = 0.13;
 
 // Доход за последние 12 месяцев по операциям счёта
 export const fetchIncome = async (token: string, accountId: string): Promise<IncomeSummary> => {
   const now = Date.now();
   const ops = await fetchOperations(token, accountId, now - YEAR_MS, now);
   const rates = await fetchRubRates(token);
-  const out: IncomeSummary = { dividends: 0, coupons: 0, taxes: 0, skippedFx: 0 };
+  const out: IncomeSummary = {
+    dividends: 0,
+    coupons: 0,
+    taxes: 0,
+    dividendTax: 0,
+    couponTax: 0,
+    skippedFx: 0,
+  };
   for (const o of ops) {
     const kind = opKind(o.operationType);
     const cur = normalizeCurrency(o.payment?.currency) || 'RUB';
@@ -890,7 +902,14 @@ export const fetchIncome = async (token: string, accountId: string): Promise<Inc
     }
     const payment = quotationToNumber(o.payment) * rate;
     if (kind.includes('TAX')) {
-      if (payment < 0) out.taxes += Math.abs(payment);
+      if (payment < 0) {
+        const tax = Math.abs(payment);
+        out.taxes += tax;
+        // Налог с продаж бумаг не относится к пассивному доходу — разделяем,
+        // чтобы цель не вычитала его из дивидендов и купонов.
+        if (kind.includes('DIVIDEND')) out.dividendTax += tax;
+        else if (kind.includes('COUPON')) out.couponTax += tax;
+      }
     } else if (kind.startsWith('DIVIDEND') && payment > 0) {
       out.dividends += payment;
     } else if (kind.startsWith('COUPON') && payment > 0) {
@@ -900,23 +919,37 @@ export const fetchIncome = async (token: string, accountId: string): Promise<Inc
   out.dividends = round2(out.dividends);
   out.coupons = round2(out.coupons);
   out.taxes = round2(out.taxes);
+  out.dividendTax = round2(out.dividendTax);
+  out.couponTax = round2(out.couponTax);
   return out;
 };
 
 // Дивиденды по бумаге за период (дата выплаты, сумма на одну бумагу)
 export const fetchDividends = async (token: string, figi: string, from: number, to: number): Promise<PayoutItem[]> => {
-  const data = await post<{ dividends?: Array<{ paymentDate?: string; dividendNet?: MoneyValue }> }>(
+  const data = await post<{
+    dividends?: Array<{
+      paymentDate?: string;
+      dividendNet?: MoneyValue;
+      dividendGross?: MoneyValue;
+    }>;
+  }>(
     'InstrumentsService',
     'GetDividends',
     token,
     { figi, from: isoDate(from), to: isoDate(to) },
   );
   return (data.dividends ?? [])
-    .map((d) => ({
-      t: Date.parse(d.paymentDate ?? ''),
-      amount: quotationToNumber(d.dividendNet),
-      currency: normalizeCurrency(d.dividendNet?.currency) || 'RUB',
-    }))
+    .map((d) => {
+      const gross = quotationToNumber(d.dividendGross);
+      const net = quotationToNumber(d.dividendNet);
+      const amount = gross > 0 ? gross : net > 0 ? net / (1 - DIVIDEND_TAX_RATE) : 0;
+      const money = d.dividendGross ?? d.dividendNet;
+      return {
+        t: Date.parse(d.paymentDate ?? ''),
+        amount,
+        currency: normalizeCurrency(money?.currency) || 'RUB',
+      };
+    })
     .filter((d) => Number.isFinite(d.t) && d.amount > 0)
     .sort((a, b) => a.t - b.t);
 };
