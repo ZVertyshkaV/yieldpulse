@@ -38,7 +38,6 @@ import { currentVersion } from './src/api/updater';
 
 const APP_VERSION = currentVersion();
 const REFRESH_THROTTLE_MS = 10000;
-const AUTO_REFRESH_MS = 60000;
 
 const TABS_DEF: Array<{ key: Tab; label: string; icon: string }> = [
   { key: 'portfolio', label: 'Позиции', icon: '\u25A0' },
@@ -61,7 +60,7 @@ const TEXT_SCALE: Record<string, number> = { small: 0.88, normal: 1, large: 1.2 
 
 const Root: React.FC = () => {
   const scheme = useColorScheme();
-  const [tab, setTab] = useState<Tab>('portfolio');
+  const [tab, setTab] = useState<Tab>(DEFAULT_PREFS.defaultTab);
   const [prefs, setPrefs] = useState<Prefs>(DEFAULT_PREFS);
   const [data, setData] = useState<Portfolio>(getMockPortfolio);
   const [demo, setDemo] = useState(true);
@@ -166,6 +165,7 @@ const Root: React.FC = () => {
       const [p, stored] = await Promise.all([loadPrefs(), loadToken()]);
       if (cancelled) return;
       setPrefs(p);
+      setTab(p.defaultTab);
       setPeriod(p.defaultPeriod);
       setToken(stored);
       if (stored && !p.refreshOnOpen) {
@@ -183,12 +183,12 @@ const Root: React.FC = () => {
     };
   }, [load]);
 
-  // Автообновление: раз в минуту и при возвращении в приложение
+  // Автообновление с настраиваемым интервалом и при возвращении в приложение
   useEffect(() => {
     if (demo || !token || !prefs.autoRefresh) return;
     const id = setInterval(() => {
       if (AppState.currentState === 'active') void load(token, { silent: true });
-    }, AUTO_REFRESH_MS);
+    }, prefs.refreshIntervalSec * 1000);
     const sub = AppState.addEventListener('change', (st) => {
       if (st === 'active') void load(token, { silent: true });
     });
@@ -196,7 +196,7 @@ const Root: React.FC = () => {
       clearInterval(id);
       sub.remove();
     };
-  }, [demo, token, prefs.autoRefresh, load]);
+  }, [demo, token, prefs.autoRefresh, prefs.refreshIntervalSec, load]);
 
   const updates = Updates.useUpdates();
   useEffect(() => {
@@ -407,6 +407,17 @@ const Root: React.FC = () => {
           <Text style={s.logo}>True Yieldi</Text>
           <View style={{ flex: 1 }} />
           <Pressable
+            onPress={() => updatePrefs({ hideBalances: !prefs.hideBalances })}
+            hitSlop={10}
+            style={{ marginRight: 14 }}
+            accessibilityRole="button"
+            accessibilityLabel={prefs.hideBalances ? 'Показать суммы' : 'Скрыть суммы'}
+          >
+            <Text style={[s.statusText, { color: prefs.hideBalances ? C.accent : C.dim }]}>
+              {prefs.hideBalances ? 'показать' : 'скрыть'}
+            </Text>
+          </Pressable>
+          <Pressable
             onPress={onRefresh}
             disabled={demo || refreshing}
             hitSlop={10}
@@ -457,6 +468,7 @@ const Root: React.FC = () => {
             income={income}
             incomeLoading={incomeLoading}
             planned={planned}
+            upcoming={upcoming}
             prefs={prefs}
             onPrefs={updatePrefs}
             demo={demo}
@@ -469,6 +481,7 @@ const Root: React.FC = () => {
             income={income}
             incomeLoading={incomeLoading}
             upcoming={upcoming}
+            prefs={prefs}
           />
         )}
         {tab === 'settings' && (

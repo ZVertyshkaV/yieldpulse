@@ -98,7 +98,16 @@ export interface Slice {
 
 export type Tab = 'portfolio' | 'goal' | 'analytics' | 'settings';
 
-export type ChartPeriod = 7 | 30 | 90;
+// Chart period in days; 'all' = the whole history of the account
+export type ChartPeriod = 7 | 30 | 90 | 180 | 365 | 'all';
+export const PERIOD_LIST: readonly ChartPeriod[] = [7, 30, 90, 180, 365, 'all'];
+export const periodDays = (p: ChartPeriod): number => (p === 'all' ? 0 : p);
+export const periodLabel = (p: ChartPeriod): string => {
+  if (p === 'all') return 'всё время';
+  if (p === 180) return '6 мес';
+  if (p === 365) return '1 год';
+  return `${p} д`;
+};
 
 // Точка истории стоимости: value — портфель (бумаги + рубли), invested — вложено без прибыли
 export interface HistoryPoint {
@@ -140,6 +149,24 @@ export interface Prefs {
   search: string;
   // Компактный режим списка позиций
   compactMode: boolean;
+  // Показывать блок криптовалют на экране позиций
+  cryptoEnabled: boolean;
+  // Интервал автообновления, секунды: 30 / 60 / 120
+  refreshIntervalSec: number;
+  // Скрывать денежные суммы («глазик»)
+  hideBalances: boolean;
+  // Валюта крипто-котировок CoinGecko
+  cryptoCurrency: 'rub' | 'usd';
+  // Порог пометки «скоро» в календаре выплат, дней
+  calendarSoonDays: number;
+  // Analytics tab opened by default
+  defaultAnalyticsView: 'positions' | 'sectors' | 'income' | 'calendar';
+  // Tab opened at app start
+  defaultTab: Tab;
+  // Show bond coupons in the payout calendar (in addition to dividends)
+  calendarShowCoupons: boolean;
+  // Default range of the crypto chart
+  cryptoDays: 7 | 30 | 90 | 180 | 365 | 'max';
   // Цель пассивного дохода, ₽/год
   goalIncome: number;
   // Целевой год достижения

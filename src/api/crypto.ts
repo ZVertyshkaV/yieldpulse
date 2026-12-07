@@ -1,8 +1,11 @@
 
-// Криптовалюты: котировки и графики из CoinGecko (без ключа), кэш 60 секунд.
+// Cryptocurrencies: quotes and charts from CoinGecko (no API key required), 60-second cache.
 import axios from 'axios';
 
 export type CoinId = 'bitcoin' | 'ethereum';
+
+// Chart period in days; 'max' = the whole available history from CoinGecko
+export type ChartRange = 7 | 30 | 90 | 180 | 365 | 'max';
 
 export interface CoinQuote {
   id: CoinId;
@@ -16,7 +19,7 @@ export interface CoinChartPoint {
   price: number;
 }
 
-// stale = true: сеть недоступна, показываем последнее успешное значение
+// stale = true: network unavailable, the last successful value is shown
 export interface Cached<T> {
   data: T;
   stale: boolean;
@@ -53,15 +56,43 @@ export const fetchCoinQuotes = (): Promise<Cached<CoinQuote[]>> =>
       id,
       rub: Number(data[id]?.rub) || 0,
       usd: Number(data[id]?.usd) || 0,
-      change24h: Number(data[id]?.rub_24h_change) || 0,
+      change24h: Number(data[id]?.usd_24h_change ?? data[id]?.rub_24h_change) || 0,
     }));
   });
 
-export const fetchCoinChart = (id: CoinId, days: 7 | 30 | 90): Promise<Cached<CoinChartPoint[]>> =>
-  cached(`chart:${id}:${days}`, async () => {
-    const url = `${BASE}/coins/${id}/market_chart?vs_currency=rub&days=${days}`;
+// Downsample a long series evenly to at most maxPoints points (keeps first and last).
+export const downsample = (pts: CoinChartPoint[], maxPoints: number): CoinChartPoint[] => {
+  if (pts.length <= maxPoints) return pts;
+  const out: CoinChartPoint[] = [];
+  const step = (pts.length - 1) / (maxPoints - 1);
+  // Every bucket also contributes its minimum and maximum, so the extremes stay real
+  for (let i = 0; i < maxPoints; i++) {
+    const from = Math.round(i * step);
+    const to = Math.min(Math.round((i + 1) * step), pts.length - 1);
+    const bucket = pts.slice(from, to + 1);
+    const lo = bucket.reduce((a, p) => (p.price < a.price ? p : a));
+    const hi = bucket.reduce((a, p) => (p.price > a.price ? p : a));
+    out.push(...[lo, hi].sort((a, b) => a.t - b.t));
+  }
+  out.push(pts[pts.length - 1]);
+  return out;
+};
+
+// vsCurrency is the display currency of the chart: 'rub' or 'usd'
+export const fetchCoinChart = (
+  id: CoinId,
+  days: ChartRange,
+  vsCurrency: 'rub' | 'usd' = 'rub',
+): Promise<Cached<CoinChartPoint[]>> =>
+  cached(`chart:${id}:${days}:${vsCurrency}`, async () => {
+    const url = `${BASE}/coins/${id}/market_chart?vs_currency=${vsCurrency}&days=${days}`;
     const { data } = await axios.get<{ prices?: Array<[number, number]> }>(url, { timeout: TIMEOUT });
-    return (data.prices ?? []).map(([t, price]) => ({ t, price }));
+    const pts = (data.prices ?? [])
+      .filter(([t, price]) => Number.isFinite(t) && Number.isFinite(price) && price > 0)
+      .map(([t, price]) => ({ t, price }))
+      .sort((a, b) => a.t - b.t);
+    // Long ranges return thousands of points: too heavy to draw and to touch
+    return downsample(pts, 240);
   });
 
 // ============================================================================

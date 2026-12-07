@@ -13,7 +13,7 @@ import {
   type PayoutItem,
   type PositionDetailData,
 } from '../api/client';
-import type { ChartPeriod, Position } from '../types';
+import { PERIOD_LIST, periodLabel, type ChartPeriod, type Position } from '../types';
 import { C } from '../theme';
 import { daysUntil, dateRu, fmt, money, signedPct } from '../utils/format';
 import { instrumentLabel } from '../utils/instruments';
@@ -21,7 +21,7 @@ import { Pill, Sparkline } from '../components/ui';
 import { s } from '../styles';
 import { DISCLAIMER_SHORT } from '../legal';
 
-const PERIODS: ChartPeriod[] = [7, 30, 90];
+const PERIODS = PERIOD_LIST;
 const DAY = 24 * 60 * 60 * 1000;
 const NDFL = 0.13;
 
@@ -60,10 +60,12 @@ type Props = {
   position: Position;
   demo: boolean;
   currency: string;
+  // «Глазик»: скрыть суммы, относящиеся к деньгам пользователя
+  hidden: boolean;
   onBack: () => void;
 };
 
-export const PositionDetail: React.FC<Props> = ({ token, accountId, position, demo, currency, onBack }) => {
+export const PositionDetail: React.FC<Props> = ({ token, accountId, position, demo, currency, hidden, onBack }) => {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const [tab, setTab] = useState<Tab>('price');
@@ -210,7 +212,7 @@ export const PositionDetail: React.FC<Props> = ({ token, accountId, position, de
         <Pill value={position.yieldPercent} />
         <Text style={[s.heroProfit, { color: up ? C.green : C.red }]}>
           {up ? '+' : ''}
-          {fx ? '—' : money(position.yieldProfit, 2, baseCur)} · всего, с покупки
+          {hidden ? '•••••' : fx ? '—' : money(position.yieldProfit, 2, baseCur)} · всего, с покупки
         </Text>
       </View>
 
@@ -235,7 +237,7 @@ export const PositionDetail: React.FC<Props> = ({ token, accountId, position, de
             <View style={s.infoRow}>
               <Text style={s.infoKey}>Ближайший купон</Text>
               <Text style={s.infoVal}>
-                {money(nextCouponTotal, 2, cur)} ·{' '}
+                {hidden ? '•••••' : money(nextCouponTotal, 2, cur)} ·{' '}
                 {nextCouponDays !== null && nextCouponDays >= 0
                   ? `через ${nextCouponDays} дн`
                   : 'скоро'}
@@ -261,7 +263,7 @@ export const PositionDetail: React.FC<Props> = ({ token, accountId, position, de
         <>
           <View style={[s.chartCard, { marginTop: 12 }]}>
             <Text style={{ color: chgRub >= 0 ? C.green : C.red, fontSize: 14, fontWeight: '800' }}>
-              за {period} дней: {chgRub >= 0 ? '+' : ''}
+              за {periodLabel(period)}: {chgRub >= 0 ? '+' : ''}
               {money(chgRub, 2, cur)} ({signedPct(chgPct)})
             </Text>
             <Text style={s.axisText}>
@@ -288,7 +290,7 @@ export const PositionDetail: React.FC<Props> = ({ token, accountId, position, de
                   style={[s.periodBtn, period === p && s.periodBtnActive]}
                   accessibilityRole="button"
                 >
-                  <Text style={[s.periodText, period === p && s.periodTextActive]}>{p} д</Text>
+                  <Text style={[s.periodText, period === p && s.periodTextActive]}>{periodLabel(p)}</Text>
                 </Pressable>
               ))}
             </View>
@@ -302,21 +304,21 @@ export const PositionDetail: React.FC<Props> = ({ token, accountId, position, de
             </View>
             <View style={s.infoRow}>
               <Text style={s.infoKey}>Средняя цена покупки</Text>
-              <Text style={s.infoVal}>{fx ? '—' : money(avg, 2, baseCur)}</Text>
+              <Text style={s.infoVal}>{hidden || fx ? '•••••' : money(avg, 2, baseCur)}</Text>
             </View>
             <View style={s.infoRow}>
               <Text style={s.infoKey}>Вложено</Text>
-              <Text style={s.infoVal}>{fx ? '—' : money(position.invested, 0, baseCur)}</Text>
+              <Text style={s.infoVal}>{hidden || fx ? '•••••' : money(position.invested, 0, baseCur)}</Text>
             </View>
             <View style={s.infoRow}>
               <Text style={s.infoKey}>Стоимость сейчас</Text>
-              <Text style={s.infoVal}>{fx ? '—' : money(position.totalValue, 0, baseCur)}</Text>
+              <Text style={s.infoVal}>{hidden || fx ? '•••••' : money(position.totalValue, 0, baseCur)}</Text>
             </View>
             <View style={s.infoRow}>
               <Text style={s.infoKey}>Прибыль (₽ и %)</Text>
               <Text style={[s.infoVal, { color: up ? C.green : C.red }]}>
                 {up ? '+' : ''}
-                {fx ? '—' : `${money(position.yieldProfit, 0, baseCur)} · ${signedPct(position.yieldPercent)}`}
+                {hidden || fx ? `••••• · ${signedPct(position.yieldPercent)}` : `${money(position.yieldProfit, 0, baseCur)} · ${signedPct(position.yieldPercent)}`}
               </Text>
             </View>
           </View>
@@ -345,7 +347,7 @@ export const PositionDetail: React.FC<Props> = ({ token, accountId, position, de
               <View style={s.card}>
                 <View style={s.infoRow}>
                   <Text style={s.infoKey}>{isBond ? 'Купонов за 12 мес.' : 'Дивидендов за 12 мес.'}</Text>
-                  <Text style={s.infoVal}>{money(paidSum, 2, cur)}</Text>
+                  <Text style={s.infoVal}>{hidden ? '•••••' : money(paidSum, 2, cur)}</Text>
                 </View>
                 <View style={s.infoRow}>
                   <Text style={s.infoKey}>Доходность за 12 мес.</Text>
@@ -354,12 +356,12 @@ export const PositionDetail: React.FC<Props> = ({ token, accountId, position, de
                 <View style={s.infoRow}>
                   <Text style={s.infoKey}>Запланировано на год</Text>
                   <Text style={s.infoVal}>
-                    {money(plannedYear.reduce((a, x) => a + x.amount, 0), 2, cur)} · {fmt(plannedYieldPct, 2)}%
+                    {hidden ? '•••••' : money(plannedYear.reduce((a, x) => a + x.amount, 0), 2, cur)} · {fmt(plannedYieldPct, 2)}%
                   </Text>
                 </View>
                 <View style={s.infoRow}>
                   <Text style={s.infoKey}>После налога 13% (ориентировочно)</Text>
-                  <Text style={s.infoVal}>{money(paidSum * (1 - NDFL), 2, cur)}</Text>
+                  <Text style={s.infoVal}>{hidden ? '•••••' : money(paidSum * (1 - NDFL), 2, cur)}</Text>
                 </View>
               </View>
 
@@ -410,7 +412,7 @@ export const PositionDetail: React.FC<Props> = ({ token, accountId, position, de
                     {o.quantity > 0 ? ` · ${fmt(o.quantity, 0)} шт` : ''}
                   </Text>
                   <Text style={[s.infoVal, { color: o.payment >= 0 ? C.green : C.text }]}>
-                    {money(o.payment, 2, o.currency)}
+                    {hidden ? '•••••' : money(o.payment, 2, o.currency)}
                   </Text>
                 </View>
               ))

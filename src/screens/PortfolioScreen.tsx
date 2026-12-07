@@ -12,7 +12,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import type { ChartPeriod, HistoryResult, Portfolio, Position, Prefs } from '../types';
+import { PERIOD_LIST, type ChartPeriod, type HistoryResult, type Portfolio, type Position, periodLabel, type Prefs } from '../types';
 import { C } from '../theme';
 import { clock, fmt, money, signedPct } from '../utils/format';
 import { instrumentIcon, instrumentLabel } from '../utils/instruments';
@@ -22,7 +22,7 @@ import { s } from '../styles';
 import { PositionDetail } from './PositionDetail';
 import { DISCLAIMER_SHORT } from '../legal';
 
-const PERIODS: ChartPeriod[] = [7, 30, 90];
+const PERIODS = PERIOD_LIST;
 
 // Строка позиции: тикер, название, цена, стоимость, прибыль и доля
 const PositionRow: React.FC<{
@@ -30,7 +30,8 @@ const PositionRow: React.FC<{
   share: number;
   currency: string;
   compact: boolean;
-}> = ({ item, share, currency, compact }) => {
+  hidden: boolean;
+}> = ({ item, share, currency, compact, hidden }) => {
   const up = item.yieldProfit >= 0;
   const digits = item.quantity % 1 === 0 ? 0 : 2;
   const cur = item.currency || currency;
@@ -47,7 +48,7 @@ const PositionRow: React.FC<{
             {fmt(share * 100, 1)}%
           </Text>
           <View style={s.rowRight}>
-            <Text style={s.rowValue}>{item.fxMissing ? '—' : money(item.totalValue, 0, currency)}</Text>
+            <Text style={s.rowValue}>{hidden ? '•••••' : item.fxMissing ? '—' : money(item.totalValue, 0, currency)}</Text>
             <Text style={[s.rowDelta, { color: up ? C.green : C.red }]} numberOfLines={1}>
               {signedPct(item.yieldPercent)}
             </Text>
@@ -78,10 +79,10 @@ const PositionRow: React.FC<{
         </View>
 
         <View style={s.rowRight}>
-          <Text style={s.rowValue}>{item.fxMissing ? '—' : money(item.totalValue, 0, currency)}</Text>
+          <Text style={s.rowValue}>{hidden ? '•••••' : item.fxMissing ? '—' : money(item.totalValue, 0, currency)}</Text>
           <Text style={[s.rowDelta, { color: up ? C.green : C.red }]} numberOfLines={1}>
             {up ? '+' : ''}
-            {item.fxMissing ? 'курс?' : money(item.yieldProfit, 0, currency)} · {signedPct(item.yieldPercent)}
+            {hidden ? '•••••' : item.fxMissing ? 'курс?' : money(item.yieldProfit, 0, currency)} · {signedPct(item.yieldPercent)}
           </Text>
         </View>
       </View>
@@ -200,6 +201,7 @@ export const PortfolioScreen: React.FC<Props> = ({
         position={selectedLive}
         demo={demo}
         currency={data.currency}
+        hidden={prefs.hideBalances}
         onBack={() => setSelected(null)}
       />
     );
@@ -238,14 +240,14 @@ export const PortfolioScreen: React.FC<Props> = ({
         minimumFontScale={0.6}
         accessibilityRole="text"
       >
-        {money(data.totalValue, 2, data.currency)}
+        {prefs.hideBalances ? '•••••' : money(data.totalValue, 2, data.currency)}
       </Text>
 
       <View style={s.heroRow}>
         <Pill value={data.yieldPercent} />
         <Text style={[s.heroProfit, { color: up ? C.green : C.red }]} numberOfLines={1}>
           {up ? '+' : ''}
-          {money(data.totalYield, 2, data.currency)} · всего, с покупки
+          {prefs.hideBalances ? '•••••' : money(data.totalYield, 2, data.currency)} · всего, с покупки
         </Text>
       </View>
 
@@ -260,7 +262,7 @@ export const PortfolioScreen: React.FC<Props> = ({
             currency={data.currency}
             startValue={history.points[0].value}
             endValue={history.points[history.points.length - 1].value}
-            periodLabel={`${period} дней`}
+            periodLabel={periodLabel(period)}
           />
         ) : historyLoading ? (
           <Text style={s.emptyHint}>Считаем историю портфеля…</Text>
@@ -280,9 +282,9 @@ export const PortfolioScreen: React.FC<Props> = ({
               onPress={() => onPeriodChange(p)}
               style={[s.periodBtn, period === p && s.periodBtnActive]}
               accessibilityRole="button"
-              accessibilityLabel={`Период ${p} дней`}
+              accessibilityLabel={`Период: ${periodLabel(p)}`}
             >
-              <Text style={[s.periodText, period === p && s.periodTextActive]}>{p} д</Text>
+              <Text style={[s.periodText, period === p && s.periodTextActive]}>{periodLabel(p)}</Text>
             </Pressable>
           ))}
         </View>
@@ -348,6 +350,7 @@ export const PortfolioScreen: React.FC<Props> = ({
               share={data.totalValue > 0 ? p.totalValue / data.totalValue : 0}
               currency={data.currency}
               compact={prefs.compactMode}
+              hidden={prefs.hideBalances}
             />
           </Pressable>
         ))}
@@ -370,7 +373,7 @@ export const PortfolioScreen: React.FC<Props> = ({
         </View>
       )}
 
-      <CryptoSection />
+      {prefs.cryptoEnabled && <CryptoSection currency={prefs.cryptoCurrency} />}
     </ScrollView>
   );
 };

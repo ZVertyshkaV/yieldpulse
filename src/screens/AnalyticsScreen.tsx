@@ -5,7 +5,7 @@ import { Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-na
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { IncomeSummary, UpcomingDividend } from '../api/client';
-import type { Portfolio, Position, Slice } from '../types';
+import type { Portfolio, Position, Prefs, Slice } from '../types';
 import { C, PALETTE } from '../theme';
 import { daysPhrase, fmt, money, signedPct } from '../utils/format';
 import { Donut } from '../components/ui';
@@ -87,14 +87,17 @@ type Props = {
   income: IncomeSummary | null;
   incomeLoading: boolean;
   upcoming: UpcomingDividend[] | null; // null — календарь ещё грузится
+  prefs: Prefs;
 };
 
-export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoading, upcoming }) => {
+export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoading, upcoming, prefs }) => {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const donutSize = Math.max(Math.min(width - 48, 220), 140);
-  const [view, setView] = useState<View3>('positions');
+  const [view, setView] = useState<View3>(prefs.defaultAnalyticsView);
   const [picked, setPicked] = useState<number | null>(null);
+  // «Глазик»: прятать денежные суммы, проценты и даты остаются видны
+  const hidden = prefs.hideBalances;
 
   const sorted = useMemo(
     () => [...data.positions].sort((a, b) => b.totalValue - a.totalValue),
@@ -164,13 +167,13 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
         <View style={[s.card, s.statCard]}>
           <Text style={s.statLabel}>Прибыль</Text>
           <Text style={[s.statValue, { color: winnerColor }]} numberOfLines={1} adjustsFontSizeToFit>
-            {money(data.totalYield, 0, data.currency)}
+            {hidden ? '•••••' : money(data.totalYield, 0, data.currency)}
           </Text>
         </View>
         <View style={[s.card, s.statCard]}>
           <Text style={s.statLabel}>Вложено</Text>
           <Text style={s.statValue} numberOfLines={1} adjustsFontSizeToFit>
-            {money(investValue, 0, data.currency)}
+            {hidden ? '•••••' : money(investValue, 0, data.currency)}
           </Text>
         </View>
       </View>
@@ -200,7 +203,7 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
                 {sel ? sel.label : view === 'income' ? 'До налога' : 'Всего'}
               </Text>
               <Text style={{ color: C.text, fontSize: 16, fontWeight: '800' }} numberOfLines={1} adjustsFontSizeToFit>
-                {sel ? money(sel.value, 0, data.currency) : money(sliceTotal, 0, data.currency)}
+                {hidden ? '•••••' : sel ? money(sel.value, 0, data.currency) : money(sliceTotal, 0, data.currency)}
               </Text>
               {sel && sliceTotal > 0 && (
                 <Text style={{ color: C.dim, fontSize: 12 }}>{fmt((sel.value / sliceTotal) * 100, 1)}%</Text>
@@ -216,7 +219,7 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
                   {sl.label}
                 </Text>
                 <Text style={s.legendValue}>
-                  {money(sl.value, 0, data.currency)} · {sliceTotal > 0 ? fmt((sl.value / sliceTotal) * 100, 1) : '0'}%
+                  {hidden ? '•••••' : money(sl.value, 0, data.currency)} · {sliceTotal > 0 ? fmt((sl.value / sliceTotal) * 100, 1) : '0'}%
                 </Text>
               </Pressable>
             ))}
@@ -237,20 +240,24 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
               <Text style={s.statLabel}>За последние 12 месяцев</Text>
               <View style={s.infoRow}>
                 <Text style={s.infoKey}>Дивиденды</Text>
-                <Text style={[s.infoVal, { color: C.green }]}>{money(income.dividends, 0, 'RUB')}</Text>
+                <Text style={[s.infoVal, { color: C.green }]}>{hidden ? '•••••' : money(income.dividends, 0, 'RUB')}</Text>
               </View>
               <View style={s.infoRow}>
                 <Text style={s.infoKey}>Купоны</Text>
-                <Text style={[s.infoVal, { color: C.accent }]}>{money(income.coupons, 0, 'RUB')}</Text>
+                <Text style={[s.infoVal, { color: C.accent }]}>{hidden ? '•••••' : money(income.coupons, 0, 'RUB')}</Text>
               </View>
               <View style={s.infoRow}>
-                <Text style={s.infoKey}>Налоги удержано</Text>
-                <Text style={[s.infoVal, { color: C.red }]}>−{money(income.taxes, 0, 'RUB')}</Text>
+                <Text style={s.infoKey}>Налоги удержано (все)</Text>
+                <Text style={[s.infoVal, { color: C.red }]}>{hidden ? '•••••' : `−${money(income.taxes, 0, 'RUB')}`}</Text>
               </View>
               <View style={s.infoRow}>
                 <Text style={s.infoKey}>Итого после налогов</Text>
                 <Text style={s.infoVal}>
-                  {money(income.dividends + income.coupons - income.taxes, 0, 'RUB')}
+                  {hidden
+                    ? '•••••'
+                    // К «итогу» относятся только налоги с дивидендов и купонов:
+                    // удержания с продаж бумаг к полученному доходу не относятся
+                    : money(income.dividends + income.coupons - income.dividendTax - income.couponTax, 0, 'RUB')}
                 </Text>
               </View>
             </>
@@ -278,7 +285,7 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
           ) : (
             dividendsOnly.map((d, i) => {
               const days = Math.max(0, calendarDaysUntil(d.t));
-              const soon = days <= 14;
+              const soon = days <= prefs.calendarSoonDays;
               return (
                 <View key={`${d.figi}-${d.t}-${i}`} style={[s.card, soon && { borderColor: C.accent }]}>
                   <View style={s.bestRow}>
@@ -290,7 +297,7 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
                   <View style={s.infoRow}>
                     <Text style={s.infoKey}>{dmy(d.t)} · {daysPhrase(days)}</Text>
                     <Text style={s.infoVal}>
-                      {money(d.total, 2, 'RUB')} ({fmt(d.quantity, 0)} шт × {money(d.perShare, 2, d.currency)})
+                      {hidden ? '•••••' : money(d.total, 2, 'RUB')} ({fmt(d.quantity, 0)} шт × {money(d.perShare, 2, d.currency)})
                     </Text>
                   </View>
                 </View>

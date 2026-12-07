@@ -3,7 +3,7 @@
 import * as SecureStore from 'expo-secure-store';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-import type { Portfolio, Prefs } from '../types';
+import type { Portfolio, Prefs, Tab } from '../types';
 
 const TOKEN_KEY = 'tinkoff_readonly_token';
 const PREFS_KEY = 'prefs-v2';
@@ -40,6 +40,15 @@ export const DEFAULT_PREFS: Prefs = {
   profitFilter: 'all',
   search: '',
   compactMode: false,
+  cryptoEnabled: true,
+  refreshIntervalSec: 60,
+  hideBalances: false,
+  cryptoCurrency: 'rub',
+  calendarSoonDays: 14,
+  defaultAnalyticsView: 'positions',
+  defaultTab: 'portfolio',
+  calendarShowCoupons: true,
+  cryptoDays: 365,
   goalIncome: 50000,
   goalYear: new Date().getFullYear() + 5,
   goalMonthlyAdd: 0,
@@ -52,7 +61,12 @@ const VALID_ACCENTS = ['gold', 'green', 'blue', 'purple', 'red', 'orange', 'teal
 const VALID_TEXT_SIZES = ['small', 'normal', 'large'] as const;
 const VALID_SORT = ['value', 'yield', 'name', 'type'] as const;
 const VALID_PROFIT_FILTER = ['all', 'profit', 'loss'] as const;
-const VALID_PERIODS = [7, 30, 90] as const;
+const VALID_PERIODS = [7, 30, 90, 180, 365, 'all'] as const;
+const VALID_CRYPTO_DAYS = [7, 30, 90, 180, 365, 'max'] as const;
+const VALID_REFRESH = [30, 60, 120] as const;
+const VALID_CRYPTO_CURRENCIES = ['rub', 'usd'] as const;
+const VALID_SOON_DAYS = [7, 14, 30] as const;
+const VALID_ANALYTICS_VIEWS = ['positions', 'sectors', 'income', 'calendar'] as const;
 const VALID_TABS: readonly string[] = ['portfolio', 'goal', 'analytics', 'settings'];
 
 const oneOf = <T,>(value: unknown, allowed: readonly T[], fallback: T): T =>
@@ -85,6 +99,15 @@ export const loadPrefs = async (): Promise<Prefs> => {
     merged.profitFilter = oneOf(merged.profitFilter, VALID_PROFIT_FILTER, 'all');
     merged.search = ''; // поиск по позициям между запусками не восстанавливаем
     merged.compactMode = merged.compactMode === true;
+    merged.cryptoEnabled = merged.cryptoEnabled !== false;
+    merged.refreshIntervalSec = oneOf(merged.refreshIntervalSec, VALID_REFRESH, 60);
+    merged.hideBalances = merged.hideBalances === true;
+    merged.cryptoCurrency = oneOf(merged.cryptoCurrency, VALID_CRYPTO_CURRENCIES, 'rub');
+    merged.calendarSoonDays = oneOf(merged.calendarSoonDays, VALID_SOON_DAYS, 14);
+    merged.defaultAnalyticsView = oneOf(merged.defaultAnalyticsView, VALID_ANALYTICS_VIEWS, 'positions');
+    merged.defaultTab = oneOf(merged.defaultTab, VALID_TABS as readonly Tab[], 'portfolio');
+    merged.calendarShowCoupons = merged.calendarShowCoupons !== false;
+    merged.cryptoDays = oneOf(merged.cryptoDays, VALID_CRYPTO_DAYS, 365);
     merged.hideBelow = Number.isFinite(merged.hideBelow) ? Math.max(0, merged.hideBelow) : 0;
     merged.goalIncome = Number.isFinite(merged.goalIncome) && merged.goalIncome > 0 ? merged.goalIncome : 50000;
     merged.goalYear = Number.isFinite(merged.goalYear) ? merged.goalYear : new Date().getFullYear() + 5;

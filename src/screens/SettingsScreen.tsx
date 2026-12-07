@@ -13,7 +13,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import type { AccentKey, ChartPeriod, Prefs, Tab, TextSize, ThemeMode } from '../types';
+import { PERIOD_LIST, periodLabel, type AccentKey, type ChartPeriod, type Prefs, type Tab, type TextSize, type ThemeMode } from '../types';
 import { C, ACCENTS } from '../theme';
 import { s } from '../styles';
 import { dateTime } from '../utils/format';
@@ -94,10 +94,44 @@ const SwitchRow: React.FC<{ label: string; value: boolean; onChange: (v: boolean
   </View>
 );
 
-const PERIOD_OPTIONS: Array<{ v: ChartPeriod; label: string }> = [
+const PERIOD_OPTIONS: Array<{ v: ChartPeriod; label: string }> = PERIOD_LIST.map((p) => ({ v: p, label: periodLabel(p) }));
+
+const REFRESH_OPTIONS: Array<{ v: number; label: string }> = [
+  { v: 30, label: '30 сек' },
+  { v: 60, label: '1 мин' },
+  { v: 120, label: '2 мин' },
+];
+
+const CRYPTO_CURRENCY_OPTIONS: Array<{ v: 'rub' | 'usd'; label: string }> = [
+  { v: 'rub', label: '₽ Рубли' },
+  { v: 'usd', label: '$ Доллары' },
+];
+
+const SOON_OPTIONS: Array<{ v: number; label: string }> = [
+  { v: 7, label: '7 дн' },
+  { v: 14, label: '14 дн' },
+  { v: 30, label: '30 дн' },
+];
+
+const TAB_START_OPTIONS: Array<{ v: Tab; label: string }> = (Object.keys(TAB_LABELS) as Tab[]).map((k) => ({
+  v: k,
+  label: TAB_LABELS[k],
+}));
+
+const CRYPTO_DAYS_OPTIONS: Array<{ v: Prefs['cryptoDays']; label: string }> = [
   { v: 7, label: '7 д' },
   { v: 30, label: '30 д' },
   { v: 90, label: '90 д' },
+  { v: 180, label: '6 мес' },
+  { v: 365, label: '1 год' },
+  { v: 'max', label: 'Всё' },
+];
+
+const ANALYTICS_VIEW_OPTIONS: Array<{ v: 'positions' | 'sectors' | 'income' | 'calendar'; label: string }> = [
+  { v: 'positions', label: 'Позиции' },
+  { v: 'sectors', label: 'Отрасли' },
+  { v: 'income', label: 'Доход' },
+  { v: 'calendar', label: 'Календарь' },
 ];
 
 const CUSTOM = -1;
@@ -340,6 +374,30 @@ export const SettingsScreen: React.FC<Props> = ({
         <Chips options={PERIOD_OPTIONS} value={prefs.defaultPeriod} onChange={(v) => onPrefs({ defaultPeriod: v })} />
 
         <View style={{ height: 12 }} />
+        <Text style={s.inputLabel}>Стартовая вкладка при открытии</Text>
+        <Chips options={TAB_START_OPTIONS} value={prefs.defaultTab} onChange={(v) => onPrefs({ defaultTab: v })} />
+
+        <View style={{ height: 12 }} />
+        <Text style={s.inputLabel}>Стартовый вид аналитики</Text>
+        <Chips
+          options={ANALYTICS_VIEW_OPTIONS}
+          value={prefs.defaultAnalyticsView}
+          onChange={(v) => onPrefs({ defaultAnalyticsView: v })}
+        />
+
+        <View style={{ height: 12 }} />
+        <Text style={s.inputLabel}>Интервал автообновления</Text>
+        <Chips
+          options={REFRESH_OPTIONS}
+          value={prefs.refreshIntervalSec}
+          onChange={(v) => onPrefs({ refreshIntervalSec: v })}
+        />
+
+        <View style={{ height: 12 }} />
+        <Text style={s.inputLabel}>Порог «скоро» в календаре выплат</Text>
+        <Chips options={SOON_OPTIONS} value={prefs.calendarSoonDays} onChange={(v) => onPrefs({ calendarSoonDays: v })} />
+
+        <View style={{ height: 12 }} />
         <Text style={s.inputLabel}>Скрывать позиции дешевле</Text>
         <Chips
           options={HIDE_OPTIONS}
@@ -371,7 +429,30 @@ export const SettingsScreen: React.FC<Props> = ({
         <View style={{ height: 8 }} />
         <SwitchRow label="Показывать заблокированные" value={prefs.showBlocked} onChange={(v) => onPrefs({ showBlocked: v })} />
         <SwitchRow label="Обновлять при открытии" value={prefs.refreshOnOpen} onChange={(v) => onPrefs({ refreshOnOpen: v })} />
-        <SwitchRow label="Автообновление раз в минуту" value={prefs.autoRefresh} onChange={(v) => onPrefs({ autoRefresh: v })} />
+        <SwitchRow label="Автообновление" value={prefs.autoRefresh} onChange={(v) => onPrefs({ autoRefresh: v })} />
+        <SwitchRow label="Показывать криптовалюты" value={prefs.cryptoEnabled} onChange={(v) => onPrefs({ cryptoEnabled: v })} />
+        <SwitchRow label="Скрывать суммы (глазик)" value={prefs.hideBalances} onChange={(v) => onPrefs({ hideBalances: v })} />
+        <SwitchRow
+          label="Купоны в календаре выплат"
+          value={prefs.calendarShowCoupons}
+          onChange={(v) => onPrefs({ calendarShowCoupons: v })}
+        />
+
+        {prefs.cryptoEnabled && (
+          <>
+            <View style={{ height: 12 }} />
+            <Text style={s.inputLabel}>Валюта котировок крипты</Text>
+            <Chips
+              options={CRYPTO_CURRENCY_OPTIONS}
+              value={prefs.cryptoCurrency}
+              onChange={(v) => onPrefs({ cryptoCurrency: v })}
+            />
+
+            <View style={{ height: 12 }} />
+            <Text style={s.inputLabel}>Период графика крипты по умолчанию</Text>
+            <Chips options={CRYPTO_DAYS_OPTIONS} value={prefs.cryptoDays} onChange={(v) => onPrefs({ cryptoDays: v })} />
+          </>
+        )}
       </View>
 
       <Text style={s.sectionTitle}>Внешний вид</Text>
