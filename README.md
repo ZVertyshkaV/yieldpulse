@@ -26,7 +26,7 @@ Android-приложение, которое показывает ваш бро�
 src/
 ├── api/
 │   ├── client.ts      # Всё общение с T-Invest API (портфель, история, инструменты)
-│   ├── crypto.ts      # CoinGecko: BTC/ETH, кэш 60 с
+│   ├── crypto.ts      # CoinGecko: любые монеты + поиск, кэш 60 с
 │   ├── updater.ts     # Обновление приложения через GitHub Releases
 │   ├── storage.ts     # Токен (SecureStore) + настройки (AsyncStorage)
 │   └── mock.ts        # Демо-данные
