@@ -1,3 +1,4 @@
+
 // "Goal" screen: how much passive income (net, RUB per year) the portfolio brings and when
 // it reaches the wanted amount. Large controls, clear blocks and honest captions.
 import React, { useEffect, useMemo, useState } from 'react';
@@ -68,6 +69,28 @@ const ProgressRing: React.FC<{ progress: number; size: number }> = ({ progress, 
 };
 
 // ---------- Forecast chart ----------
+// Красивые деления оси Y: 2,5k, 5k, 7,5k, 10k, 12,5k … от меньшего к большему
+export const niceTicks = (max: number, count = 5): number[] => {
+  if (!(max > 0)) return [1000];
+  const raw = max / count;
+  const mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  const step = [1, 2, 2.5, 5, 10].map((k) => k * mag).find((x) => x >= raw) ?? 10 * mag;
+  const top = Math.ceil(max / step) * step;
+  const out: number[] = [];
+  for (let v = step; v <= top + step * 1e-9; v += step) out.push(Number(v.toFixed(6)));
+  return out;
+};
+
+// Подпись деления: 10k, 12.25k, 500 (точку оставляем, только если она есть)
+export const fmtAxis = (v: number): string => {
+  if (v >= 1000) {
+    const k = v / 1000;
+    const t = k >= 100 ? k.toFixed(0) : k.toFixed(2);
+    return `${t.includes('.') ? t.replace(/\.?0+$/, '') : t}k`;
+  }
+  return String(Math.round(v));
+};
+
 const ForecastChart: React.FC<{ plan: GoalPlan; target: number; width: number; height: number }> = ({
   plan,
   target,
@@ -82,7 +105,8 @@ const ForecastChart: React.FC<{ plan: GoalPlan; target: number; width: number; h
   const w = Math.max(width - pad.l - pad.r, 1);
   const h = Math.max(height - pad.t - pad.b, 1);
   const hasTarget = target > 0;
-  const maxY = Math.max(hasTarget ? target * 1.15 : 0, ...pts.map((p) => p.income), 1);
+  const yTicks = niceTicks(Math.max(hasTarget ? target * 1.15 : 0, ...pts.map((p) => p.income), 1));
+  const maxY = yTicks[yTicks.length - 1];
 
   const xOf = (i: number) => pad.l + (i / (pts.length - 1)) * w;
   const yOf = (v: number) => pad.t + h - (v / maxY) * h;
@@ -96,29 +120,17 @@ const ForecastChart: React.FC<{ plan: GoalPlan; target: number; width: number; h
   labelIdx.push(pts.length - 1);
 
   // Money labels of the Y axis: top, middle, bottom and the target line
-  const yLabels = [
-    { v: maxY, y: yOf(maxY) + 4 },
-    { v: maxY / 2, y: yOf(maxY / 2) + 4 },
-    { v: 0, y: yOf(0) + 4 },
-  ];
+  const yLabels = yTicks.map((v) => ({ v, y: yOf(v) + 4 }));
 
   return (
     <Svg width={width} height={height}>
       {yLabels.map((l) => (
         <SvgText key={l.y} x={pad.l - 6} y={l.y} fill={C.dim} fontSize={10} textAnchor="end">
-          {moneyShort(l.v)}
+          {fmtAxis(l.v)}
         </SvgText>
       ))}
-      {[0, 0.5, 1].map((k) => (
-        <Line
-          key={k}
-          x1={pad.l}
-          x2={width - pad.r}
-          y1={yOf(maxY * k)}
-          y2={yOf(maxY * k)}
-          stroke={C.line}
-          strokeWidth={1}
-        />
+      {yTicks.map((v) => (
+        <Line key={v} x1={pad.l} x2={width - pad.r} y1={yOf(v)} y2={yOf(v)} stroke={C.line} strokeWidth={1} />
       ))}
       {hasTarget && (
         <>
@@ -208,6 +220,7 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
         goalYear: prefs.goalYear,
         monthlyAdd: prefs.goalMonthlyAdd,
         inflationPct: prefs.goalInflation,
+        taxRate: prefs.taxRate,
       }),
     [data.totalValue, income, planned, loading, prefs.goalIncome, currentYear, prefs.goalYear, prefs.goalMonthlyAdd, prefs.goalInflation],
   );
@@ -314,15 +327,15 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
         </Pressable>
 
         <Text style={[s.inputLabel, { marginTop: 14 }]}>Год достижения</Text>
-        <View style={s.periodRow}>
+        <View style={s.periodRowWrap}>
           {yearOptions.map((y) => (
             <Pressable
               key={y}
               onPress={() => onPrefs({ goalYear: y })}
-              style={[s.periodBtn, prefs.goalYear === y && s.periodBtnActive]}
+              style={[s.periodThird, prefs.goalYear === y && s.periodBtnActive]}
               accessibilityRole="button"
             >
-              <Text style={[s.periodText, prefs.goalYear === y && s.periodTextActive]}>
+              <Text style={[s.periodText, prefs.goalYear === y && s.periodTextActive]} numberOfLines={1} adjustsFontSizeToFit>
                 {y}
                 <Text style={{ color: C.dim, fontSize: 11 }}> · {years(y - currentYear)}</Text>
               </Text>
@@ -330,7 +343,7 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
           ))}
           <Pressable
             onPress={() => setCustomYear((v) => !v)}
-            style={[s.periodBtn, customYear && s.periodBtnActive]}
+            style={[s.periodThird, customYear && s.periodBtnActive]}
             accessibilityRole="button"
           >
             <Text style={[s.periodText, customYear && s.periodTextActive]}>Своя</Text>
@@ -352,12 +365,12 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
         )}
 
         <Text style={[s.inputLabel, { marginTop: 14 }]}>Рост пополнений с инфляцией</Text>
-        <View style={s.periodRow}>
+        <View style={s.periodRowEq}>
           {INFLATION_OPTIONS.map((o) => (
             <Pressable
               key={o.label}
               onPress={() => onPrefs({ goalInflation: o.v })}
-              style={[s.periodBtn, prefs.goalInflation === o.v && s.periodBtnActive]}
+              style={[s.periodEq, prefs.goalInflation === o.v && s.periodBtnActive]}
               accessibilityRole="button"
             >
               <Text style={[s.periodText, prefs.goalInflation === o.v && s.periodTextActive]}>{o.label}</Text>

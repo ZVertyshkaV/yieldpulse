@@ -28,7 +28,7 @@ import {
 } from '../api/updater';
 
 const TAB_LABELS: Record<Tab, string> = {
-  portfolio: 'Позиции',
+  portfolio: 'Портфель',
   goal: 'Цель',
   analytics: 'Аналитика',
   settings: 'Настройки',
@@ -113,6 +113,11 @@ const SOON_OPTIONS: Array<{ v: number; label: string }> = [
   { v: 30, label: '30 дн' },
 ];
 
+const TAX_OPTIONS: Array<{ v: number; label: string }> = [
+  { v: 13, label: '13%' },
+  { v: 15, label: '15%' },
+];
+
 const TAB_START_OPTIONS: Array<{ v: Tab; label: string }> = (Object.keys(TAB_LABELS) as Tab[]).map((k) => ({
   v: k,
   label: TAB_LABELS[k],
@@ -124,7 +129,6 @@ const CRYPTO_DAYS_OPTIONS: Array<{ v: Prefs['cryptoDays']; label: string }> = [
   { v: 90, label: '90 д' },
   { v: 180, label: '6 мес' },
   { v: 365, label: '1 год' },
-  { v: 'max', label: 'Всё' },
 ];
 
 const ANALYTICS_VIEW_OPTIONS: Array<{ v: 'positions' | 'sectors' | 'income' | 'calendar'; label: string }> = [
@@ -396,6 +400,10 @@ export const SettingsScreen: React.FC<Props> = ({
         <View style={{ height: 12 }} />
         <Text style={s.inputLabel}>Порог «скоро» в календаре выплат</Text>
         <Chips options={SOON_OPTIONS} value={prefs.calendarSoonDays} onChange={(v) => onPrefs({ calendarSoonDays: v })} />
+        <SwitchRow label="Прогноз дивидендов в календаре" value={prefs.forecastEnabled} onChange={(v) => onPrefs({ forecastEnabled: v })} />
+        <View style={{ height: 8 }} />
+        <Text style={s.inputLabel}>Ставка НДФЛ для расчёта «нетто»</Text>
+        <Chips options={TAX_OPTIONS} value={prefs.taxRate} onChange={(v) => onPrefs({ taxRate: v === 15 ? 15 : 13 })} />
 
         <View style={{ height: 12 }} />
         <Text style={s.inputLabel}>Скрывать позиции дешевле</Text>
@@ -644,5 +652,7 @@ export const SettingsScreen: React.FC<Props> = ({
 };
 
 // ============================================================================
+
+// ==============================================================================
 
 // ==============================================================================

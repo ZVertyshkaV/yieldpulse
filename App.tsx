@@ -22,12 +22,14 @@ import {
   fetchPortfolio,
   fetchPortfolioHistory,
   fetchUpcomingDividends,
+  fetchDividendForecast,
+  type DividendForecast,
   type IncomeSummary,
   type UpcomingDividend,
 } from './src/api/client';
 import { getMockPortfolio } from './src/api/mock';
 import { DEFAULT_PREFS, loadPrefs, loadSnapshot, loadToken, removeSnapshot, removeToken, savePrefs, saveSnapshot, saveToken } from './src/api/storage';
-import type { ChartPeriod, HistoryResult, Portfolio, Prefs, Tab } from './src/types';
+import { periodDays, type ChartPeriod, type HistoryResult, type Portfolio, type Prefs, type Tab } from './src/types';
 import { ACCENTS, C } from './src/theme';
 import { applyTheme, s } from './src/styles';
 import { PortfolioScreen } from './src/screens/PortfolioScreen';
@@ -40,7 +42,7 @@ const APP_VERSION = currentVersion();
 const REFRESH_THROTTLE_MS = 10000;
 
 const TABS_DEF: Array<{ key: Tab; label: string; icon: string }> = [
-  { key: 'portfolio', label: 'Позиции', icon: '\u25A0' },
+  { key: 'portfolio', label: 'Портфель', icon: '\u25A0' },
   { key: 'goal', label: 'Цель', icon: '\u25CE' },
   { key: 'analytics', label: 'Аналитика', icon: '\u25D4' },
   { key: 'settings', label: 'Настройки', icon: '\u2699' },
@@ -79,6 +81,7 @@ const Root: React.FC = () => {
   const [historyLoading, setHistoryLoading] = useState(false);
   const [income, setIncome] = useState<IncomeSummary | null>(null);
   const [upcoming, setUpcoming] = useState<UpcomingDividend[] | null>(null);
+  const [forecast, setForecast] = useState<DividendForecast[] | null>(null);
   const [incomeLoading, setIncomeLoading] = useState(false);
 
   // Тема: тёмная/светлая/системная/стекло, акцент, размер текста — до отрисовки экранов
@@ -206,6 +209,8 @@ const Root: React.FC = () => {
   // Состав портфеля и 10-минутное «ведро» времени: по ним решаем, пора ли пересчитать историю
   const positionsKey = data.positions.map((p) => `${p.figi}:${p.quantity}`).join(',');
   const historyBucket = updatedAt ? Math.floor(updatedAt / 600000) : 0;
+  // Повтор после ошибки: через 30 секунд, а не через следующие 10 минут
+  const [historyRetry, setHistoryRetry] = useState(0);
 
   // График по операциям: при смене состава портфеля, периода или токена, и раз в 10 минут
   useEffect(() => {
@@ -214,22 +219,26 @@ const Root: React.FC = () => {
       return;
     }
     let cancelled = false;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
     setHistoryLoading(true);
-    fetchPortfolioHistory(token, data.accountId, data.positions, period)
+    fetchPortfolioHistory(token, data.accountId, data.positions, periodDays(period))
       .then((res) => {
         if (!cancelled) setHistory(res);
       })
       .catch(() => {
-        if (!cancelled) setHistory(null);
+        if (cancelled) return;
+        setHistory(null);
+        retryTimer = setTimeout(() => setHistoryRetry((n) => n + 1), 30000);
       })
       .finally(() => {
         if (!cancelled) setHistoryLoading(false);
       });
     return () => {
       cancelled = true;
+      if (retryTimer) clearTimeout(retryTimer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [demo, token, data.accountId, positionsKey, historyBucket, period]);
+  }, [demo, token, data.accountId, positionsKey, historyBucket, period, historyRetry]);
 
   // Доход за год и календарь дивидендов по акциям.
   // Зависим от состава портфеля, а не от всего объекта data: иначе каждое автообновление (раз в минуту) дёргало бы API заново.
@@ -237,12 +246,14 @@ const Root: React.FC = () => {
     if (demo || !token || !data.accountId || data.accountId === 'DEMO') {
       setIncome(null);
       setUpcoming(null);
+      setForecast(null);
       setIncomeLoading(false);
       return;
     }
     let cancelled = false;
     setIncomeLoading(true);
     setUpcoming(null);
+    setForecast(null);
     fetchIncome(token, data.accountId)
       .then((r) => {
         if (!cancelled) setIncome(r);
@@ -254,11 +265,14 @@ const Root: React.FC = () => {
         if (!cancelled) setIncomeLoading(false);
       });
     fetchUpcomingDividends(token, data.positions)
+      .catch(() => [] as UpcomingDividend[])
       .then((r) => {
-        if (!cancelled) setUpcoming(r);
+        if (cancelled) return undefined;
+        setUpcoming(r);
+        return fetchDividendForecast(token, data.positions, r).catch(() => [] as DividendForecast[]);
       })
-      .catch(() => {
-        if (!cancelled) setUpcoming([]);
+      .then((f) => {
+        if (!cancelled && f) setForecast(f);
       });
     return () => {
       cancelled = true;
@@ -380,7 +394,10 @@ const Root: React.FC = () => {
   const planned = useMemo(() => {
     if (demo || !token || needsLoad || !data.accountId) return { gross: 0, count: 0 };
     if (upcoming === null) return null;
-    return { gross: upcoming.reduce((acc, d) => acc + d.total, 0), count: upcoming.length };
+    // Цель считаем по ближайшим 12 месяцам, а не по всему календарю до 2035 года
+    const horizon = Date.now() + 365 * 24 * 60 * 60 * 1000;
+    const next = upcoming.filter((d) => d.t <= horizon);
+    return { gross: next.reduce((acc, d) => acc + d.total, 0), count: next.length };
   }, [demo, token, needsLoad, data.accountId, upcoming]);
 
   const tabs = prefs.tabOrder
@@ -468,7 +485,6 @@ const Root: React.FC = () => {
             income={income}
             incomeLoading={incomeLoading}
             planned={planned}
-            upcoming={upcoming}
             prefs={prefs}
             onPrefs={updatePrefs}
             demo={demo}
@@ -481,6 +497,7 @@ const Root: React.FC = () => {
             income={income}
             incomeLoading={incomeLoading}
             upcoming={upcoming}
+            forecast={forecast}
             prefs={prefs}
           />
         )}
@@ -520,7 +537,14 @@ const Root: React.FC = () => {
                 accessibilityLabel={item.label}
               >
                 <Text style={[s.tabIcon, active && { color: C.accent }]}>{item.icon}</Text>
-                <Text style={[s.tabLabel, active && { color: C.accent }]}>{item.label}</Text>
+                <Text
+                  style={[s.tabLabel, active && { color: C.accent }]}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.8}
+                >
+                  {item.label}
+                </Text>
               </Pressable>
             );
           })}
@@ -539,5 +563,7 @@ export default function App(): React.ReactElement {
 }
 
 // ============================================================================
+
+// ==============================================================================
 
 // ==============================================================================

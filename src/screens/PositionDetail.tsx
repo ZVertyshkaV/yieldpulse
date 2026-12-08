@@ -13,17 +13,16 @@ import {
   type PayoutItem,
   type PositionDetailData,
 } from '../api/client';
-import { PERIOD_LIST, periodLabel, type ChartPeriod, type Position } from '../types';
+import { PERIOD_LIST, periodDays, periodLabel, type ChartPeriod, type Position } from '../types';
 import { C } from '../theme';
 import { daysUntil, dateRu, fmt, money, signedPct } from '../utils/format';
-import { instrumentLabel } from '../utils/instruments';
+import { badgeText, displayName, instrumentLabel } from '../utils/instruments';
 import { Pill, Sparkline } from '../components/ui';
 import { s } from '../styles';
 import { DISCLAIMER_SHORT } from '../legal';
 
 const PERIODS = PERIOD_LIST;
 const DAY = 24 * 60 * 60 * 1000;
-const NDFL = 0.13;
 
 // Подписи операций: налоги и выплаты на понятном языке
 const OP_LABELS: Record<string, string> = {
@@ -62,10 +61,12 @@ type Props = {
   currency: string;
   // «Глазик»: скрыть суммы, относящиеся к деньгам пользователя
   hidden: boolean;
+  // Ставка НДФЛ из настроек, %
+  taxRate: number;
   onBack: () => void;
 };
 
-export const PositionDetail: React.FC<Props> = ({ token, accountId, position, demo, currency, hidden, onBack }) => {
+export const PositionDetail: React.FC<Props> = ({ token, accountId, position, demo, currency, hidden, taxRate, onBack }) => {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const [tab, setTab] = useState<Tab>('price');
@@ -93,7 +94,7 @@ export const PositionDetail: React.FC<Props> = ({ token, accountId, position, de
     let cancelled = false;
     setLoading(true);
     setFailed(false);
-    fetchPositionDetail(token, accountId, position.figi, period, priceRef.current)
+    fetchPositionDetail(token, accountId, position.figi, periodDays(period), priceRef.current)
       .then((d) => {
         if (!cancelled) setDetail(d);
       })
@@ -176,10 +177,10 @@ export const PositionDetail: React.FC<Props> = ({ token, accountId, position, de
     <Pressable
       key={k}
       onPress={() => setTab(k)}
-      style={[s.periodBtn, tab === k && s.periodBtnActive]}
+      style={[s.periodEq, tab === k && s.periodBtnActive]}
       accessibilityRole="button"
     >
-      <Text style={[s.periodText, tab === k && s.periodTextActive]}>{label}</Text>
+      <Text style={[s.periodText, tab === k && s.periodTextActive]} numberOfLines={1} adjustsFontSizeToFit>{label}</Text>
     </Pressable>
   );
 
@@ -193,13 +194,13 @@ export const PositionDetail: React.FC<Props> = ({ token, accountId, position, de
       <View style={[s.rowTop, { marginBottom: 6 }]}>
         <View style={s.tickerBadge}>
           <Text style={s.tickerText} numberOfLines={1}>
-            {position.ticker.slice(0, 4)}
+            {badgeText(position)}
           </Text>
         </View>
         <View style={s.rowMiddle}>
-          <Text style={s.rowName}>{position.name}</Text>
+          <Text style={s.rowName}>{displayName(position)}</Text>
           <Text style={s.rowSub}>
-            {position.ticker} · {instrumentLabel(position.type)} · лот {position.lot}
+            {instrumentLabel(position.type)} · лот {position.lot}
             {position.blocked ? ' · заблок.' : ''}
           </Text>
         </View>
@@ -216,44 +217,9 @@ export const PositionDetail: React.FC<Props> = ({ token, accountId, position, de
         </Text>
       </View>
 
-      {/* Для облигаций: срок до погашения и ближайший купон */}
-      {isBond && (
-        <View style={s.card}>
-          <View style={s.infoRow}>
-            <Text style={s.infoKey}>До погашения</Text>
-            <Text style={s.infoVal}>
-              {daysToMaturity !== null
-                ? daysToMaturity > 0
-                  ? `${daysToMaturity} дн · ${dateRu(maturity)}`
-                  : 'погашена'
-                : '—'}
-            </Text>
-          </View>
-          <View style={s.infoRow}>
-            <Text style={s.infoKey}>Купонов впереди</Text>
-            <Text style={s.infoVal}>{bondSchedule ? bondSchedule.coupons.length : '—'}</Text>
-          </View>
-          {bondSchedule?.nextCoupon && (
-            <View style={s.infoRow}>
-              <Text style={s.infoKey}>Ближайший купон</Text>
-              <Text style={s.infoVal}>
-                {hidden ? '•••••' : money(nextCouponTotal, 2, cur)} ·{' '}
-                {nextCouponDays !== null && nextCouponDays >= 0
-                  ? `через ${nextCouponDays} дн`
-                  : 'скоро'}
-              </Text>
-            </View>
-          )}
-          {yieldPct > 0 && (
-            <View style={s.infoRow}>
-              <Text style={s.infoKey}>Купонная доходность</Text>
-              <Text style={s.infoVal}>{fmt(yieldPct, 2)}% годовых</Text>
-            </View>
-          )}
-        </View>
-      )}
+      {/* Для облигаций: срок до погашения и ближайший купон — справочные данные внизу экрана */}
 
-      <View style={s.periodRow}>
+      <View style={s.periodRowEq}>
         {tabBtn('price', 'Цена')}
         {tabBtn('income', isBond ? 'Купоны' : isShare ? 'Дивиденды' : 'Доход')}
         {tabBtn('ops', 'Операции')}
@@ -282,46 +248,20 @@ export const PositionDetail: React.FC<Props> = ({ token, accountId, position, de
                 <Text style={s.emptyHint}>Нет свечей за период</Text>
               )}
             </View>
-            <View style={s.periodRow}>
+            <View style={s.periodRowEq}>
               {PERIODS.map((p) => (
                 <Pressable
                   key={p}
                   onPress={() => setPeriod(p)}
-                  style={[s.periodBtn, period === p && s.periodBtnActive]}
+                  style={[s.periodEq, period === p && s.periodBtnActive]}
                   accessibilityRole="button"
                 >
-                  <Text style={[s.periodText, period === p && s.periodTextActive]}>{periodLabel(p)}</Text>
+                  <Text style={[s.periodText, period === p && s.periodTextActive]} numberOfLines={1} adjustsFontSizeToFit>{periodLabel(p)}</Text>
                 </Pressable>
               ))}
             </View>
           </View>
 
-          <Text style={s.sectionTitle}>Позиция</Text>
-          <View style={s.card}>
-            <View style={s.infoRow}>
-              <Text style={s.infoKey}>Количество</Text>
-              <Text style={s.infoVal}>{fmt(position.quantity, digits)} шт</Text>
-            </View>
-            <View style={s.infoRow}>
-              <Text style={s.infoKey}>Средняя цена покупки</Text>
-              <Text style={s.infoVal}>{hidden || fx ? '•••••' : money(avg, 2, baseCur)}</Text>
-            </View>
-            <View style={s.infoRow}>
-              <Text style={s.infoKey}>Вложено</Text>
-              <Text style={s.infoVal}>{hidden || fx ? '•••••' : money(position.invested, 0, baseCur)}</Text>
-            </View>
-            <View style={s.infoRow}>
-              <Text style={s.infoKey}>Стоимость сейчас</Text>
-              <Text style={s.infoVal}>{hidden || fx ? '•••••' : money(position.totalValue, 0, baseCur)}</Text>
-            </View>
-            <View style={s.infoRow}>
-              <Text style={s.infoKey}>Прибыль (₽ и %)</Text>
-              <Text style={[s.infoVal, { color: up ? C.green : C.red }]}>
-                {up ? '+' : ''}
-                {hidden || fx ? `••••• · ${signedPct(position.yieldPercent)}` : `${money(position.yieldProfit, 0, baseCur)} · ${signedPct(position.yieldPercent)}`}
-              </Text>
-            </View>
-          </View>
         </>
       )}
 
@@ -360,8 +300,8 @@ export const PositionDetail: React.FC<Props> = ({ token, accountId, position, de
                   </Text>
                 </View>
                 <View style={s.infoRow}>
-                  <Text style={s.infoKey}>После налога 13% (ориентировочно)</Text>
-                  <Text style={s.infoVal}>{hidden ? '•••••' : money(paidSum * (1 - NDFL), 2, cur)}</Text>
+                  <Text style={s.infoKey}>После налога {taxRate}% (ориентировочно)</Text>
+                  <Text style={s.infoVal}>{hidden ? '•••••' : money(paidSum * (1 - taxRate / 100), 2, cur)}</Text>
                 </View>
               </View>
 
@@ -387,7 +327,7 @@ export const PositionDetail: React.FC<Props> = ({ token, accountId, position, de
                 )}
               </View>
               <Text style={s.footer}>
-                Налог удерживается брокером. Сумма после налога — ориентировочный расчёт по ставке 13%.
+                Налог удерживается брокером. Сумма после налога — ориентировочный расчёт по ставке {taxRate}%.
               </Text>
             </>
           )}
@@ -420,10 +360,75 @@ export const PositionDetail: React.FC<Props> = ({ token, accountId, position, de
           </View>
         </>
       )}
+      {/* Справочные данные — всегда в самом низу экрана */}
+      {isBond && (
+        <View style={s.card}>
+          <View style={s.infoRow}>
+            <Text style={s.infoKey}>До погашения</Text>
+            <Text style={s.infoVal}>
+              {daysToMaturity !== null
+                ? daysToMaturity > 0
+                  ? `${daysToMaturity} дн · ${dateRu(maturity)}`
+                  : 'погашена'
+                : '—'}
+            </Text>
+          </View>
+          <View style={s.infoRow}>
+            <Text style={s.infoKey}>Купонов впереди</Text>
+            <Text style={s.infoVal}>{bondSchedule ? bondSchedule.coupons.length : '—'}</Text>
+          </View>
+          {bondSchedule?.nextCoupon && (
+            <View style={s.infoRow}>
+              <Text style={s.infoKey}>Ближайший купон</Text>
+              <Text style={s.infoVal}>
+                {hidden ? '•••••' : money(nextCouponTotal, 2, cur)} ·{' '}
+                {nextCouponDays !== null && nextCouponDays >= 0
+                  ? `через ${nextCouponDays} дн`
+                  : 'скоро'}
+              </Text>
+            </View>
+          )}
+          {yieldPct > 0 && (
+            <View style={s.infoRow}>
+              <Text style={s.infoKey}>Купонная доходность</Text>
+              <Text style={s.infoVal}>{fmt(yieldPct, 2)}% годовых</Text>
+            </View>
+          )}
+        </View>
+      )}
+
+      <Text style={s.sectionTitle}>Позиция</Text>
+      <View style={s.card}>
+        <View style={s.infoRow}>
+          <Text style={s.infoKey}>Количество</Text>
+          <Text style={s.infoVal}>{fmt(position.quantity, digits)} шт</Text>
+        </View>
+        <View style={s.infoRow}>
+          <Text style={s.infoKey}>Средняя цена покупки</Text>
+          <Text style={s.infoVal}>{hidden || fx ? '•••••' : money(avg, 2, baseCur)}</Text>
+        </View>
+        <View style={s.infoRow}>
+          <Text style={s.infoKey}>Вложено</Text>
+          <Text style={s.infoVal}>{hidden || fx ? '•••••' : money(position.invested, 0, baseCur)}</Text>
+        </View>
+        <View style={s.infoRow}>
+          <Text style={s.infoKey}>Стоимость сейчас</Text>
+          <Text style={s.infoVal}>{hidden || fx ? '•••••' : money(position.totalValue, 0, baseCur)}</Text>
+        </View>
+        <View style={s.infoRow}>
+          <Text style={s.infoKey}>Прибыль (₽ и %)</Text>
+          <Text style={[s.infoVal, { color: up ? C.green : C.red }]}>
+            {up ? '+' : ''}
+            {hidden || fx ? `••••• · ${signedPct(position.yieldPercent)}` : `${money(position.yieldProfit, 0, baseCur)} · ${signedPct(position.yieldPercent)}`}
+          </Text>
+        </View>
+      </View>
     </ScrollView>
   );
 };
 
 // ============================================================================
+
+// ==============================================================================
 
 // ==============================================================================

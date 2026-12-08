@@ -1,3 +1,4 @@
+
 // Обновление APK через GitHub Releases: проверка, скачивание, запуск установщика Android.
 import Constants from 'expo-constants';
 import * as FileSystem from 'expo-file-system';
@@ -87,3 +88,5 @@ export const updateApp = async (onProgress: (percent: number) => void): Promise<
 };
 
 // ============================================================================
+
+// ==============================================================================

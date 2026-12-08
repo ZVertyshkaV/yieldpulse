@@ -1,7 +1,8 @@
+
 // Прогноз пассивного дохода. Все суммы — рубли. Доходы — НЕТТО (после НДФЛ 13%), налог учитывается один раз.
 import type { IncomeSummary } from './client';
 
-export const NDFL = 0.13;
+export const NDFL = 0.13; // ставка по умолчанию; в расчёте используется ставка из настроек
 export const HORIZON_YEARS = 12;
 // Фолбэк, если ни фактических, ни плановых выплат нет: условная доходность 6% годовых до налога
 export const FALLBACK_GROSS_YIELD = 0.06;
@@ -20,6 +21,7 @@ export interface GoalInput {
   goalYear: number;
   monthlyAdd: number; // пополнение в месяц, ₽
   inflationPct: number | null; // рост пополнений с инфляцией, % в год; null — пополнения постоянные
+  taxRate: number; // ставка НДФЛ, %
 }
 
 // plan — основа из объявленных выплат; fact — из операций за год; estimate — фолбэк 6%
@@ -48,7 +50,7 @@ export interface GoalPlan {
   requiredMonthly: number | null; // пополнение в месяц, чтобы успеть к году цели; 0 — уже хватает
 }
 
-const netOf = (gross: number): number => gross * (1 - NDFL);
+const netOf = (gross: number, rate: number): number => gross * (1 - rate);
 
 // Доход в году idx при данном пополнении: портфель растёт на доход и пополнения
 const simulate = (value: number, yieldNet: number, monthly: number, infl: number, years: number): number[] => {
@@ -74,7 +76,8 @@ export const buildGoalPlan = (input: GoalInput): GoalPlan => {
     income && income.dividends + income.coupons > 0
       ? income.dividends - (income.dividendTax ?? 0) + income.coupons - (income.couponTax ?? 0)
       : null;
-  const plannedNet = planned && planned.count > 0 && planned.gross > 0 ? netOf(planned.gross) : null;
+  const tax = (Number.isFinite(input.taxRate) && input.taxRate > 0 ? input.taxRate : 13) / 100;
+  const plannedNet = planned && planned.count > 0 && planned.gross > 0 ? netOf(planned.gross, tax) : null;
 
   // Основа: факт за полный год надёжнее — объявленные выплаты могут быть ещё не все.
   // Если факта нет (например, новый счёт), берём объявленный план; если и его нет — условную доходность.
@@ -88,7 +91,7 @@ export const buildGoalPlan = (input: GoalInput): GoalPlan => {
     currentNet = plannedNet;
   } else {
     basis = 'estimate';
-    currentNet = safeValue * netOf(FALLBACK_GROSS_YIELD);
+    currentNet = safeValue * netOf(FALLBACK_GROSS_YIELD, tax);
   }
   const netYield = safeValue > 0 ? currentNet / safeValue : 0;
 
@@ -146,3 +149,5 @@ export const buildGoalPlan = (input: GoalInput): GoalPlan => {
 };
 
 // ============================================================================
+
+// ==============================================================================

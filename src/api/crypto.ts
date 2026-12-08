@@ -1,11 +1,21 @@
 
-// Cryptocurrencies: quotes and charts from CoinGecko (no API key required), 60-second cache.
+// Криптовалюты: котировки и графики из CoinGecko (без ключа), кэш 60 секунд.
+// Любая монета: id берём из поиска CoinGecko (/search), например 'hamster-kombat'.
+// Важно: days=max у бесплатного API теперь 401 — максимум 365 дней.
 import axios from 'axios';
 
-export type CoinId = 'bitcoin' | 'ethereum';
+// Идентификатор монеты CoinGecko: 'bitcoin', 'ethereum' или любой из поиска
+export type CoinId = string;
 
-// Chart period in days; 'max' = the whole available history from CoinGecko
-export type ChartRange = 7 | 30 | 90 | 180 | 365 | 'max';
+// Период графика в днях; 'max' убран — бесплатный API его больше не отдаёт
+export type ChartRange = 7 | 30 | 90 | 180 | 365;
+
+// Данные выбранной монеты для отображения имени
+export interface CoinMeta {
+  id: string;
+  name: string;
+  symbol: string;
+}
 
 export interface CoinQuote {
   id: CoinId;
@@ -19,7 +29,7 @@ export interface CoinChartPoint {
   price: number;
 }
 
-// stale = true: network unavailable, the last successful value is shown
+// stale = true: сеть недоступна, показано последнее успешное значение
 export interface Cached<T> {
   data: T;
   stale: boolean;
@@ -27,6 +37,7 @@ export interface Cached<T> {
 
 const BASE = 'https://api.coingecko.com/api/v3';
 const TTL_MS = 60_000;
+const SEARCH_TTL_MS = 24 * 60 * 60 * 1000; // список монет почти не меняется
 const TIMEOUT = 15_000;
 
 interface Entry {
@@ -35,9 +46,9 @@ interface Entry {
 }
 const cache = new Map<string, Entry>();
 
-const cached = async <T>(key: string, fetcher: () => Promise<T>): Promise<Cached<T>> => {
+const cached = async <T>(key: string, ttl: number, fetcher: () => Promise<T>): Promise<Cached<T>> => {
   const hit = cache.get(key);
-  if (hit && Date.now() - hit.at < TTL_MS) return { data: hit.value as T, stale: false };
+  if (hit && Date.now() - hit.at < ttl) return { data: hit.value as T, stale: false };
   try {
     const value = await fetcher();
     cache.set(key, { at: Date.now(), value });
@@ -48,11 +59,12 @@ const cached = async <T>(key: string, fetcher: () => Promise<T>): Promise<Cached
   }
 };
 
-export const fetchCoinQuotes = (): Promise<Cached<CoinQuote[]>> =>
-  cached('quotes', async () => {
-    const url = `${BASE}/simple/price?ids=bitcoin,ethereum&vs_currencies=rub,usd&include_24hr_change=true`;
+// Котировки перечисленных монет (по умолчанию — базовые две)
+export const fetchCoinQuotes = (ids: CoinId[] = ['bitcoin', 'ethereum']): Promise<Cached<CoinQuote[]>> =>
+  cached(`quotes:${ids.join(',')}`, TTL_MS, async () => {
+    const url = `${BASE}/simple/price?ids=${ids.join(',')}&vs_currencies=rub,usd&include_24hr_change=true`;
     const { data } = await axios.get<Record<string, Record<string, number>>>(url, { timeout: TIMEOUT });
-    return (['bitcoin', 'ethereum'] as CoinId[]).map((id) => ({
+    return ids.map((id) => ({
       id,
       rub: Number(data[id]?.rub) || 0,
       usd: Number(data[id]?.usd) || 0,
@@ -60,12 +72,29 @@ export const fetchCoinQuotes = (): Promise<Cached<CoinQuote[]>> =>
     }));
   });
 
-// Downsample a long series evenly to at most maxPoints points (keeps first and last).
+// Поиск монеты по названию или тикеру: «хамстер» → hamster-kombat
+export const fetchCoinSearch = async (query: string): Promise<CoinMeta[]> => {
+  const q = query.trim().toLowerCase();
+  if (q.length < 2) return [];
+  const r = await cached<CoinMeta[]>(`search:${q}`, SEARCH_TTL_MS, async () => {
+    const { data } = await axios.get<{ coins?: Array<{ id?: string; name?: string; symbol?: string }> }>(
+      `${BASE}/search?query=${encodeURIComponent(q)}`,
+      { timeout: TIMEOUT },
+    );
+    return (data.coins ?? [])
+      .filter((c): c is { id: string; name: string; symbol: string } =>
+        typeof c.id === 'string' && c.id.length > 0 && typeof c.name === 'string' && typeof c.symbol === 'string')
+      .slice(0, 8);
+  });
+  return r.data;
+};
+
+// Уплотнение длинного ряда до maxPoints точек (первая и последняя остаются).
 export const downsample = (pts: CoinChartPoint[], maxPoints: number): CoinChartPoint[] => {
   if (pts.length <= maxPoints) return pts;
   const out: CoinChartPoint[] = [];
   const step = (pts.length - 1) / (maxPoints - 1);
-  // Every bucket also contributes its minimum and maximum, so the extremes stay real
+  // Каждое ведро даёт свой минимум и максимум, чтобы экстремумы не пропадали
   for (let i = 0; i < maxPoints; i++) {
     const from = Math.round(i * step);
     const to = Math.min(Math.round((i + 1) * step), pts.length - 1);
@@ -78,20 +107,20 @@ export const downsample = (pts: CoinChartPoint[], maxPoints: number): CoinChartP
   return out;
 };
 
-// vsCurrency is the display currency of the chart: 'rub' or 'usd'
+// vsCurrency — валюта графика: 'rub' или 'usd'
 export const fetchCoinChart = (
   id: CoinId,
   days: ChartRange,
   vsCurrency: 'rub' | 'usd' = 'rub',
 ): Promise<Cached<CoinChartPoint[]>> =>
-  cached(`chart:${id}:${days}:${vsCurrency}`, async () => {
+  cached(`chart:${id}:${days}:${vsCurrency}`, TTL_MS, async () => {
     const url = `${BASE}/coins/${id}/market_chart?vs_currency=${vsCurrency}&days=${days}`;
     const { data } = await axios.get<{ prices?: Array<[number, number]> }>(url, { timeout: TIMEOUT });
     const pts = (data.prices ?? [])
       .filter(([t, price]) => Number.isFinite(t) && Number.isFinite(price) && price > 0)
       .map(([t, price]) => ({ t, price }))
       .sort((a, b) => a.t - b.t);
-    // Long ranges return thousands of points: too heavy to draw and to touch
+    // Длинные периоды дают тысячи точек: рисовать и трогать их тяжело
     return downsample(pts, 240);
   });
 

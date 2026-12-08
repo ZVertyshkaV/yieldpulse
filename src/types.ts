@@ -98,10 +98,10 @@ export interface Slice {
 
 export type Tab = 'portfolio' | 'goal' | 'analytics' | 'settings';
 
-// Chart period in days; 'all' = the whole history of the account
+// Период графика в днях; 'all' — максимум, который запрашиваем у API (5 лет)
 export type ChartPeriod = 7 | 30 | 90 | 180 | 365 | 'all';
 export const PERIOD_LIST: readonly ChartPeriod[] = [7, 30, 90, 180, 365, 'all'];
-export const periodDays = (p: ChartPeriod): number => (p === 'all' ? 0 : p);
+export const periodDays = (p: ChartPeriod): number => (p === 'all' ? 1825 : p);
 export const periodLabel = (p: ChartPeriod): string => {
   if (p === 'all') return 'всё время';
   if (p === 180) return '6 мес';
@@ -157,7 +157,8 @@ export interface Prefs {
   hideBalances: boolean;
   // Валюта крипто-котировок CoinGecko
   cryptoCurrency: 'rub' | 'usd';
-  // Порог пометки «скоро» в календаре выплат, дней
+  // Выбранные монеты сверх базовых двух: id, имя и тикер из поиска CoinGecko
+  cryptoCoins: Array<{ id: string; name: string; symbol: string }>;  // Порог пометки «скоро» в календаре выплат, дней
   calendarSoonDays: number;
   // Analytics tab opened by default
   defaultAnalyticsView: 'positions' | 'sectors' | 'income' | 'calendar';
@@ -165,8 +166,12 @@ export interface Prefs {
   defaultTab: Tab;
   // Show bond coupons in the payout calendar (in addition to dividends)
   calendarShowCoupons: boolean;
-  // Default range of the crypto chart
-  cryptoDays: 7 | 30 | 90 | 180 | 365 | 'max';
+  // Default range of the crypto chart (days=max убран: бесплатный API отдаёт 401)
+  cryptoDays: 7 | 30 | 90 | 180 | 365;
+  // Ставка НДФЛ для расчёта «нетто» в цели и прогнозе, %
+  taxRate: 13 | 15;
+  // Показывать прогноз дивидендов (по истории выплат) в календаре
+  forecastEnabled: boolean;
   // Цель пассивного дохода, ₽/год
   goalIncome: number;
   // Целевой год достижения
@@ -193,5 +198,7 @@ export interface PaymentEvent {
 }
 
 // ============================================================================
+
+// ==============================================================================
 
 // ==============================================================================

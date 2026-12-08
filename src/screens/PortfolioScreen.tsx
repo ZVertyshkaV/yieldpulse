@@ -15,7 +15,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PERIOD_LIST, type ChartPeriod, type HistoryResult, type Portfolio, type Position, periodLabel, type Prefs } from '../types';
 import { C } from '../theme';
 import { clock, fmt, money, signedPct } from '../utils/format';
-import { instrumentIcon, instrumentLabel } from '../utils/instruments';
+import { badgeText, displayName, instrumentIcon, instrumentLabel } from '../utils/instruments';
 import { HistoryChart, Pill, smoothPoints } from '../components/ui';
 import { CryptoSection } from '../components/Crypto';
 import { s } from '../styles';
@@ -63,13 +63,13 @@ const PositionRow: React.FC<{
       <View style={s.rowTop}>
         <View style={s.tickerBadge}>
           <Text style={s.tickerText} numberOfLines={1}>
-            {item.ticker.slice(0, 4)}
+            {badgeText(item)}
           </Text>
         </View>
 
         <View style={s.rowMiddle}>
           <Text style={s.rowName} numberOfLines={1}>
-            {item.name}
+            {displayName(item)}
           </Text>
           <Text style={s.rowSub} numberOfLines={1}>
             {fmt(item.quantity, digits)} шт · {money(item.currentPrice, 2, cur)} ·{' '}
@@ -202,6 +202,7 @@ export const PortfolioScreen: React.FC<Props> = ({
         demo={demo}
         currency={data.currency}
         hidden={prefs.hideBalances}
+        taxRate={prefs.taxRate}
         onBack={() => setSelected(null)}
       />
     );
@@ -275,16 +276,16 @@ export const PortfolioScreen: React.FC<Props> = ({
             {updatedAt ? `${fromCache ? 'из кэша · ' : ''}обновлено ${clock(updatedAt)}` : '—'}
           </Text>
         </View>
-        <View style={s.periodRow}>
+        <View style={s.periodRowEq}>
           {PERIODS.map((p) => (
             <Pressable
               key={p}
               onPress={() => onPeriodChange(p)}
-              style={[s.periodBtn, period === p && s.periodBtnActive]}
+              style={[s.periodEq, period === p && s.periodBtnActive]}
               accessibilityRole="button"
               accessibilityLabel={`Период: ${periodLabel(p)}`}
             >
-              <Text style={[s.periodText, period === p && s.periodTextActive]}>{periodLabel(p)}</Text>
+              <Text style={[s.periodText, period === p && s.periodTextActive]} numberOfLines={1} adjustsFontSizeToFit>{periodLabel(p)}</Text>
             </Pressable>
           ))}
         </View>
@@ -373,11 +374,20 @@ export const PortfolioScreen: React.FC<Props> = ({
         </View>
       )}
 
-      {prefs.cryptoEnabled && <CryptoSection currency={prefs.cryptoCurrency} />}
+      {prefs.cryptoEnabled && (
+        <CryptoSection
+          currency={prefs.cryptoCurrency}
+          initialDays={prefs.cryptoDays}
+          customCoins={prefs.cryptoCoins}
+          onCoinsChange={(coins) => onPrefs({ cryptoCoins: coins })}
+        />
+      )}
     </ScrollView>
   );
 };
 
 // ============================================================================
+
+// ==============================================================================
 
 // ==============================================================================

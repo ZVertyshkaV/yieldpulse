@@ -417,7 +417,8 @@ const buildPosition = (
   const figi = raw.figi || raw.instrumentUid || '';
   const rawTicker = info?.ticker || raw.ticker || '';
   const ticker = rawTicker.toUpperCase();
-  const name = info?.name || raw.name || rawTicker || figi || 'Без названия';
+  // Пустое название оставляем пустым: экран подставит читаемый вариант (displayName)
+  const name = info?.name || raw.name || '';
 
   // The ruble balance arrives as a separate position with no entry in the reference data
   const cash = isCashPosition(figi, rawTicker, name);
@@ -602,7 +603,7 @@ const fetchOperations = async (
   );
 };
 
-const fetchDailyCloses = async (
+const fetchDailyClosesOnce = async (
   token: string,
   figi: string,
   from: number,
@@ -625,6 +626,31 @@ const fetchDailyCloses = async (
 };
 
 // Runs fn for all items, with no more than limit requests in parallel
+// Диапазон дробим по году: длинные запросы (5 лет) API отклоняет, и график целиком пустой
+const CHUNK_MS = 365 * DAY_MS;
+
+const fetchOperationsChunked = async (
+  token: string,
+  accountId: string,
+  from: number,
+  to: number,
+): Promise<RawOperation[]> => {
+  const out: RawOperation[] = [];
+  for (let a = from; a < to; a += CHUNK_MS) {
+    out.push(...(await fetchOperations(token, accountId, a, Math.min(a + CHUNK_MS, to))));
+  }
+  return out;
+};
+
+const fetchDailyCloses = async (token: string, figi: string, from: number, to: number): Promise<Map<string, number>> => {
+  const all = new Map<string, number>();
+  for (let a = from; a < to; a += CHUNK_MS) {
+    const part = await fetchDailyClosesOnce(token, figi, a, Math.min(a + CHUNK_MS, to));
+    part.forEach((v, k) => all.set(k, v));
+  }
+  return all;
+};
+
 const mapLimit = async <T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> => {
   const out = new Array<R>(items.length);
   let next = 0;
@@ -646,7 +672,7 @@ export const fetchPortfolioHistory = async (
 ): Promise<HistoryResult> => {
   const now = Date.now();
   const from = now - days * DAY_MS;
-  const ops = await fetchOperations(token, accountId, from, now);
+  const ops = await fetchOperationsChunked(token, accountId, from, now);
 
   // Day grid: from the start of the period through today, inclusive
   const keys: string[] = [];
@@ -974,19 +1000,26 @@ export const fetchBondCoupons = async (token: string, figi: string, from: number
 
 // Upcoming dividends for the portfolio's shares (calendar one year ahead)
 // Upcoming payouts one year ahead: dividends on shares and coupons on bonds
+// Горизонт календаря: до конца 2035 года
+export const CALENDAR_END = Date.UTC(2035, 11, 31, 23, 59, 59);
+
+// Ближайшие выплаты до 2035 года: объявленные дивиденды по акциям и купоны по облигациям
 export const fetchUpcomingDividends = async (token: string, positions: Position[]): Promise<UpcomingDividend[]> => {
   const now = Date.now();
   const rates = await fetchRubRates(token);
   const held = positions.filter((p) => p.figi && p.quantity > 0 && !p.fxMissing);
-  // An unbounded Promise.all over all securities easily hits T-Invest API rate limits.
-  const lists = await mapLimit(held, 5, async (p) => {
+  const lists = await Promise.all(
+    held.map(async (p) => {
       const isShare = /share/i.test(p.type);
       const isBond = /bond/i.test(p.type);
       if (!isShare && !isBond) return [];
       try {
-        const items = isShare
-          ? await fetchDividends(token, p.figi, now, now + YEAR_MS)
-          : await fetchBondCoupons(token, p.figi, now, now + YEAR_MS);
+        // Один запрос на весь горизонт: API спокойно отдаёт купоны и дивиденды
+        // за годы (PositionDetail уже запрашивает так 4 года). Дробление по годам
+        // давало 10 запросов на каждую бумагу при каждом обновлении.
+        const items: PayoutItem[] = isShare
+          ? await fetchDividends(token, p.figi, now, CALENDAR_END)
+          : await fetchBondCoupons(token, p.figi, now, CALENDAR_END);
         return items
           .map((d) => {
             const rate = d.currency === 'RUB' ? 1 : rates[d.currency];
@@ -1007,8 +1040,20 @@ export const fetchUpcomingDividends = async (token: string, positions: Position[
       } catch {
         return [];
       }
-  });
-  return lists.flat().filter((d) => d.t >= now).sort((a, b) => a.t - b.t);
+    }),
+  );
+  // Границы годов могут дать одну выплату дважды — убираем дубли
+  const seen = new Set<string>();
+  return lists
+    .flat()
+    .filter((d) => d.t >= now && d.t <= CALENDAR_END)
+    .filter((d) => {
+      const key = `${d.kind}-${d.figi}-${d.t}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .sort((a, b) => a.t - b.t);
 };
 
 // Clear the instrument reference data cache (the "Clear cache" button)
@@ -1022,6 +1067,77 @@ export const clearDictionaries = async (): Promise<void> => {
   instrumentsCache.clear();
   clearBondCache();
   fxCache = null;
+};
+
+// ---------- Прогноз дивидендов по истории выплат ----------
+// Ожидаемая выплата = та же дата, что и выплата за последний год, сумма — с ростом/падением дивиденда
+// за год (не больше ±10%). Объявленные выплаты сюда не входят: если на ту же дату уже объявлено, прогноз скрывается.
+// Фундаментальные показатели (payout, EPS) пока не используются: их формат ответа API не проверен.
+export interface DividendForecast {
+  figi: string;
+  ticker: string;
+  name: string;
+  t: number;
+  perShare: number; // ожидаемая сумма на бумагу, в валюте выплаты
+  currency: string;
+  quantity: number;
+  total: number; // всего, в рублях
+  growthPct: number; // рост дивиденда за год, которым скорректирован прогноз
+}
+
+export const fetchDividendForecast = async (
+  token: string,
+  positions: Position[],
+  declared: UpcomingDividend[],
+): Promise<DividendForecast[]> => {
+  const now = Date.now();
+  const rates = await fetchRubRates(token);
+  const shares = positions.filter((p) => /share/i.test(p.type) && p.figi && p.quantity > 0 && !p.fxMissing);
+  const lists = await Promise.all(
+    shares.map(async (p) => {
+      try {
+        const hist = (await fetchDividends(token, p.figi, now - 3 * YEAR_MS, now)).filter((d) => d.t <= now);
+        const last = hist.filter((d) => d.t > now - YEAR_MS);
+        const prev = hist.filter((d) => d.t <= now - YEAR_MS && d.t > now - 2 * YEAR_MS);
+        const sumLast = last.reduce((acc, d) => acc + d.amount, 0);
+        const sumPrev = prev.reduce((acc, d) => acc + d.amount, 0);
+        const raw = sumLast > 0 && sumPrev > 0 ? sumLast / sumPrev - 1 : 0;
+        // Рост дивиденда в год ограничен ±10%: на горизонте до 2035 года иначе прогноз уходит в нереальные суммы
+        const growth = Math.max(-0.1, Math.min(0.1, raw));
+        const out: DividendForecast[] = [];
+        for (const d of last) {
+          const rate = d.currency === 'RUB' ? 1 : rates[d.currency];
+          if (!rate) continue;
+          // Та же дата в каждом следующем году до 2035, сумма растёт на growth за каждый год
+          for (let k = 1; ; k++) {
+            const dt = new Date(d.t);
+            dt.setUTCFullYear(new Date(d.t).getUTCFullYear() + k);
+            const t = dt.getTime();
+            if (t > CALENDAR_END) break;
+            if (t <= now) continue;
+            const dup = declared.some((x) => x.figi === p.figi && Math.abs(x.t - t) < 25 * DAY_MS);
+            if (dup) continue;
+            const perShare = round2(d.amount * Math.pow(1 + growth, k));
+            out.push({
+              figi: p.figi,
+              ticker: p.ticker,
+              name: p.name,
+              t,
+              perShare,
+              currency: d.currency,
+              quantity: p.quantity,
+              total: round2(perShare * p.quantity * rate),
+              growthPct: round2(growth * 100),
+            });
+          }
+        }
+        return out;
+      } catch {
+        return [];
+      }
+    }),
+  );
+  return lists.flat().filter((d) => d.t >= now && d.t <= CALENDAR_END).sort((a, b) => a.t - b.t);
 };
 
 // ---------- Bonds: maturity, coupons, accrued coupon interest ----------
@@ -1091,5 +1207,7 @@ export const fetchBondSchedule = async (
 export const clearBondCache = (): void => bondScheduleCache.clear();
 
 // ============================================================================
+
+// ==============================================================================
 
 // ==============================================================================

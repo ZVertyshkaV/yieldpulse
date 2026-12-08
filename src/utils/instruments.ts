@@ -74,6 +74,29 @@ export const isDerivative = (type?: string): boolean => {
 
 // Признак денежной позиции, которой нет в справочниках валют.
 // Пример из реального портфеля: figi=RUB000UTSTOM, ticker=RUB000UTSTOM — остаток рублей.
+// Похоже ли строка на технический код (ISIN, FIGI, RUB000…), а не на название для человека
+export const looksLikeCode = (x: string): boolean => /^[A-Z0-9_]{8,}$/.test(x) && /\d/.test(x);
+
+type NamedInstrument = { name?: string; ticker?: string; type?: string; figi?: string };
+
+// Понятное название для показа: компания/фонд/облигация, а не RUB000UTSTOM или RU000A10GDN2
+export const displayName = (p: NamedInstrument): string => {
+  if (isCashPosition(p.figi, p.ticker, p.name)) return 'Рубли';
+  const name = (p.name ?? '').trim();
+  if (name && name !== p.ticker && !looksLikeCode(name)) return name;
+  const ticker = (p.ticker ?? '').trim();
+  if (ticker && !looksLikeCode(ticker)) return ticker;
+  return instrumentLabel(p.type ?? '');
+};
+
+// Короткая метка в квадрате слева: тикер, если он читаемый, иначе первые буквы названия
+export const badgeText = (p: NamedInstrument): string => {
+  if (isCashPosition(p.figi, p.ticker, p.name)) return '₽';
+  const t = (p.ticker ?? '').trim();
+  if (t && !looksLikeCode(t)) return t.slice(0, 4);
+  return displayName(p).slice(0, 2).toUpperCase();
+};
+
 export const isCashPosition = (figi?: string, ticker?: string, name?: string): boolean => {
   const f = (figi || '').toUpperCase();
   const t = (ticker || '').toUpperCase();
@@ -99,5 +122,7 @@ export const instrumentColor = (type?: string, fallback = '#8B95A5'): string =>
   SECTOR_COLORS[instrumentKind(type)] ?? fallback;
 
 // ============================================================================
+
+// ==============================================================================
 
 // ==============================================================================

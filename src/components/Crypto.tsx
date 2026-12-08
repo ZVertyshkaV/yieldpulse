@@ -1,8 +1,9 @@
 
-// "Cryptocurrencies" block: BTC and ETH in the selected currency, an interactive chart
-// with price labels for 7 days up to the whole history. Source text goes to the bottom.
-import React, { useEffect, useState } from 'react';
-import { GestureResponderEvent, Pressable, Text, useWindowDimensions, View } from 'react-native';
+// Блок «Криптовалюты»: базовые Bitcoin и Ethereum плюс любые монеты из поиска
+// CoinGecko (например, Hamster Kombat), интерактивный график с ценой под пальцем.
+// Справочный текст — внизу блока.
+import React, { useEffect, useRef, useState } from 'react';
+import { GestureResponderEvent, Pressable, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import Svg, { Circle, Defs, LinearGradient, Path, Stop, Text as SvgText } from 'react-native-svg';
 
 import {
@@ -10,9 +11,11 @@ import {
   type ChartRange,
   type CoinChartPoint,
   type CoinId,
+  type CoinMeta,
   type CoinQuote,
   fetchCoinChart,
   fetchCoinQuotes,
+  fetchCoinSearch,
 } from '../api/crypto';
 import { C } from '../theme';
 import { s } from '../styles';
@@ -20,21 +23,30 @@ import { money, moneyShort, signedPct } from '../utils/format';
 import { Pill } from './ui';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const NAMES: Record<CoinId, string> = { bitcoin: 'Bitcoin · BTC', ethereum: 'Ethereum · ETH' };
+const MAX_CUSTOM = 8; // больше карточек котировок не влезает по смыслу
+const BASE_COINS: CoinMeta[] = [
+  { id: 'bitcoin', name: 'Bitcoin', symbol: 'BTC' },
+  { id: 'ethereum', name: 'Ethereum', symbol: 'ETH' },
+];
 const RANGES: Array<{ v: ChartRange; label: string; days: number }> = [
   { v: 7, label: '7 д', days: 7 },
   { v: 30, label: '30 д', days: 30 },
   { v: 90, label: '90 д', days: 90 },
   { v: 180, label: '6 мес', days: 180 },
   { v: 365, label: '1 год', days: 365 },
-  { v: 'max', label: 'Всё', days: 0 },
 ];
 
 export type CryptoCurrency = 'rub' | 'usd';
 const CURRENCY_CODE: Record<CryptoCurrency, string> = { rub: 'RUB', usd: 'USD' };
 const CURRENCY_WORD: Record<CryptoCurrency, string> = { rub: 'в ₽', usd: 'в $' };
 
-// Change over the last ms milliseconds based on chart points; 0 ms = the whole series
+// Подпись монеты: «Bitcoin · BTC» или, если меты нет, сам id
+const coinTitle = (id: CoinId, metas: CoinMeta[]): string => {
+  const m = metas.find((x) => x.id === id);
+  return m ? `${m.name} · ${m.symbol.toUpperCase()}` : id;
+};
+
+// Change over the last ms milliseconds based on chart points
 const changeSince = (pts: CoinChartPoint[], ms: number): number | null => {
   if (pts.length < 2) return null;
   const last = pts[pts.length - 1];
@@ -64,6 +76,9 @@ const CryptoChart: React.FC<{
 }> = ({ points, width, height, currency, onHover }) => {
   const [active, setActive] = useState<number | null>(null);
   const code = CURRENCY_CODE[currency];
+  // Палец должен пройти 10 px, чтобы курсор перешёл на соседнюю точку:
+  // без этого подпись цены дёргается на каждом пикселе движения
+  const lastXRef = useRef<number | null>(null);
   // The point under the finger goes up to the header; the effect must sit before any early return
   const activePoint = active !== null && active < points.length ? points[active] : null;
   React.useEffect(() => {
@@ -118,8 +133,18 @@ const CryptoChart: React.FC<{
     for (let i = 1; i < points.length; i++) if (Math.abs(points[i].t - t) < Math.abs(points[best].t - t)) best = i;
     return best;
   };
-  const track = (e: GestureResponderEvent) => setActive(indexAt(e.nativeEvent.locationX));
-  const clear = () => setActive(null);
+  const track = (e: GestureResponderEvent) => {
+    const x = e.nativeEvent.locationX;
+    const prevX = lastXRef.current;
+    // Курсор обновляется не чаще, чем раз в 10 px пути пальца
+    if (prevX !== null && Math.abs(x - prevX) < 10) return;
+    lastXRef.current = x;
+    setActive(indexAt(x));
+  };
+  const clear = () => {
+    lastXRef.current = null;
+    setActive(null);
+  };
 
   const cur = points[lastIdx];
   const act = active !== null ? points[active] : null;
@@ -190,21 +215,38 @@ const CryptoChart: React.FC<{
   );
 };
 
-export const CryptoSection: React.FC<{ currency: CryptoCurrency }> = ({ currency }) => {
+export const CryptoSection: React.FC<{
+  currency: CryptoCurrency;
+  initialDays?: ChartRange;
+  // Свои монеты из настроек и их изменение (добавление/удаление)
+  customCoins?: CoinMeta[];
+  onCoinsChange?: (coins: CoinMeta[]) => void;
+}> = ({ currency, initialDays, customCoins = [], onCoinsChange }) => {
   const { width } = useWindowDimensions();
   const [quotes, setQuotes] = useState<Cached<CoinQuote[]> | null>(null);
   const [quotesError, setQuotesError] = useState(false);
   const [coin, setCoin] = useState<CoinId>('bitcoin');
-  const [range, setRange] = useState<ChartRange>(365);
+  const [range, setRange] = useState<ChartRange>(initialDays ?? 365);
   const [chart, setChart] = useState<Cached<CoinChartPoint[]> | null>(null);
   const [chartError, setChartError] = useState(false);
   const [hover, setHover] = useState<CoinChartPoint | null>(null);
 
+  // Поиск монеты: строка ввода, результаты, признак открытого поиска
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const [found, setFound] = useState<CoinMeta[] | null>(null);
+  const [searchBusy, setSearchBusy] = useState(false);
+  const [searchError, setSearchError] = useState(false);
+
+  // Все известные монеты: базовые + выбранные пользователем
+  const metas: CoinMeta[] = [...BASE_COINS, ...customCoins.filter((c) => !BASE_COINS.some((b) => b.id === c.id))];
+
   // Quotes: at once and then every 60 seconds (fetchCoinQuotes caches for 60 seconds too)
   useEffect(() => {
     let cancelled = false;
+    const ids = metas.map((m) => m.id);
     const run = () => {
-      fetchCoinQuotes()
+      fetchCoinQuotes(ids)
         .then((r) => {
           if (cancelled) return;
           setQuotes(r);
@@ -220,7 +262,9 @@ export const CryptoSection: React.FC<{ currency: CryptoCurrency }> = ({ currency
       cancelled = true;
       clearInterval(id);
     };
-  }, []);
+    // metas пересобирается при каждом рендере — зависим только от списка id
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [customCoins.map((c) => c.id).join(',')]);
 
   // Chart of the selected coin, range and currency
   useEffect(() => {
@@ -240,7 +284,59 @@ export const CryptoSection: React.FC<{ currency: CryptoCurrency }> = ({ currency
     };
   }, [coin, range, currency]);
 
-  const days = RANGES.find((r) => r.v === range)?.days ?? 0;
+  // Поиск с задержкой: не стучимся в API на каждой букве
+  useEffect(() => {
+    const q = query.trim();
+    if (!searchOpen || q.length < 2) {
+      setFound(null);
+      setSearchError(false);
+      return;
+    }
+    let cancelled = false;
+    setSearchBusy(true);
+    setSearchError(false);
+    const t = setTimeout(() => {
+      fetchCoinSearch(q)
+        .then((r) => {
+          if (!cancelled) setFound(r);
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setFound(null);
+            setSearchError(true);
+          }
+        })
+        .finally(() => {
+          if (!cancelled) setSearchBusy(false);
+        });
+    }, 450);
+    return () => {
+      cancelled = true;
+      clearTimeout(t);
+    };
+  }, [query, searchOpen]);
+
+  const addCoin = (m: CoinMeta) => {
+    if (metas.some((x) => x.id === m.id)) {
+      setCoin(m.id);
+      setSearchOpen(false);
+      setQuery('');
+      return;
+    }
+    if (customCoins.length >= MAX_CUSTOM) return;
+    onCoinsChange?.([...customCoins, m]);
+    setCoin(m.id);
+    setSearchOpen(false);
+    setQuery('');
+    setFound(null);
+  };
+
+  const removeCoin = (id: CoinId) => {
+    onCoinsChange?.(customCoins.filter((c) => c.id !== id));
+    if (coin === id) setCoin('bitcoin');
+  };
+
+  const days = RANGES.find((r) => r.v === range)?.days ?? 365;
   const pts = chart?.data ?? [];
   const change = pts.length > 1 ? changeSince(pts, days * DAY_MS) : null;
   const chartWidth = Math.max(width - 64, 100);
@@ -250,7 +346,7 @@ export const CryptoSection: React.FC<{ currency: CryptoCurrency }> = ({ currency
   const secondary = (q: CoinQuote) => (currency === 'usd' ? money(q.rub, 0, 'RUB') : money(q.usd, 2, 'USD'));
 
   const changeColor = change === null ? C.dim : change >= 0 ? C.green : C.red;
-  const rangeLabel = range === 'max' ? 'всё время' : days >= 365 ? `${days / 365} год` : `${days} дней`;
+  const rangeLabel = days >= 365 ? '1 год' : `${days} дней`;
 
   return (
     <>
@@ -265,6 +361,7 @@ export const CryptoSection: React.FC<{ currency: CryptoCurrency }> = ({ currency
           <View style={s.statRow}>
             {quotes.data.map((q) => {
               const on = q.id === coin;
+              const removable = !BASE_COINS.some((b) => b.id === q.id);
               return (
                 <Pressable
                   key={q.id}
@@ -272,8 +369,17 @@ export const CryptoSection: React.FC<{ currency: CryptoCurrency }> = ({ currency
                   style={[s.card, s.statCard, on && { borderColor: C.accent }]}
                   accessibilityRole="button"
                 >
-                  <Text style={s.statLabel}>{NAMES[q.id]}</Text>
-                  <Text style={s.statValue} numberOfLines={1} adjustsFontSizeToFit>
+                  <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                    <Text style={[s.statLabel, { flex: 1, marginBottom: 0 }]} numberOfLines={1}>
+                      {coinTitle(q.id, metas)}
+                    </Text>
+                    {removable && onCoinsChange && (
+                      <Pressable onPress={() => removeCoin(q.id)} hitSlop={8} accessibilityRole="button" accessibilityLabel={`Убрать ${q.id}`}>
+                        <Text style={{ color: C.dim, fontSize: 15, paddingHorizontal: 2 }}>✕</Text>
+                      </Pressable>
+                    )}
+                  </View>
+                  <Text style={[s.statValue, { marginTop: 6 }]} numberOfLines={1} adjustsFontSizeToFit>
                     {main(q)}
                   </Text>
                   <Text style={[s.statHint, { marginTop: 4 }]}>{secondary(q)}</Text>
@@ -287,9 +393,57 @@ export const CryptoSection: React.FC<{ currency: CryptoCurrency }> = ({ currency
         </>
       )}
 
-      <View style={s.chartCard}>
+      {/* Добавление любой монеты через поиск CoinGecko */}
+      {!searchOpen ? (
+        <Pressable onPress={() => setSearchOpen(true)} style={[s.chipBtn, { alignSelf: 'flex-start', marginTop: 8 }]} accessibilityRole="button">
+          <Text style={s.chipText}>＋ Добавить монету</Text>
+        </Pressable>
+      ) : (
+        <View style={[s.card, { marginTop: 8 }]}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <TextInput
+              style={[s.input, { flex: 1, marginBottom: 0 }]}
+              value={query}
+              onChangeText={setQuery}
+              placeholder="Название или тикер, например hamster"
+              placeholderTextColor={C.dim}
+              autoFocus
+              accessibilityLabel="Поиск монеты"
+            />
+            <Pressable onPress={() => { setSearchOpen(false); setQuery(''); }} hitSlop={8} accessibilityRole="button">
+              <Text style={{ color: C.dim, fontSize: 15 }}>✕</Text>
+            </Pressable>
+          </View>
+          {searchBusy && <Text style={s.emptyHint}>Ищем…</Text>}
+          {!searchBusy && searchError && <Text style={s.emptyHint}>Поиск не удался: нет сети</Text>}
+          {!searchBusy && !searchError && found !== null && found.length === 0 && query.trim().length >= 2 && (
+            <Text style={s.emptyHint}>Ничего не найдено</Text>
+          )}
+          {!searchBusy && found && found.length > 0 && (
+            <View style={{ marginTop: 6 }}>
+              {found.map((m) => (
+                <Pressable
+                  key={m.id}
+                  onPress={() => addCoin(m)}
+                  style={[s.infoRow, { paddingVertical: 9 }]}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Добавить ${m.name}`}
+                >
+                  <Text style={s.infoKey} numberOfLines={1}>
+                    {m.name} · {m.symbol.toUpperCase()}
+                  </Text>
+                  <Text style={[s.infoVal, { color: C.accent }]}>добавить</Text>
+                </Pressable>
+              ))}
+            </View>
+          )}
+          {customCoins.length >= MAX_CUSTOM && <Text style={s.emptyHint}>Максимум {MAX_CUSTOM} своих монет</Text>}
+        </View>
+      )}
+
+      <View style={[s.chartCard, { marginTop: 10 }]}>
         {/* Header: date and price under the finger, otherwise the change over the range */}
-        <Text style={s.axisText}>{NAMES[coin]} · {rangeLabel} · {CURRENCY_WORD[currency]}{chart?.stale ? ' · данные устарели' : ''}</Text>
+        <Text style={s.axisText}>{coinTitle(coin, metas)} · {rangeLabel} · {CURRENCY_WORD[currency]}{chart?.stale ? ' · данные устарели' : ''}</Text>
         {hover ? (
           <Text style={{ color: C.text, fontSize: 16, fontWeight: '800', marginTop: 4 }}>
             {money(hover.price, 0, CURRENCY_CODE[currency])}
@@ -314,15 +468,15 @@ export const CryptoSection: React.FC<{ currency: CryptoCurrency }> = ({ currency
         </View>
         <Text style={[s.axisText, { marginTop: 4 }]}>Проведите пальцем по графику — покажем цену на эту дату</Text>
 
-        <View style={s.periodRow}>
+        <View style={s.periodRowEq}>
           {RANGES.map((r) => (
             <Pressable
               key={String(r.v)}
               onPress={() => setRange(r.v)}
-              style={[s.periodBtn, range === r.v && s.periodBtnActive]}
+              style={[s.periodEq, range === r.v && s.periodBtnActive]}
               accessibilityRole="button"
             >
-              <Text style={[s.periodText, range === r.v && s.periodTextActive]}>{r.label}</Text>
+              <Text style={[s.periodText, range === r.v && s.periodTextActive]} numberOfLines={1} adjustsFontSizeToFit>{r.label}</Text>
             </Pressable>
           ))}
         </View>

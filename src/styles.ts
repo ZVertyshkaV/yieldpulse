@@ -63,6 +63,37 @@ const build = () => StyleSheet.create({
   periodBtnActive: { backgroundColor: C.accentSoft, borderColor: C.accent },
   periodText: { color: C.dim, fontSize: 13, fontWeight: '600' },
   periodTextActive: { color: C.accent },
+  // Ряд периодов: все кнопки одинаковой ширины и в одну строку
+  periodRowEq: { flexDirection: 'row', gap: 6, marginTop: 12 },
+  // Ряд с переносом на новые строки (много коротких кнопок, например годы цели)
+  periodRowWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 12 },
+  periodEq: {
+    flex: 1,
+    minWidth: 0,
+    minHeight: 44,
+    paddingVertical: 11,
+    paddingHorizontal: 2,
+    borderRadius: 10,
+    backgroundColor: C.card2,
+    borderWidth: 1,
+    borderColor: C.line,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  // Кнопка в переносящемся ряду: треть ширины, растягивается до ровной строки
+  periodThird: {
+    flex: 1,
+    minWidth: '30.5%',
+    minHeight: 44,
+    paddingVertical: 11,
+    paddingHorizontal: 4,
+    borderRadius: 10,
+    backgroundColor: C.card2,
+    borderWidth: 1,
+    borderColor: C.line,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
 
   sectionHead: {
     flexDirection: 'row',
@@ -220,8 +251,9 @@ const build = () => StyleSheet.create({
   tabSafe: { backgroundColor: C.card, borderTopWidth: 1, borderTopColor: C.line },
   tabBar: { flexDirection: 'row', paddingTop: 6, paddingBottom: 4 },
   // Кнопка нижней навигации должна быть не меньше 44×44 в высоту.
-  tabItem: { flex: 1, minHeight: 56, alignItems: 'center', justifyContent: 'center', paddingVertical: 6 },
-  tabIcon: { fontSize: 20, color: C.dim, marginBottom: 2 },
+  tabItem: { flex: 1, height: 58, alignItems: 'center', justifyContent: 'center' },
+  // Иконка в одной и той же коробке, чтобы разные глифы не меняли размер кнопки
+  tabIcon: { width: 28, height: 24, lineHeight: 24, fontSize: 18, textAlign: 'center', textAlignVertical: 'center', color: C.dim },
   tabLabel: { fontSize: 12, color: C.dim, fontWeight: '600' },
 });
 
@@ -247,5 +279,7 @@ export const applyTheme = (dark: boolean, accent: string, textScale: number, gla
 };
 
 // ============================================================================
+
+// ==============================================================================
 
 // ==============================================================================

@@ -1,6 +1,6 @@
 
 // Небольшие переиспользуемые компоненты интерфейса
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   GestureResponderEvent,
   PanResponder,
@@ -168,6 +168,9 @@ export const HistoryChart: React.FC<{
   const [active, setActive] = useState<number | null>(null);
   const [range, setRange] = useState<[number, number] | null>(null);
   const n = points.length;
+  // Последняя X-координата пальца: курсор обновляется не чаще, чем раз в 10 px пути,
+  // иначе подпись даты и цены дёргается на каждом пикселе движения
+  const lastXRef = useRef<number | null>(null);
 
   const pan = useMemo(() => {
     const track = (e: GestureResponderEvent) => {
@@ -177,8 +180,15 @@ export const HistoryChart: React.FC<{
         const b = indexAt(ts[1].locationX, width, n);
         setRange([Math.min(a, b), Math.max(a, b)]);
         setActive(null);
-      } else if (ts.length === 1) {
-        setActive(indexAt(ts[0].locationX, width, n));
+        lastXRef.current = null;
+      } else if (ts.length === 1 && n > 1 && width > 0) {
+        const x = ts[0].locationX;
+        const prevX = lastXRef.current;
+        // Пока палец не прошёл 10 px — оставляем прежнюю точку
+        if (prevX !== null && Math.abs(x - prevX) < 10) return;
+        lastXRef.current = x;
+        const next = Math.min(Math.max(Math.round((x / width) * (n - 1)), 0), n - 1);
+        setActive(next);
       }
     };
     return PanResponder.create({
@@ -297,5 +307,7 @@ const s = StyleSheet.create({
 });
 
 // ============================================================================
+
+// ==============================================================================
 
 // ==============================================================================

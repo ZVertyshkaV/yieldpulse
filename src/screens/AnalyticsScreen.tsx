@@ -4,12 +4,12 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import type { IncomeSummary, UpcomingDividend } from '../api/client';
+import type { DividendForecast, IncomeSummary, UpcomingDividend } from '../api/client';
 import type { Portfolio, Position, Prefs, Slice } from '../types';
 import { C, PALETTE } from '../theme';
 import { daysPhrase, fmt, money, signedPct } from '../utils/format';
 import { Donut } from '../components/ui';
-import { isCashPosition } from '../utils/instruments';
+import { displayName, isCashPosition } from '../utils/instruments';
 import { s } from '../styles';
 import { DISCLAIMER_SHORT } from '../legal';
 
@@ -64,7 +64,7 @@ const PositionCard: React.FC<{ title: string; item: Position | null }> = ({ titl
       <Text style={s.statLabel}>{title}</Text>
       <View style={s.bestRow}>
         <Text style={s.bestName} numberOfLines={1}>
-          {item.ticker} · {item.name}
+          {displayName(item)}
         </Text>
         <Text style={[s.bestPct, { color: item.yieldPercent >= 0 ? C.green : C.red }]}>
           {signedPct(item.yieldPercent)}
@@ -87,10 +87,11 @@ type Props = {
   income: IncomeSummary | null;
   incomeLoading: boolean;
   upcoming: UpcomingDividend[] | null; // null — календарь ещё грузится
+  forecast: DividendForecast[] | null; // прогноз по истории выплат; null — ещё считается
   prefs: Prefs;
 };
 
-export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoading, upcoming, prefs }) => {
+export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoading, upcoming, forecast, prefs }) => {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const donutSize = Math.max(Math.min(width - 48, 220), 140);
@@ -105,12 +106,52 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
   );
 
   // Календарь — только дивиденды по акциям; купоны видны на вкладке «Цель»
-  const dividendsOnly = useMemo(() => (upcoming === null ? null : upcoming.filter((d) => d.kind === 'dividend')), [upcoming]);
+
+  // Объявленные выплаты и прогноз в одном списке по дате
+  const calendarRows = useMemo(() => {
+    if (upcoming === null || forecast === null) return null;
+    const declaredSource = upcoming.filter(
+      (d) => d.kind === 'dividend' || (d.kind === 'coupon' && prefs.calendarShowCoupons),
+    );
+    const declaredRows = declaredSource.map((d) => ({
+      key: `d-${d.figi}-${d.t}`,
+      t: d.t,
+      ticker: d.ticker,
+      name: d.name,
+      total: d.total,
+      perShare: d.perShare,
+      currency: d.currency,
+      quantity: d.quantity,
+      isForecast: false,
+    }));
+    const forecastRows = (prefs.forecastEnabled ? forecast : []).map((f) => ({
+      key: `f-${f.figi}-${f.t}`,
+      t: f.t,
+      ticker: f.ticker,
+      name: f.name,
+      total: f.total,
+      perShare: f.perShare,
+      currency: f.currency,
+      quantity: f.quantity,
+      isForecast: true,
+    }));
+    return [...declaredRows, ...forecastRows].sort((a, b) => a.t - b.t);
+  }, [upcoming, forecast, prefs.calendarShowCoupons, prefs.forecastEnabled]);
+
+  // Сумма выплат по каждому году календаря (в рублях, до налога)
+  const yearTotals = useMemo(() => {
+    const m = new Map<number, number>();
+    for (const r of calendarRows ?? []) {
+      const y = new Date(r.t).getFullYear();
+      m.set(y, (m.get(y) ?? 0) + r.total);
+    }
+    return m;
+  }, [calendarRows]);
 
   const positionSlices: Slice[] = useMemo(() => {
     const head = sorted.slice(0, 6);
     const tail = sorted.slice(6).reduce((acc, p) => acc + p.totalValue, 0);
-    const base = head.map((p, i) => ({ label: p.ticker, value: p.totalValue, color: PALETTE[i % PALETTE.length] }));
+    const base = head.map((p, i) => ({ label: displayName(p), value: p.totalValue, color: PALETTE[i % PALETTE.length] }));
     return tail > 0 ? [...base, { label: 'Прочее', value: tail, color: C.grey }] : base;
   }, [sorted]);
 
@@ -178,7 +219,7 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
         </View>
       </View>
 
-      <View style={s.periodRow}>
+      <View style={s.periodRowEq}>
         {VIEWS.map((x) => (
           <Pressable
             key={x.v}
@@ -186,10 +227,10 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
               setView(x.v);
               setPicked(null);
             }}
-            style={[s.periodBtn, view === x.v && s.periodBtnActive]}
+            style={[s.periodEq, view === x.v && s.periodBtnActive]}
             accessibilityRole="button"
           >
-            <Text style={[s.periodText, view === x.v && s.periodTextActive]}>{x.label}</Text>
+            <Text style={[s.periodText, view === x.v && s.periodTextActive]} numberOfLines={1} adjustsFontSizeToFit>{x.label}</Text>
           </Pressable>
         ))}
       </View>
@@ -267,32 +308,47 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
 
       {view === 'calendar' && (
         <View style={{ marginTop: 12 }}>
-          <Text style={s.sectionTitle}>Дивиденды по вашим акциям</Text>
+          <Text style={s.sectionTitle}>Календарь выплат</Text>
           {demo ? (
             <View style={s.card}>
               <Text style={s.emptyHint}>Календарь доступен после подключения токена</Text>
             </View>
-          ) : dividendsOnly === null ? (
+          ) : calendarRows === null ? (
             <View style={s.card}>
               <Text style={s.emptyHint}>Загружаем календарь выплат…</Text>
             </View>
-          ) : dividendsOnly.length === 0 ? (
+          ) : calendarRows.length === 0 ? (
             <View style={s.card}>
               <Text style={s.emptyHint}>
                 В ближайший год по вашим акциям выплат в данных API не найдено
               </Text>
             </View>
           ) : (
-            dividendsOnly.map((d, i) => {
+            calendarRows.map((d, idx) => {
               const days = Math.max(0, calendarDaysUntil(d.t));
               const soon = days <= prefs.calendarSoonDays;
+              const year = new Date(d.t).getFullYear();
+              const newYear = idx === 0 || new Date(calendarRows[idx - 1].t).getFullYear() !== year;
               return (
-                <View key={`${d.figi}-${d.t}-${i}`} style={[s.card, soon && { borderColor: C.accent }]}>
+                <React.Fragment key={d.key}>
+                {newYear && (
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: idx === 0 ? 0 : 12 }}>
+                    <Text style={s.sectionTitle}>{year}</Text>
+                    <Text style={[s.sectionSub, { marginTop: 14 }]}>
+                      {hidden ? '•••••' : money(yearTotals.get(year) ?? 0, 0, 'RUB')}
+                    </Text>
+                  </View>
+                )}
+                <View style={[s.card, !d.isForecast && soon && { borderColor: C.accent }]}>
                   <View style={s.bestRow}>
                     <Text style={s.bestName} numberOfLines={1}>
-                      {d.ticker} · {d.name}
+                      {displayName({ name: d.name, ticker: d.ticker })}
                     </Text>
-                    {soon && <Text style={{ color: C.accent, fontWeight: '800', fontSize: 12 }}>скоро</Text>}
+                    {d.isForecast ? (
+                      <Text style={{ color: C.dim, fontWeight: '700', fontSize: 12 }}>прогноз</Text>
+                    ) : (
+                      soon && <Text style={{ color: C.accent, fontWeight: '800', fontSize: 12 }}>скоро</Text>
+                    )}
                   </View>
                   <View style={s.infoRow}>
                     <Text style={s.infoKey}>{dmy(d.t)} · {daysPhrase(days)}</Text>
@@ -301,11 +357,14 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
                     </Text>
                   </View>
                 </View>
+                </React.Fragment>
               );
             })
           )}
           <Text style={s.footer}>
-            Даты и суммы по данным API Т-Инвестиций. Налог на дивиденды удерживается брокером.
+            Календарь до 2035 года. Объявленные выплаты — по данным API Т-Инвестиций. «Прогноз» — ожидаемая выплата:
+            та же дата, что и год назад, сумма растёт не быстрее 10% в год. Это не обещание выплаты.
+            Налог на дивиденды удерживается брокером.
           </Text>
         </View>
       )}
@@ -334,5 +393,7 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
 };
 
 // ============================================================================
+
+// ==============================================================================
 
 // ==============================================================================

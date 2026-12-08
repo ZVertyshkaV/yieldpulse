@@ -44,10 +44,13 @@ export const DEFAULT_PREFS: Prefs = {
   refreshIntervalSec: 60,
   hideBalances: false,
   cryptoCurrency: 'rub',
+  cryptoCoins: [],
   calendarSoonDays: 14,
   defaultAnalyticsView: 'positions',
   defaultTab: 'portfolio',
   calendarShowCoupons: true,
+  taxRate: 13,
+  forecastEnabled: true,
   cryptoDays: 365,
   goalIncome: 50000,
   goalYear: new Date().getFullYear() + 5,
@@ -62,7 +65,7 @@ const VALID_TEXT_SIZES = ['small', 'normal', 'large'] as const;
 const VALID_SORT = ['value', 'yield', 'name', 'type'] as const;
 const VALID_PROFIT_FILTER = ['all', 'profit', 'loss'] as const;
 const VALID_PERIODS = [7, 30, 90, 180, 365, 'all'] as const;
-const VALID_CRYPTO_DAYS = [7, 30, 90, 180, 365, 'max'] as const;
+const VALID_CRYPTO_DAYS = [7, 30, 90, 180, 365] as const;
 const VALID_REFRESH = [30, 60, 120] as const;
 const VALID_CRYPTO_CURRENCIES = ['rub', 'usd'] as const;
 const VALID_SOON_DAYS = [7, 14, 30] as const;
@@ -107,7 +110,21 @@ export const loadPrefs = async (): Promise<Prefs> => {
     merged.defaultAnalyticsView = oneOf(merged.defaultAnalyticsView, VALID_ANALYTICS_VIEWS, 'positions');
     merged.defaultTab = oneOf(merged.defaultTab, VALID_TABS as readonly Tab[], 'portfolio');
     merged.calendarShowCoupons = merged.calendarShowCoupons !== false;
+    merged.taxRate = merged.taxRate === 15 ? 15 : 13;
+    merged.forecastEnabled = merged.forecastEnabled !== false;
     merged.cryptoDays = oneOf(merged.cryptoDays, VALID_CRYPTO_DAYS, 365);
+    // Свои монеты: чистим от мусора, не больше 8 штук
+    merged.cryptoCoins = Array.isArray(merged.cryptoCoins)
+      ? merged.cryptoCoins
+          .filter(
+            (c): c is { id: string; name: string; symbol: string } =>
+              !!c &&
+              typeof c.id === 'string' && c.id.length > 0 && c.id.length < 64 &&
+              typeof c.name === 'string' && c.name.length < 64 &&
+              typeof c.symbol === 'string' && c.symbol.length < 16,
+          )
+          .slice(0, 8)
+      : [];
     merged.hideBelow = Number.isFinite(merged.hideBelow) ? Math.max(0, merged.hideBelow) : 0;
     merged.goalIncome = Number.isFinite(merged.goalIncome) && merged.goalIncome > 0 ? merged.goalIncome : 50000;
     merged.goalYear = Number.isFinite(merged.goalYear) ? merged.goalYear : new Date().getFullYear() + 5;
@@ -178,5 +195,7 @@ export const clearAll = async (): Promise<void> => {
 };
 
 // ============================================================================
+
+// ==============================================================================
 
 // ==============================================================================
