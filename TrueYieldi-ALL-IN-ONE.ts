@@ -2215,6 +2215,10 @@ const build = () => StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  // Оценка приложения: ряд звёзд 1–5
+  starRow: { flexDirection: 'row', gap: 10, marginTop: 12 },
+  star: { fontSize: 34, lineHeight: 40, color: C.dim },
+  starOn: { color: C.accent },
 
   sectionHead: {
     flexDirection: 'row',
@@ -3545,6 +3549,7 @@ import { C, ACCENTS } from '../theme';
 import { s } from '../styles';
 import { dateTime } from '../utils/format';
 import { Dialog, LegalModal, type DialogButton } from '../components/Dialog';
+import { FeedbackCard } from '../components/Feedback';
 import { PRIVACY_TEXT, PRIVACY_TITLE, SUPPORT_EMAIL, TERMS_TEXT, TERMS_TITLE } from '../legal';
 import {
   APK_URL,
@@ -4107,6 +4112,9 @@ export const SettingsScreen: React.FC<Props> = ({
               : 'Проверка выполняется автоматически при открытии настроек.'}
         </Text>
       </View>
+
+      <Text style={s.sectionTitle}>Отзыв</Text>
+      <FeedbackCard />
 
       <Text style={s.sectionTitle}>О приложении</Text>
       <View style={s.card}>

@@ -94,6 +94,10 @@ const build = () => StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  // Оценка приложения: ряд звёзд 1–5
+  starRow: { flexDirection: 'row', gap: 10, marginTop: 12 },
+  star: { fontSize: 34, lineHeight: 40, color: C.dim },
+  starOn: { color: C.accent },
 
   sectionHead: {
     flexDirection: 'row',

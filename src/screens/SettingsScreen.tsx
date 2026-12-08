@@ -18,6 +18,7 @@ import { C, ACCENTS } from '../theme';
 import { s } from '../styles';
 import { dateTime } from '../utils/format';
 import { Dialog, LegalModal, type DialogButton } from '../components/Dialog';
+import { FeedbackCard } from '../components/Feedback';
 import { PRIVACY_TEXT, PRIVACY_TITLE, SUPPORT_EMAIL, TERMS_TEXT, TERMS_TITLE } from '../legal';
 import {
   APK_URL,
@@ -580,6 +581,9 @@ export const SettingsScreen: React.FC<Props> = ({
               : 'Проверка выполняется автоматически при открытии настроек.'}
         </Text>
       </View>
+
+      <Text style={s.sectionTitle}>Отзыв</Text>
+      <FeedbackCard />
 
       <Text style={s.sectionTitle}>О приложении</Text>
       <View style={s.card}>
