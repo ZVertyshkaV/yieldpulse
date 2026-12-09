@@ -1,14 +1,15 @@
-# True Yieldi - Android portfolio app (AI context)
+# True Yieldi - YIELDPR (AI context)
 
-True Yieldi - android app for T-Invest portfolio tracking. Analytics, dividend calendar, crypto, goal-tracking. React Native / expo. TypeScript.
+True Yieldi - Android portfolio app for T-Invest portfolio tracking. React Native / expo. TypeScript.
 
 User: ZVertyshkaV
-App repo: `yieldpuls` (private)
-Build repo: `trueyieldi-releases` (public)
+App repo: `yieldpuls` (private, main)
+Build Repo: `trueyieldi-releases` (public)
 Build: Expo Managed Workflow (.github/workflows/release-apk.yml)
-ARCHITECTURE: clean feature branches, versioning semver
-BANC: RUB
+ARCHITECTURE: clean, feature branches, semver
+BANK: RUB
 
 URL Releases: https://github.com/ZVertyshkaV/trueyieldi-releases/releases
 
-ARTICLE STCKUENT: I fall for the model of a substantial file in the repo. CHUNK DTE to SiNL MANAL.
+For AI: This is the SOURCE REPO. All code here. STATIC release page is `trueyieldi-releases`. No code in releases.
+
