@@ -3,7 +3,7 @@
 // it reaches the wanted amount. Large controls, clear blocks and honest captions.
 import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, Text, TextInput, useWindowDimensions, View } from 'react-native';
-import Svg, { Circle, Line, Path, Text as SvgText } from 'react-native-svg';
+import Svg, { Circle, Defs, LinearGradient, Line, Path, Stop, Text as SvgText } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { IncomeSummary } from '../api/client';
@@ -122,8 +122,17 @@ const ForecastChart: React.FC<{ plan: GoalPlan; target: number; width: number; h
   // Money labels of the Y axis: top, middle, bottom and the target line
   const yLabels = yTicks.map((v) => ({ v, y: yOf(v) + 4 }));
 
+  // Градиент под линией
+  const gid = 'forecastFill';
+
   return (
     <Svg width={width} height={height}>
+      <Defs>
+        <LinearGradient id={gid} x1="0" y1="0" x2="0" y2="1">
+          <Stop offset="0" stopColor={C.accent} stopOpacity={0.25} />
+          <Stop offset="1" stopColor={C.accent} stopOpacity={0} />
+        </LinearGradient>
+      </Defs>
       {yLabels.map((l) => (
         <SvgText key={l.y} x={pad.l - 6} y={l.y} fill={C.dim} fontSize={10} textAnchor="end">
           {fmtAxis(l.v)}
@@ -148,6 +157,7 @@ const ForecastChart: React.FC<{ plan: GoalPlan; target: number; width: number; h
           </SvgText>
         </>
       )}
+      <Path d={`${path} L${width - pad.r} ${pad.t + h} L${pad.l} ${pad.t + h} Z`} fill={`url(#${gid})`} />
       <Path d={path} stroke={C.accent} strokeWidth={2.5} fill="none" strokeLinejoin="round" />
       {plan.reachIndex !== null && (
         <Circle cx={xOf(plan.reachIndex)} cy={yOf(pts[plan.reachIndex].income)} r={4.5} fill={C.green} />
@@ -222,7 +232,7 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
         inflationPct: prefs.goalInflation,
         taxRate: prefs.taxRate,
       }),
-    [data.totalValue, income, planned, loading, prefs.goalIncome, currentYear, prefs.goalYear, prefs.goalMonthlyAdd, prefs.goalInflation],
+    [data.totalValue, income, planned, loading, prefs.goalIncome, currentYear, prefs.goalYear, prefs.goalMonthlyAdd, prefs.goalInflation, prefs.taxRate],
   );
 
   const cur = data.currency || 'RUB';

@@ -651,6 +651,50 @@ const fetchDailyCloses = async (token: string, figi: string, from: number, to: n
   return all;
 };
 
+// Earliest date for "all time": T-Invest accounts cannot be older than this
+const ALL_TIME_START = Date.UTC(2012, 0, 1);
+// Longest series handed to a chart; longer ones are thinned out evenly
+const MAX_CHART_POINTS = 400;
+
+// Day of the first executed operation; falls back to one year back when there are none
+const firstOperationDay = (ops: RawOperation[], now: number): number => {
+  let first = Number.POSITIVE_INFINITY;
+  for (const o of ops) {
+    const t = Date.parse(o.date ?? '');
+    if (Number.isFinite(t) && t < first) first = t;
+  }
+  if (!Number.isFinite(first)) return now - 365 * DAY_MS;
+  return Math.max(Date.parse(dayKey(first) + 'T00:00:00Z'), ALL_TIME_START);
+};
+
+// Day candles with OHLC for a long range, requested year by year.
+const fetchCandlesRange = async (
+  token: string,
+  figi: string,
+  from: number,
+  to: number,
+): Promise<{ candles?: Array<{ time?: string; open?: Quotation; high?: Quotation; low?: Quotation; close?: Quotation }> }> => {
+  type RawCandle = { time?: string; open?: Quotation; high?: Quotation; low?: Quotation; close?: Quotation };
+  const candles: RawCandle[] = [];
+  // A failed chunk must not erase the candles already loaded
+  for (let a = from; a < to; a += CHUNK_MS) {
+    const b = Math.min(a + CHUNK_MS, to);
+    try {
+      const data = await post<{ candles?: RawCandle[] }>(
+        'MarketDataService',
+        'GetCandles',
+        token,
+        { instrumentId: figi, from: isoDate(a), to: isoDate(b), interval: 'CANDLE_INTERVAL_DAY' },
+      );
+      candles.push(...(data.candles ?? []));
+    } catch {
+      // The very first chunk failing with nothing loaded is a real error
+      if (candles.length === 0 && b >= to) throw new ApiError('Не удалось загрузить свечи');
+    }
+  }
+  return { candles };
+};
+
 const mapLimit = async <T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> => {
   const out = new Array<R>(items.length);
   let next = 0;
@@ -671,8 +715,10 @@ export const fetchPortfolioHistory = async (
   days: number,
 ): Promise<HistoryResult> => {
   const now = Date.now();
-  const from = now - days * DAY_MS;
-  const ops = await fetchOperationsChunked(token, accountId, from, now);
+  // days <= 0 means "all time": operations are read from the earliest date the API has
+  const wanted = days > 0 ? now - days * DAY_MS : 0;
+  const ops = await fetchOperationsChunked(token, accountId, wanted || ALL_TIME_START, now);
+  const from = wanted || firstOperationDay(ops, now);
 
   // Day grid: from the start of the period through today, inclusive
   const keys: string[] = [];
@@ -791,12 +837,25 @@ export const fetchPortfolioHistory = async (
     for (let i = 0; i < n; i++) total[i] += qty[i] * prices[i] * scale * rate;
   });
 
-  const points: HistoryPoint[] = keys.map((k, i) => ({
-    t: Date.parse(k + 'T00:00:00Z'),
-    value: round2(total[i]),
-    // Invested, excluding profit: value at the start of the period plus deposits minus withdrawals
-    invested: round2(total[0] + dep[i] - dep[0]),
-  }));
+  // "All time" gives thousands of days: too many to draw and to touch, so every k-th day is kept
+  const stride = Math.max(1, Math.ceil(keys.length / MAX_CHART_POINTS));
+  const points: HistoryPoint[] = [];
+  for (let i = 0; i < keys.length; i += stride) {
+    points.push({
+      t: Date.parse(keys[i] + 'T00:00:00Z'),
+      value: round2(total[i]),
+      // Invested, excluding profit: value at the start of the period plus deposits minus withdrawals
+      invested: round2(total[0] + dep[i] - dep[0]),
+    });
+  }
+  const lastIdx = keys.length - 1;
+  if ((lastIdx % stride) !== 0) {
+    points.push({
+      t: Date.parse(keys[lastIdx] + 'T00:00:00Z'),
+      value: round2(total[lastIdx]),
+      invested: round2(total[0] + dep[lastIdx] - dep[0]),
+    });
+  }
 
   return { points, missing: missing.size };
 };
@@ -813,6 +872,7 @@ export interface PositionOperation {
 
 export interface PositionDetailData {
   closes: Array<{ t: number; price: number }>;
+  candles: Array<{ t: number; open: number; high: number; low: number; close: number }>;
   operations: PositionOperation[];
 }
 
@@ -826,16 +886,12 @@ export const fetchPositionDetail = async (
   currentPrice: number,
 ): Promise<PositionDetailData> => {
   const now = Date.now();
-  const from = now - days * DAY_MS;
+  // days <= 0 means "all time": the whole candle history of the instrument
+  const from = days > 0 ? now - days * DAY_MS : ALL_TIME_START;
   const opsFrom = now - OPS_LOOKBACK_DAYS * DAY_MS;
 
   const [candleData, opsData] = await Promise.all([
-    post<{ candles?: Array<{ time?: string; close?: Quotation }> }>(
-      'MarketDataService',
-      'GetCandles',
-      token,
-      { instrumentId: figi, from: isoDate(from), to: isoDate(now), interval: 'CANDLE_INTERVAL_DAY' },
-    ),
+    fetchCandlesRange(token, figi, from, now),
     post<{ operations?: RawOperation[] }>('OperationsService', 'GetOperations', token, {
       accountId,
       figi,
@@ -845,17 +901,32 @@ export const fetchPositionDetail = async (
   ]);
 
   const raw: Array<{ t: number; price: number }> = [];
+  const rawCandles: Array<{ t: number; open: number; high: number; low: number; close: number }> = [];
   for (const c of candleData.candles ?? []) {
     const t = Date.parse(c.time ?? '');
-    const price = quotationToNumber(c.close);
-    if (Number.isFinite(t) && price > 0) raw.push({ t, price });
+    const open = quotationToNumber(c.open);
+    const high = quotationToNumber(c.high);
+    const low = quotationToNumber(c.low);
+    const close = quotationToNumber(c.close);
+    if (Number.isFinite(t) && open > 0 && high > 0 && low > 0 && close > 0) {
+      raw.push({ t, price: close });
+      rawCandles.push({ t, open, high, low, close });
+    }
   }
   raw.sort((a, b) => a.t - b.t);
+  rawCandles.sort((a, b) => a.t - b.t);
 
   // Same as in the history: bond candles are in % of nominal — scale them to match the current price
   const last = raw.length ? raw[raw.length - 1].price : 0;
   const scale = currentPrice > 0 && last > 0 ? currentPrice / last : 1;
   const closes = raw.map((p) => ({ t: p.t, price: p.price * scale }));
+  const candles = rawCandles.map((c) => ({
+    t: c.t,
+    open: c.open * scale,
+    high: c.high * scale,
+    low: c.low * scale,
+    close: c.close * scale,
+  }));
 
   const operations = (opsData.operations ?? [])
     .filter((o) => o && (!o.state || o.state === 'OPERATION_STATE_EXECUTED'))
@@ -869,7 +940,7 @@ export const fetchPositionDetail = async (
     .filter((o) => Number.isFinite(o.t))
     .sort((a, b) => b.t - a.t);
 
-  return { closes, operations };
+  return { closes, candles, operations };
 };
 
 // ---------- Income, dividends, coupons, calendar ----------

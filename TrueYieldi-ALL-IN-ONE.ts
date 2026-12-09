@@ -196,7 +196,10 @@ export interface Prefs {
   // Валюта крипто-котировок CoinGecko
   cryptoCurrency: 'rub' | 'usd';
   // Выбранные монеты сверх базовых двух: id, имя и тикер из поиска CoinGecko
-  cryptoCoins: Array<{ id: string; name: string; symbol: string }>;  // Порог пометки «скоро» в календаре выплат, дней
+  cryptoCoins: Array<{ id: string; name: string; symbol: string }>;
+  // Скрытые базовые монеты (bitcoin, ethereum) — «Убрать все» прячет их сюда
+  cryptoHiddenBase: string[];
+  // Порог пометки «скоро» в календаре выплат, дней
   calendarSoonDays: number;
   // Analytics tab opened by default
   defaultAnalyticsView: 'positions' | 'sectors' | 'income' | 'calendar';
@@ -206,6 +209,10 @@ export interface Prefs {
   calendarShowCoupons: boolean;
   // Default range of the crypto chart (days=max убран: бесплатный API отдаёт 401)
   cryptoDays: 7 | 30 | 90 | 180 | 365;
+  // Moving-average window of the portfolio chart, days: 0 = raw line
+  chartSmoothing: number;
+  // Chart height preset
+  chartHeight: 'compact' | 'normal' | 'big';
   // Ставка НДФЛ для расчёта «нетто» в цели и прогнозе, %
   taxRate: 13 | 15;
   // Показывать прогноз дивидендов (по истории выплат) в календаре
@@ -704,6 +711,9 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import type { Portfolio, Prefs, Tab } from '../types';
 
+// Базовые монеты, которые можно скрыть — совпадает с BASE_COINS из api/crypto
+const VALID_BASE_COINS = ['bitcoin', 'ethereum'] as const;
+
 const TOKEN_KEY = 'tinkoff_readonly_token';
 const PREFS_KEY = 'prefs-v2';
 const SNAPSHOT_KEY = 'portfolio-snapshot-v1';
@@ -744,6 +754,7 @@ export const DEFAULT_PREFS: Prefs = {
   hideBalances: false,
   cryptoCurrency: 'rub',
   cryptoCoins: [],
+  cryptoHiddenBase: [],
   calendarSoonDays: 14,
   defaultAnalyticsView: 'positions',
   defaultTab: 'portfolio',
@@ -751,6 +762,8 @@ export const DEFAULT_PREFS: Prefs = {
   taxRate: 13,
   forecastEnabled: true,
   cryptoDays: 365,
+  chartSmoothing: 5,
+  chartHeight: 'normal',
   goalIncome: 50000,
   goalYear: new Date().getFullYear() + 5,
   goalMonthlyAdd: 0,
@@ -765,6 +778,8 @@ const VALID_SORT = ['value', 'yield', 'name', 'type'] as const;
 const VALID_PROFIT_FILTER = ['all', 'profit', 'loss'] as const;
 const VALID_PERIODS = [7, 30, 90, 180, 365, 'all'] as const;
 const VALID_CRYPTO_DAYS = [7, 30, 90, 180, 365] as const;
+const VALID_CHART_SMOOTHING = [0, 5, 10] as const;
+const VALID_CHART_HEIGHTS = ['compact', 'normal', 'big'] as const;
 const VALID_REFRESH = [30, 60, 120] as const;
 const VALID_CRYPTO_CURRENCIES = ['rub', 'usd'] as const;
 const VALID_SOON_DAYS = [7, 14, 30] as const;
@@ -812,6 +827,8 @@ export const loadPrefs = async (): Promise<Prefs> => {
     merged.taxRate = merged.taxRate === 15 ? 15 : 13;
     merged.forecastEnabled = merged.forecastEnabled !== false;
     merged.cryptoDays = oneOf(merged.cryptoDays, VALID_CRYPTO_DAYS, 365);
+    merged.chartSmoothing = oneOf(merged.chartSmoothing, VALID_CHART_SMOOTHING, 5);
+    merged.chartHeight = oneOf(merged.chartHeight, VALID_CHART_HEIGHTS, 'normal');
     // Свои монеты: чистим от мусора, не больше 8 штук
     merged.cryptoCoins = Array.isArray(merged.cryptoCoins)
       ? merged.cryptoCoins
@@ -823,6 +840,10 @@ export const loadPrefs = async (): Promise<Prefs> => {
               typeof c.symbol === 'string' && c.symbol.length < 16,
           )
           .slice(0, 8)
+      : [];
+    // Скрытые базовые монеты: только известные id, без повторов
+    merged.cryptoHiddenBase = Array.isArray(merged.cryptoHiddenBase)
+      ? [...new Set((merged.cryptoHiddenBase as unknown[]).filter((id): id is string => typeof id === 'string' && (VALID_BASE_COINS as readonly string[]).includes(id)))]
       : [];
     merged.hideBelow = Number.isFinite(merged.hideBelow) ? Math.max(0, merged.hideBelow) : 0;
     merged.goalIncome = Number.isFinite(merged.goalIncome) && merged.goalIncome > 0 ? merged.goalIncome : 50000;
@@ -1555,6 +1576,50 @@ const fetchDailyCloses = async (token: string, figi: string, from: number, to: n
   return all;
 };
 
+// Earliest date for "all time": T-Invest accounts cannot be older than this
+const ALL_TIME_START = Date.UTC(2012, 0, 1);
+// Longest series handed to a chart; longer ones are thinned out evenly
+const MAX_CHART_POINTS = 400;
+
+// Day of the first executed operation; falls back to one year back when there are none
+const firstOperationDay = (ops: RawOperation[], now: number): number => {
+  let first = Number.POSITIVE_INFINITY;
+  for (const o of ops) {
+    const t = Date.parse(o.date ?? '');
+    if (Number.isFinite(t) && t < first) first = t;
+  }
+  if (!Number.isFinite(first)) return now - 365 * DAY_MS;
+  return Math.max(Date.parse(dayKey(first) + 'T00:00:00Z'), ALL_TIME_START);
+};
+
+// Day candles with OHLC for a long range, requested year by year.
+const fetchCandlesRange = async (
+  token: string,
+  figi: string,
+  from: number,
+  to: number,
+): Promise<{ candles?: Array<{ time?: string; open?: Quotation; high?: Quotation; low?: Quotation; close?: Quotation }> }> => {
+  type RawCandle = { time?: string; open?: Quotation; high?: Quotation; low?: Quotation; close?: Quotation };
+  const candles: RawCandle[] = [];
+  // A failed chunk must not erase the candles already loaded
+  for (let a = from; a < to; a += CHUNK_MS) {
+    const b = Math.min(a + CHUNK_MS, to);
+    try {
+      const data = await post<{ candles?: RawCandle[] }>(
+        'MarketDataService',
+        'GetCandles',
+        token,
+        { instrumentId: figi, from: isoDate(a), to: isoDate(b), interval: 'CANDLE_INTERVAL_DAY' },
+      );
+      candles.push(...(data.candles ?? []));
+    } catch {
+      // The very first chunk failing with nothing loaded is a real error
+      if (candles.length === 0 && b >= to) throw new ApiError('Не удалось загрузить свечи');
+    }
+  }
+  return { candles };
+};
+
 const mapLimit = async <T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> => {
   const out = new Array<R>(items.length);
   let next = 0;
@@ -1575,8 +1640,10 @@ export const fetchPortfolioHistory = async (
   days: number,
 ): Promise<HistoryResult> => {
   const now = Date.now();
-  const from = now - days * DAY_MS;
-  const ops = await fetchOperationsChunked(token, accountId, from, now);
+  // days <= 0 means "all time": operations are read from the earliest date the API has
+  const wanted = days > 0 ? now - days * DAY_MS : 0;
+  const ops = await fetchOperationsChunked(token, accountId, wanted || ALL_TIME_START, now);
+  const from = wanted || firstOperationDay(ops, now);
 
   // Day grid: from the start of the period through today, inclusive
   const keys: string[] = [];
@@ -1695,12 +1762,25 @@ export const fetchPortfolioHistory = async (
     for (let i = 0; i < n; i++) total[i] += qty[i] * prices[i] * scale * rate;
   });
 
-  const points: HistoryPoint[] = keys.map((k, i) => ({
-    t: Date.parse(k + 'T00:00:00Z'),
-    value: round2(total[i]),
-    // Invested, excluding profit: value at the start of the period plus deposits minus withdrawals
-    invested: round2(total[0] + dep[i] - dep[0]),
-  }));
+  // "All time" gives thousands of days: too many to draw and to touch, so every k-th day is kept
+  const stride = Math.max(1, Math.ceil(keys.length / MAX_CHART_POINTS));
+  const points: HistoryPoint[] = [];
+  for (let i = 0; i < keys.length; i += stride) {
+    points.push({
+      t: Date.parse(keys[i] + 'T00:00:00Z'),
+      value: round2(total[i]),
+      // Invested, excluding profit: value at the start of the period plus deposits minus withdrawals
+      invested: round2(total[0] + dep[i] - dep[0]),
+    });
+  }
+  const lastIdx = keys.length - 1;
+  if ((lastIdx % stride) !== 0) {
+    points.push({
+      t: Date.parse(keys[lastIdx] + 'T00:00:00Z'),
+      value: round2(total[lastIdx]),
+      invested: round2(total[0] + dep[lastIdx] - dep[0]),
+    });
+  }
 
   return { points, missing: missing.size };
 };
@@ -1717,6 +1797,7 @@ export interface PositionOperation {
 
 export interface PositionDetailData {
   closes: Array<{ t: number; price: number }>;
+  candles: Array<{ t: number; open: number; high: number; low: number; close: number }>;
   operations: PositionOperation[];
 }
 
@@ -1730,16 +1811,12 @@ export const fetchPositionDetail = async (
   currentPrice: number,
 ): Promise<PositionDetailData> => {
   const now = Date.now();
-  const from = now - days * DAY_MS;
+  // days <= 0 means "all time": the whole candle history of the instrument
+  const from = days > 0 ? now - days * DAY_MS : ALL_TIME_START;
   const opsFrom = now - OPS_LOOKBACK_DAYS * DAY_MS;
 
   const [candleData, opsData] = await Promise.all([
-    post<{ candles?: Array<{ time?: string; close?: Quotation }> }>(
-      'MarketDataService',
-      'GetCandles',
-      token,
-      { instrumentId: figi, from: isoDate(from), to: isoDate(now), interval: 'CANDLE_INTERVAL_DAY' },
-    ),
+    fetchCandlesRange(token, figi, from, now),
     post<{ operations?: RawOperation[] }>('OperationsService', 'GetOperations', token, {
       accountId,
       figi,
@@ -1749,17 +1826,32 @@ export const fetchPositionDetail = async (
   ]);
 
   const raw: Array<{ t: number; price: number }> = [];
+  const rawCandles: Array<{ t: number; open: number; high: number; low: number; close: number }> = [];
   for (const c of candleData.candles ?? []) {
     const t = Date.parse(c.time ?? '');
-    const price = quotationToNumber(c.close);
-    if (Number.isFinite(t) && price > 0) raw.push({ t, price });
+    const open = quotationToNumber(c.open);
+    const high = quotationToNumber(c.high);
+    const low = quotationToNumber(c.low);
+    const close = quotationToNumber(c.close);
+    if (Number.isFinite(t) && open > 0 && high > 0 && low > 0 && close > 0) {
+      raw.push({ t, price: close });
+      rawCandles.push({ t, open, high, low, close });
+    }
   }
   raw.sort((a, b) => a.t - b.t);
+  rawCandles.sort((a, b) => a.t - b.t);
 
   // Same as in the history: bond candles are in % of nominal — scale them to match the current price
   const last = raw.length ? raw[raw.length - 1].price : 0;
   const scale = currentPrice > 0 && last > 0 ? currentPrice / last : 1;
   const closes = raw.map((p) => ({ t: p.t, price: p.price * scale }));
+  const candles = rawCandles.map((c) => ({
+    t: c.t,
+    open: c.open * scale,
+    high: c.high * scale,
+    low: c.low * scale,
+    close: c.close * scale,
+  }));
 
   const operations = (opsData.operations ?? [])
     .filter((o) => o && (!o.state || o.state === 'OPERATION_STATE_EXECUTED'))
@@ -1773,7 +1865,7 @@ export const fetchPositionDetail = async (
     .filter((o) => Number.isFinite(o.t))
     .sort((a, b) => b.t - a.t);
 
-  return { closes, operations };
+  return { closes, candles, operations };
 };
 
 // ---------- Income, dividends, coupons, calendar ----------
@@ -2295,6 +2387,9 @@ const build = () => StyleSheet.create({
   chipText: { color: C.dim, fontSize: 13, fontWeight: '600' },
   chipTextActive: { color: C.accent },
 
+  // Доля позиции в портфеле (правый край строки позиции)
+  shareCaption: { color: C.grey, fontSize: 10, marginTop: 2 },
+
   empty: { padding: 34, alignItems: 'center' },
   emptyText: { color: C.dim, fontSize: 14 },
   emptyHint: { color: C.grey, fontSize: 12, marginTop: 6, textAlign: 'center' },
@@ -2423,7 +2518,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import Svg, { Circle, Defs, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
+import Svg, { Circle, Defs, G, LinearGradient, Line, Path, Rect, Stop, Text as SvgText } from 'react-native-svg';
 
 import type { HistoryPoint, Slice } from '../types';
 import { C } from '../theme';
@@ -2496,6 +2591,137 @@ export const Sparkline: React.FC<{ data: number[]; width: number; height: number
         strokeLinecap="round"
       />
     </Svg>
+  );
+};
+
+// Свечной график (OHLC) с интерактивным hover
+export type Candle = {
+  t: number;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+};
+
+export type CandleHover = {
+  candle: Candle | null;
+  x: number;
+};
+
+export const CandleChart: React.FC<{
+  candles: Candle[];
+  width: number;
+  height: number;
+  onHover: (h: CandleHover) => void;
+}> = ({ candles, width, height, onHover }) => {
+  if (candles.length < 2 || width <= 0 || height <= 0) return null;
+
+  const n = candles.length;
+  const pad = { l: 6, r: 6, t: 12, b: 16 };
+  const w = Math.max(width - pad.l - pad.r, 1);
+  const h = Math.max(height - pad.t - pad.b, 1);
+
+  // Глобальные min/max по high/low
+  const min = Math.min(...candles.map((c) => c.low));
+  const max = Math.max(...candles.map((c) => c.high));
+  const priceRange = max - min || 1;
+  const t0 = candles[0].t;
+  const t1 = candles[n - 1].t;
+
+  const xOf = (i: number) => pad.l + (i / (n - 1)) * w;
+  const yOf = (v: number) => pad.t + h - ((v - min) / priceRange) * h;
+  const candleWidth = Math.max(w / n * 0.6, 1.5);
+
+  // Скользящее среднее для сглаживания hover
+  const smoothXRef = useRef<number[]>([]);
+  const SMOOTH_WINDOW = 3;
+
+  const pan = useMemo(() => {
+    const handle = (e: GestureResponderEvent) => {
+      const ts = e.nativeEvent.touches;
+      if (ts.length === 1 && n > 1 && width > 0) {
+        const x = ts[0].locationX;
+        smoothXRef.current.push(x);
+        if (smoothXRef.current.length > SMOOTH_WINDOW) smoothXRef.current.shift();
+        const smoothX = smoothXRef.current.reduce((a, v) => a + v, 0) / smoothXRef.current.length;
+        const idx = Math.min(Math.max(Math.round(((smoothX - pad.l) / w) * (n - 1)), 0), n - 1);
+        const candle = candles[idx];
+        onHover({ candle, x: xOf(idx) });
+      }
+    };
+    return PanResponder.create({
+      onStartShouldSetPanResponder: () => false,
+      onMoveShouldSetPanResponder: (e, g) =>
+        Math.abs(g.dx) > 8 && Math.abs(g.dx) > Math.abs(g.dy),
+      onPanResponderGrant: handle,
+      onPanResponderMove: handle,
+      onPanResponderTerminate: () => onHover({ candle: null, x: 0 }),
+    });
+    // pad, w, n, xOf are derived from candles/width above
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [candles, width, onHover]);
+
+  return (
+    <View {...pan.panHandlers} style={{ width, height }} accessibilityLabel="Свечной график. Проведите пальцем, чтобы увидеть OHLC на дату">
+      <Svg width={width} height={height} pointerEvents="none">
+        {/* Сетка по Y — 4 линии */}
+        {[0, 1, 2, 3].map((i) => {
+          const v = min + (priceRange * i) / 3;
+          return (
+            <Line
+              key={i}
+              x1={pad.l}
+              x2={width - pad.r}
+              y1={yOf(v)}
+              y2={yOf(v)}
+              stroke={C.line}
+              strokeWidth={0.5}
+            />
+          );
+        })}
+        {/* Свечи */}
+        {candles.map((c, i) => {
+          const x = xOf(i);
+          const isUp = c.close >= c.open;
+          const cColor = isUp ? C.green : C.red;
+          const bodyTop = yOf(Math.max(c.open, c.close));
+          const bodyBottom = yOf(Math.min(c.open, c.close));
+          const wickTop = yOf(c.high);
+          const wickBottom = yOf(c.low);
+          const bodyHeight = Math.max(bodyBottom - bodyTop, 1);
+          return (
+            <G key={i}>
+              {/* Тень (фитиль) */}
+              <Line
+                x1={x}
+                x2={x}
+                y1={wickTop}
+                y2={wickBottom}
+                stroke={cColor}
+                strokeWidth={1}
+              />
+              {/* Тело свечи */}
+              <Rect
+                x={x - candleWidth / 2}
+                y={bodyTop}
+                width={candleWidth}
+                height={bodyHeight}
+                fill={isUp ? cColor : 'none'}
+                stroke={cColor}
+                strokeWidth={isUp ? 0 : 1.5}
+              />
+            </G>
+          );
+        })}
+        {/* X-axis dates: start / end */}
+        <SvgText x={pad.l} y={height - 2} fill={C.dim} fontSize={10} textAnchor="start">
+          {new Date(t0).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' })}
+        </SvgText>
+        <SvgText x={width - pad.r} y={height - 2} fill={C.dim} fontSize={10} textAnchor="end">
+          {new Date(t1).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' })}
+        </SvgText>
+      </Svg>
+    </View>
   );
 };
 
@@ -2582,9 +2808,16 @@ export const HistoryChart: React.FC<{
   const [active, setActive] = useState<number | null>(null);
   const [range, setRange] = useState<[number, number] | null>(null);
   const n = points.length;
-  // Последняя X-координата пальца: курсор обновляется не чаще, чем раз в 10 px пути,
-  // иначе подпись даты и цены дёргается на каждом пикселе движения
-  const lastXRef = useRef<number | null>(null);
+  // Скользящее среднее координат касания — убирает дёрганье курсора на каждом пикселе
+  const smoothXRef = useRef<number[]>([]);
+  const SMOOTH_WINDOW = 3;
+
+  // Смена периода меняет число точек: прежний курсор и диапазон могут указывать мимо данных
+  React.useEffect(() => {
+    setRange(null);
+    setActive(null);
+    smoothXRef.current = [];
+  }, [points]);
 
   const pan = useMemo(() => {
     const track = (e: GestureResponderEvent) => {
@@ -2594,25 +2827,31 @@ export const HistoryChart: React.FC<{
         const b = indexAt(ts[1].locationX, width, n);
         setRange([Math.min(a, b), Math.max(a, b)]);
         setActive(null);
-        lastXRef.current = null;
+        smoothXRef.current = [];
       } else if (ts.length === 1 && n > 1 && width > 0) {
         const x = ts[0].locationX;
-        const prevX = lastXRef.current;
-        // Пока палец не прошёл 10 px — оставляем прежнюю точку
-        if (prevX !== null && Math.abs(x - prevX) < 10) return;
-        lastXRef.current = x;
-        const next = Math.min(Math.max(Math.round((x / width) * (n - 1)), 0), n - 1);
+        // Скользящее среднее: сглаживаем координату на 3 последних кадрах
+        smoothXRef.current.push(x);
+        if (smoothXRef.current.length > SMOOTH_WINDOW) smoothXRef.current.shift();
+        const smoothX = smoothXRef.current.reduce((a, v) => a + v, 0) / smoothXRef.current.length;
+        const next = Math.min(Math.max(Math.round((smoothX / width) * (n - 1)), 0), n - 1);
         setActive(next);
       }
     };
     return PanResponder.create({
-      onStartShouldSetPanResponder: () => true,
+      // Захватываем только горизонтальное движение: вертикальный свайп остаётся
+      // скроллу экрана — иначе «точная дата» дёргается при прокрутке, начатой на графике
+      onStartShouldSetPanResponder: () => false,
       onMoveShouldSetPanResponder: (e, g) =>
-        e.nativeEvent.touches.length >= 2 || Math.abs(g.dx) > Math.abs(g.dy),
+        e.nativeEvent.touches.length >= 2 ||
+        (Math.abs(g.dx) > 8 && Math.abs(g.dx) > Math.abs(g.dy)),
       onPanResponderTerminationRequest: () => false,
       onPanResponderGrant: track,
       onPanResponderMove: track,
-      onPanResponderTerminate: () => setActive(null),
+      onPanResponderTerminate: () => {
+        setActive(null);
+        smoothXRef.current = [];
+      },
     });
   }, [width, n]);
 
@@ -2636,9 +2875,9 @@ export const HistoryChart: React.FC<{
   const diff = endValue - startValue;
   const diffPct = startValue > 0 ? (diff / startValue) * 100 : 0;
 
-  const cur = active !== null ? points[active] : null;
-  const rA = range ? points[range[0]] : null;
-  const rB = range ? points[range[1]] : null;
+  const cur = active !== null && active < n ? points[active] : null;
+  const rA = range && range[0] < n ? points[range[0]] : null;
+  const rB = range && range[1] < n ? points[range[1]] : null;
   const rDiff = rA && rB ? rB.value - rA.value : 0;
   const rPct = rA && rA.value > 0 ? (rDiff / rA.value) * 100 : 0;
 
@@ -2818,6 +3057,7 @@ const PositionRow: React.FC<{
         </View>
       </View>
 
+      {/* Доля позиции — тонкая полоска на всю ширину строки */}
       <View style={s.shareTrack}>
         <View
           style={[
@@ -2828,8 +3068,8 @@ const PositionRow: React.FC<{
             },
           ]}
         />
-        <Text style={s.shareLabel}>{fmt(share * 100, 1)}%</Text>
       </View>
+      <Text style={s.shareLabel}>{fmt(share * 100, 1)}% портфеля</Text>
     </View>
   );
 };
@@ -3111,6 +3351,8 @@ export const PortfolioScreen: React.FC<Props> = ({
           initialDays={prefs.cryptoDays}
           customCoins={prefs.cryptoCoins}
           onCoinsChange={(coins) => onPrefs({ cryptoCoins: coins })}
+          hiddenBase={prefs.cryptoHiddenBase}
+          onHiddenBaseChange={(ids) => onPrefs({ cryptoHiddenBase: ids })}
         />
       )}
     </ScrollView>
@@ -3537,6 +3779,7 @@ import {
   Linking,
   Pressable,
   ScrollView,
+  Share,
   Switch,
   Text,
   TextInput,
@@ -3582,6 +3825,7 @@ type Props = {
   onMoveTab: (index: number, dir: -1 | 1) => void;
   onClearCache: () => Promise<void>;
   onResetPrefs: () => void;
+  onExportCsv: () => Promise<void> | void;
 };
 
 const Chips = <T extends string | number>({
@@ -3670,6 +3914,49 @@ const ANALYTICS_VIEW_OPTIONS: Array<{ v: 'positions' | 'sectors' | 'income' | 'c
   { v: 'calendar', label: 'Календарь' },
 ];
 
+const SMOOTHING_OPTIONS: Array<{ v: number; label: string }> = [
+  { v: 0, label: 'Выкл' },
+  { v: 5, label: 'Лёгкое' },
+  { v: 10, label: 'Сильное' },
+];
+
+const CHART_HEIGHT_OPTIONS: Array<{ v: Prefs['chartHeight']; label: string }> = [
+  { v: 'compact', label: 'Компактные' },
+  { v: 'normal', label: 'Обычные' },
+  { v: 'big', label: 'Крупные' },
+];
+
+// Chart sections shown as filter chips above the cards
+type SectionKey = 'data' | 'look' | 'update' | 'about';
+const SECTION_CHIPS: Array<{ v: SectionKey | 'all'; label: string }> = [
+  { v: 'all', label: 'Все' },
+  { v: 'data', label: 'Данные' },
+  { v: 'look', label: 'Вид' },
+  { v: 'update', label: 'Обновление' },
+  { v: 'about', label: 'О приложении' },
+];
+
+// Official T-Invest site, opened from "Help"
+export const INVEST_URL = 'https://www.tbank.ru/invest/';
+
+// Developer's public profile in the T-Investments social feed
+export const INVEST_PROFILE_URL = 'https://2w.ru/social-profile/Vertyshka1000/profile';
+
+// How to issue a read-only token, shown in a dialog (no account access needed)
+const TOKEN_HELP = [
+  '1. Открой Т-Инвестиции: сайт tbank.ru → Инвестиции, войди в аккаунт.',
+  '2. Профиль → Настройки → раздел «Токены для API».',
+  '3. Выбери счёт и отметь права: только чтение — портфель, операции, рыночные данные.',
+  '4. Нажми «Выпустить токен» и скопируй строку вида t.xxxx…',
+  '5. Вставь её в поле «Read-only токен» выше и нажми «Сохранить и загрузить».',
+  '',
+  'Токен даёт только право читать: продать или купить что-то через него нельзя.',
+  'Срок действия выбирай «без ограничений», иначе приложение перестанет обновляться.',
+].join('\n');
+
+// Donation: transfer by card number, shared via the system sheet for easy copying
+const DONATE_CARD = '2200 1545 2317 8159';
+
 const CUSTOM = -1;
 const HIDE_OPTIONS: Array<{ v: number; label: string }> = [
   { v: 0, label: 'выкл' },
@@ -3721,6 +4008,7 @@ export const SettingsScreen: React.FC<Props> = ({
   onMoveTab,
   onClearCache,
   onResetPrefs,
+  onExportCsv,
 }) => {
   const insets = useSafeAreaInsets();
   const [draft, setDraft] = useState(token);
@@ -3846,6 +4134,32 @@ export const SettingsScreen: React.FC<Props> = ({
       buttons: [{ text: 'Отмена' }, { text: 'Сбросить', destructive: true, onPress: onResetPrefs }],
     });
 
+  // Filter of the cards below: "all" shows every section
+  const [section, setSection] = useState<SectionKey | 'all'>('all');
+  const show = (k: SectionKey) => section === 'all' || section === k;
+
+  const handleDonate = () =>
+    setDlg({
+      title: 'Поддержать разработчика',
+      message:
+        `Перевод по номеру карты:
+
+${DONATE_CARD}
+
+Донат ни на что не влияет — приложение и так полностью бесплатно.`,
+      buttons: [
+        { text: 'Закрыть' },
+        { text: 'Скопировать', onPress: () => void Share.share({ message: DONATE_CARD }) },
+      ],
+    });
+
+  const handleExportCsv = () =>
+    setDlg({
+      title: 'Экспорт портфеля в CSV?',
+      message: 'Список позиций откроется в системном меню «Поделиться» — можно отправить в таблицу или сохранить. Всё происходит на устройстве, без серверов.',
+      buttons: [{ text: 'Отмена' }, { text: 'Экспорт', onPress: () => void onExportCsv() }],
+    });
+
   return (
     <ScrollView
       contentContainerStyle={[s.page, { paddingBottom: 28 + insets.bottom }]}
@@ -3904,6 +4218,24 @@ export const SettingsScreen: React.FC<Props> = ({
         </Pressable>
       </View>
 
+      <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap', marginTop: 14, marginBottom: 2 }}>
+        {SECTION_CHIPS.map((o) => {
+          const on = section === o.v;
+          return (
+            <Pressable
+              key={String(o.v)}
+              onPress={() => setSection(o.v)}
+              style={[s.periodBtn, on && s.periodBtnActive]}
+              accessibilityRole="button"
+            >
+              <Text style={[s.periodText, on && s.periodTextActive]}>{o.label}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+
+      {show('data') && (
+      <>
       <Text style={s.sectionTitle}>Данные</Text>
       <View style={s.card}>
         <Text style={s.inputLabel}>Период графика по умолчанию</Text>
@@ -3920,6 +4252,14 @@ export const SettingsScreen: React.FC<Props> = ({
           value={prefs.defaultAnalyticsView}
           onChange={(v) => onPrefs({ defaultAnalyticsView: v })}
         />
+
+        <View style={{ height: 12 }} />
+        <Text style={s.inputLabel}>Сглаживание графика портфеля</Text>
+        <Chips options={SMOOTHING_OPTIONS} value={prefs.chartSmoothing} onChange={(v) => onPrefs({ chartSmoothing: v })} />
+
+        <View style={{ height: 12 }} />
+        <Text style={s.inputLabel}>Высота графиков</Text>
+        <Chips options={CHART_HEIGHT_OPTIONS} value={prefs.chartHeight} onChange={(v) => onPrefs({ chartHeight: v })} />
 
         <View style={{ height: 12 }} />
         <Text style={s.inputLabel}>Интервал автообновления</Text>
@@ -3993,8 +4333,17 @@ export const SettingsScreen: React.FC<Props> = ({
             <Chips options={CRYPTO_DAYS_OPTIONS} value={prefs.cryptoDays} onChange={(v) => onPrefs({ cryptoDays: v })} />
           </>
         )}
-      </View>
 
+        <View style={{ height: 8 }} />
+        <Pressable style={[s.btn, s.btnGhost]} onPress={handleExportCsv} accessibilityRole="button">
+          <Text style={s.btnGhostText}>Экспорт портфеля в CSV</Text>
+        </Pressable>
+      </View>
+      </>
+      )}
+
+      {show('look') && (
+      <>
       <Text style={s.sectionTitle}>Внешний вид</Text>
       <View style={s.card}>
         <Text style={s.inputLabel}>Тема</Text>
@@ -4059,7 +4408,11 @@ export const SettingsScreen: React.FC<Props> = ({
           </View>
         ))}
       </View>
+      </>
+      )}
 
+      {show('update') && (
+      <>
       <Text style={s.sectionTitle}>Обновление</Text>
       <View style={s.card}>
         <View style={s.infoRow}>
@@ -4112,6 +4465,27 @@ export const SettingsScreen: React.FC<Props> = ({
               : 'Проверка выполняется автоматически при открытии настроек.'}
         </Text>
       </View>
+      </>
+      )}
+
+      {show('about') && (
+      <>
+      {/* Помощь: инструкция по токену, ссылка на брокера и донат */}
+      <Text style={s.sectionTitle}>Помощь</Text>
+      <View style={s.card}>
+        <Pressable style={[s.btn, s.btnGhost]} onPress={() => setDlg({ title: 'Как выпустить токен', message: TOKEN_HELP, buttons: [{ text: 'Понятно' }] })}>
+          <Text style={s.btnGhostText}>Как выпустить токен Т-Инвестиций</Text>
+        </Pressable>
+        <Pressable style={[s.btn, s.btnGhost]} onPress={() => void Linking.openURL(INVEST_URL)}>
+          <Text style={s.btnGhostText}>Открыть Т-Инвестиции</Text>
+        </Pressable>
+        <Pressable style={[s.btn, s.btnGhost]} onPress={() => void Linking.openURL(INVEST_PROFILE_URL)}>
+          <Text style={s.btnGhostText}>Профиль разработчика в Т-Инвестициях</Text>
+        </Pressable>
+        <Pressable style={[s.btn, s.btnGhost]} onPress={handleDonate}>
+          <Text style={s.btnGhostText}>Поддержать разработчика</Text>
+        </Pressable>
+      </View>
 
       <Text style={s.sectionTitle}>Отзыв</Text>
       <FeedbackCard />
@@ -4161,6 +4535,8 @@ export const SettingsScreen: React.FC<Props> = ({
           <Text style={s.btnGhostText}>Связаться с разработчиком</Text>
         </Pressable>
       </View>
+      </>
+      )}
 
       <Text style={s.footer}>
         Данные предоставляются Т-Инвестициями. Не является инвестиционной рекомендацией.
@@ -4202,6 +4578,7 @@ import {
   ActivityIndicator,
   AppState,
   Pressable,
+  Share,
   StatusBar,
   Text,
   useColorScheme,
@@ -4227,6 +4604,7 @@ import {
 import { getMockPortfolio } from './src/api/mock';
 import { DEFAULT_PREFS, loadPrefs, loadSnapshot, loadToken, removeSnapshot, removeToken, savePrefs, saveSnapshot, saveToken } from './src/api/storage';
 import { periodDays, type ChartPeriod, type HistoryResult, type Portfolio, type Prefs, type Tab } from './src/types';
+import { instrumentLabel } from './src/utils/instruments';
 import { ACCENTS, C } from './src/theme';
 import { applyTheme, s } from './src/styles';
 import { PortfolioScreen } from './src/screens/PortfolioScreen';
@@ -4568,6 +4946,20 @@ const Root: React.FC = () => {
     void savePrefs(DEFAULT_PREFS);
   }, []);
 
+  // Portfolio export: CSV through the system share sheet, everything stays on the device
+  const onExportCsv = useCallback(() => {
+    const head = ['Тикер', 'Название', 'Тип', 'Количество', 'Цена', 'Валюта', 'Стоимость, RUB', 'Вложено, RUB', 'Прибыль, RUB', 'Доходность, %'];
+    const cell = (x: string | number) => `"${String(x).replace(/"/g, '""')}"`;
+    const rows = data.positions.map((p) =>
+      [p.ticker, p.name, instrumentLabel(p.type), p.quantity, p.currentPrice, p.currency, p.totalValue.toFixed(2), p.invested.toFixed(2), p.yieldProfit.toFixed(2), p.yieldPercent.toFixed(2)]
+        .map(cell)
+        .join(';'),
+    );
+    // BOM so Excel opens Cyrillic correctly
+    const csv = '\ufeff' + [head.map(cell).join(';'), ...rows].join('\n');
+    void Share.share({ message: csv, title: 'True Yieldi — портфель.csv' });
+  }, [data.positions]);
+
   const onClearCache = useCallback(async () => {
     await clearDictionaries();
     void removeSnapshot();
@@ -4715,6 +5107,7 @@ const Root: React.FC = () => {
             onMoveTab={onMoveTab}
             onClearCache={onClearCache}
             onResetPrefs={resetPrefs}
+            onExportCsv={onExportCsv}
           />
         )}
       </View>
@@ -4922,9 +5315,9 @@ export const fetchCoinChart = (
 // Блок «Криптовалюты»: базовые Bitcoin и Ethereum плюс любые монеты из поиска
 // CoinGecko (например, Hamster Kombat), интерактивный график с ценой под пальцем.
 // Справочный текст — внизу блока.
-import React, { useEffect, useRef, useState } from 'react';
-import { GestureResponderEvent, Pressable, Text, TextInput, useWindowDimensions, View } from 'react-native';
-import Svg, { Circle, Defs, LinearGradient, Path, Stop, Text as SvgText } from 'react-native-svg';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { GestureResponderEvent, PanResponder, Pressable, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import Svg, { Circle, Defs, LinearGradient, Path, Rect, Stop, Text as SvgText } from 'react-native-svg';
 
 import {
   type Cached,
@@ -4987,41 +5380,132 @@ const fullDate = (t: number): string => {
 };
 
 // ---------- Chart with labels and a crosshair line under the finger ----------
+// Один палец — цена на дату, два пальца — диапазон. И то и другое уходит в
+// заголовок блока (сверху), а не под график с кнопками периодов.
+export type CryptoHover = {
+  point: CoinChartPoint | null;
+  range: [CoinChartPoint, CoinChartPoint] | null;
+};
+
 const CryptoChart: React.FC<{
   points: CoinChartPoint[];
   width: number;
   height: number;
   currency: CryptoCurrency;
-  onHover: (p: CoinChartPoint | null) => void;
-}> = ({ points, width, height, currency, onHover }) => {
+  onHover: (h: CryptoHover) => void;
+  // Смена ключа сбрасывает выбранный диапазон (кнопка «сбросить» в заголовке)
+  resetKey?: number;
+}> = ({ points, width, height, currency, onHover, resetKey = 0 }) => {
   const [active, setActive] = useState<number | null>(null);
+  const [range, setRange] = useState<[number, number] | null>(null);
   const code = CURRENCY_CODE[currency];
-  // Палец должен пройти 10 px, чтобы курсор перешёл на соседнюю точку:
-  // без этого подпись цены дёргается на каждом пикселе движения
-  const lastXRef = useRef<number | null>(null);
-  // The point under the finger goes up to the header; the effect must sit before any early return
-  const activePoint = active !== null && active < points.length ? points[active] : null;
+  // «Липкий» курсор: точка меняется, только когда палец ушёл достаточно далеко
+  // от её центра. Дрожание пальца на ±2 px при удержании больше не мигает датой.
+  const stickXRef = useRef<number | null>(null);
+  const STICK_PX = 10;
+  const JITTER_PX = 3;
+
+  // Новые данные графика: индексы курсора и диапазона могут указывать мимо — сбрасываем
   React.useEffect(() => {
-    onHover(activePoint);
+    setActive(null);
+    setRange(null);
+    stickXRef.current = null;
+  }, [points]);
+
+  // Кнопка «сбросить» в заголовке блока
+  React.useEffect(() => {
+    setRange(null);
+  }, [resetKey]);
+
+  // Точка и диапазон уходят в заголовок блока; эффект обязан сидеть до раннего return
+  React.useEffect(() => {
+    const point = active !== null && active < points.length ? points[active] : null;
+    const rg =
+      range && range[0] < points.length && range[1] < points.length
+        ? ([points[range[0]], points[range[1]]] as [CoinChartPoint, CoinChartPoint])
+        : null;
+    onHover({ point, range: rg });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activePoint]);
+  }, [active, range, points]);
 
-  if (width <= 0 || height <= 0 || points.length < 2) return null;
-
+  const hasGeom = width > 0 && height > 0 && points.length >= 2;
   const pad = { l: 6, r: 6, t: 18, b: 16 };
   const w = Math.max(width - pad.l - pad.r, 1);
   const h = Math.max(height - pad.t - pad.b, 1);
 
   const min = Math.min(...points.map((p) => p.price));
   const max = Math.max(...points.map((p) => p.price));
-  const range = max - min || 1;
+  const priceRange = max - min || 1;
   const t0 = points[0].t;
   const t1 = points[points.length - 1].t;
   const span = t1 - t0 || 1;
   const yearsSpan = span / (365 * DAY_MS);
 
   const xOf = (t: number) => pad.l + ((t - t0) / span) * w;
-  const yOf = (v: number) => pad.t + h - ((v - min) / range) * h;
+  const yOf = (v: number) => pad.t + h - ((v - min) / priceRange) * h;
+
+  // Индекс точки, ближайшей к горизонтальной координате касания
+  const indexAt = (x: number) => {
+    const t = t0 + Math.min(Math.max((x - pad.l) / w, 0), 1) * span;
+    let best = 0;
+    for (let i = 1; i < points.length; i++)
+      if (Math.abs(points[i].t - t) < Math.abs(points[best].t - t)) best = i;
+    return best;
+  };
+
+  // Касание: панель отдаёт скролл экрана при движении вниз и включается
+  // только когда палец пошёл вбок или работают два пальца
+  const pan = useMemo(() => {
+    const handle = (e: GestureResponderEvent) => {
+      const ts = e.nativeEvent.touches;
+      if (ts.length >= 2 && points.length > 1) {
+        const a = indexAt(ts[0].locationX);
+        const b = indexAt(ts[1].locationX);
+        setRange([Math.min(a, b), Math.max(a, b)]);
+        setActive(null);
+        stickXRef.current = null;
+      } else if (ts.length === 1 && points.length > 1 && width > 0) {
+        const x = ts[0].locationX;
+        const lastX = stickXRef.current;
+        // Микродвижения пальца игнорируем совсем
+        if (lastX !== null && Math.abs(x - lastX) < JITTER_PX) return;
+        // Новая точка — только если палец вышел из «липкой» зоны текущей
+        setActive((prev) => {
+          if (prev !== null && prev < points.length) {
+            const cx = xOf(points[prev].t);
+            if (Math.abs(x - cx) < Math.max(STICK_PX, (w / points.length) * 0.5)) return prev;
+          }
+          stickXRef.current = x;
+          return indexAt(x);
+        });
+        setRange(null);
+      }
+    };
+    return PanResponder.create({
+      onStartShouldSetPanResponder: () => false,
+      onMoveShouldSetPanResponder: (e, g) =>
+        g.numberActiveTouches >= 2 ||
+        (Math.abs(g.dx) > 8 && Math.abs(g.dx) > Math.abs(g.dy)),
+      onPanResponderGrant: (e) => {
+        stickXRef.current = null;
+        handle(e);
+      },
+      onPanResponderMove: handle,
+      onPanResponderRelease: () => {
+        stickXRef.current = null;
+      },
+      // Палец удерживается на графике: прокрутка экрана не отбирает касание,
+      // поэтому вертикальное движение не мигает датой
+      onPanResponderTerminationRequest: () => false,
+      onPanResponderTerminate: () => {
+        setActive(null);
+        stickXRef.current = null;
+      },
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [points, width]);
+
+  if (!hasGeom) return null;
 
   const up = points[points.length - 1].price >= points[0].price;
   const color = up ? C.green : C.red;
@@ -5046,42 +5530,16 @@ const CryptoChart: React.FC<{
   };
   const label = (v: number) => moneyShort(v, code);
 
-  // Touch: plain responder events work the same on every Android version
-  const indexAt = (x: number) => {
-    const t = t0 + (Math.min(Math.max((x - pad.l) / w, 0), 1)) * span;
-    let best = 0;
-    for (let i = 1; i < points.length; i++) if (Math.abs(points[i].t - t) < Math.abs(points[best].t - t)) best = i;
-    return best;
-  };
-  const track = (e: GestureResponderEvent) => {
-    const x = e.nativeEvent.locationX;
-    const prevX = lastXRef.current;
-    // Курсор обновляется не чаще, чем раз в 10 px пути пальца
-    if (prevX !== null && Math.abs(x - prevX) < 10) return;
-    lastXRef.current = x;
-    setActive(indexAt(x));
-  };
-  const clear = () => {
-    lastXRef.current = null;
-    setActive(null);
-  };
-
   const cur = points[lastIdx];
-  const act = active !== null ? points[active] : null;
+  const act = active !== null && active < points.length ? points[active] : null;
   const curPos = place(cur.price, xOf(cur.t));
   const maxPos = place(max, xOf(points[maxIdx].t));
   const minPos = place(min, xOf(points[minIdx].t));
+  const rangeFrom = range && range[0] < points.length ? points[range[0]] : null;
+  const rangeTo = range && range[1] < points.length ? points[range[1]] : null;
 
   return (
-    <View
-      style={{ width, height }}
-      onStartShouldSetResponder={() => true}
-      onResponderGrant={track}
-      onResponderMove={track}
-      onResponderRelease={clear}
-      onResponderTerminate={clear}
-      accessibilityLabel="График цены. Проведите пальцем, чтобы увидеть цену на дату"
-    >
+    <View {...pan.panHandlers} style={{ width, height }} accessibilityLabel="График цены. Проведите пальцем, чтобы увидеть цену на дату; два пальца — диапазон">
       <Svg width={width} height={height} pointerEvents="none">
         <Defs>
           <LinearGradient id={gid} x1="0" y1="0" x2="0" y2="1">
@@ -5092,7 +5550,23 @@ const CryptoChart: React.FC<{
         <Path d={area} fill={`url(#${gid})`} />
         <Path d={line} stroke={color} strokeWidth={2} fill="none" strokeLinejoin="round" strokeLinecap="round" />
 
-        {act && active !== lastIdx && (
+        {/* Выбранный диапазон: подсветка и границы */}
+        {rangeFrom && rangeTo && (
+          <>
+            <Rect
+              x={xOf(rangeFrom.t)}
+              y={pad.t}
+              width={Math.max(xOf(rangeTo.t) - xOf(rangeFrom.t), 0)}
+              height={h}
+              fill={C.accent}
+              fillOpacity={0.12}
+            />
+            <Path d={`M${xOf(rangeFrom.t).toFixed(1)} ${pad.t} L${xOf(rangeFrom.t).toFixed(1)} ${bottom}`} stroke={C.accent} strokeWidth={1.5} />
+            <Path d={`M${xOf(rangeTo.t).toFixed(1)} ${pad.t} L${xOf(rangeTo.t).toFixed(1)} ${bottom}`} stroke={C.accent} strokeWidth={1.5} />
+          </>
+        )}
+
+        {act && !range && active !== lastIdx && (
           <>
             <Path d={`M${xOf(act.t).toFixed(1)} ${pad.t} L${xOf(act.t).toFixed(1)} ${bottom}`} stroke={C.dim} strokeWidth={1} strokeDasharray="3 3" />
             <Circle cx={xOf(act.t)} cy={yOf(act.price)} r={4.5} fill={C.text} />
@@ -5100,7 +5574,7 @@ const CryptoChart: React.FC<{
         )}
 
         {/* Period extremes: hidden while the finger is down, the header shows the exact value */}
-        {max > min && !act && maxIdx !== lastIdx && (
+        {max > min && !act && !range && maxIdx !== lastIdx && (
           <>
             <Circle cx={xOf(points[maxIdx].t)} cy={yOf(max)} r={3} fill={color} />
             <SvgText x={maxPos.x} y={Math.max(yOf(max) - 5, 10)} fill={C.dim} fontSize={10} textAnchor={maxPos.anchor}>
@@ -5108,7 +5582,7 @@ const CryptoChart: React.FC<{
             </SvgText>
           </>
         )}
-        {max > min && !act && minIdx !== lastIdx && (
+        {max > min && !act && !range && minIdx !== lastIdx && (
           <>
             <Circle cx={xOf(points[minIdx].t)} cy={yOf(min)} r={3} fill={color} />
             <SvgText x={minPos.x} y={Math.min(yOf(min) + 14, height - 4)} fill={C.dim} fontSize={10} textAnchor={minPos.anchor}>
@@ -5141,7 +5615,10 @@ export const CryptoSection: React.FC<{
   // Свои монеты из настроек и их изменение (добавление/удаление)
   customCoins?: CoinMeta[];
   onCoinsChange?: (coins: CoinMeta[]) => void;
-}> = ({ currency, initialDays, customCoins = [], onCoinsChange }) => {
+  // Скрытые базовые монеты (bitcoin, ethereum) и их изменение
+  hiddenBase?: CoinId[];
+  onHiddenBaseChange?: (ids: CoinId[]) => void;
+}> = ({ currency, initialDays, customCoins = [], onCoinsChange, hiddenBase = [], onHiddenBaseChange }) => {
   const { width } = useWindowDimensions();
   const [quotes, setQuotes] = useState<Cached<CoinQuote[]> | null>(null);
   const [quotesError, setQuotesError] = useState(false);
@@ -5149,7 +5626,9 @@ export const CryptoSection: React.FC<{
   const [range, setRange] = useState<ChartRange>(initialDays ?? 365);
   const [chart, setChart] = useState<Cached<CoinChartPoint[]> | null>(null);
   const [chartError, setChartError] = useState(false);
-  const [hover, setHover] = useState<CoinChartPoint | null>(null);
+  const [hover, setHover] = useState<CryptoHover>({ point: null, range: null });
+  // Смена ключа сбрасывает диапазон в графике (кнопка «сбросить»)
+  const [chartResetKey, setChartResetKey] = useState(0);
 
   // Поиск монеты: строка ввода, результаты, признак открытого поиска
   const [searchOpen, setSearchOpen] = useState(false);
@@ -5158,13 +5637,22 @@ export const CryptoSection: React.FC<{
   const [searchBusy, setSearchBusy] = useState(false);
   const [searchError, setSearchError] = useState(false);
 
-  // Все известные монеты: базовые + выбранные пользователем
-  const metas: CoinMeta[] = [...BASE_COINS, ...customCoins.filter((c) => !BASE_COINS.some((b) => b.id === c.id))];
+  // Видимые монеты: базовые минус скрытые + выбранные пользователем
+  const visibleBase = BASE_COINS.filter((b) => !hiddenBase.includes(b.id));
+  const metas: CoinMeta[] = [...visibleBase, ...customCoins.filter((c) => !visibleBase.some((b) => b.id === c.id))];
+  const metasKey = metas.map((m) => m.id).join(',');
+  const hasCoin = metas.some((m) => m.id === coin);
 
   // Quotes: at once and then every 60 seconds (fetchCoinQuotes caches for 60 seconds too)
   useEffect(() => {
     let cancelled = false;
     const ids = metas.map((m) => m.id);
+    // Все монеты убраны: с пустым списком в API не стучимся
+    if (ids.length === 0) {
+      setQuotes({ data: [], stale: false });
+      setQuotesError(false);
+      return;
+    }
     const run = () => {
       fetchCoinQuotes(ids)
         .then((r) => {
@@ -5184,14 +5672,16 @@ export const CryptoSection: React.FC<{
     };
     // metas пересобирается при каждом рендере — зависим только от списка id
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [customCoins.map((c) => c.id).join(',')]);
+  }, [metasKey]);
 
   // Chart of the selected coin, range and currency
   useEffect(() => {
     let cancelled = false;
     setChart(null);
     setChartError(false);
-    setHover(null);
+    setHover({ point: null, range: null });
+    // Выбранная монета убрана — графика нет
+    if (!metasKey.split(',').filter(Boolean).includes(coin)) return;
     fetchCoinChart(coin, range, currency)
       .then((r) => {
         if (!cancelled) setChart(r);
@@ -5202,7 +5692,7 @@ export const CryptoSection: React.FC<{
     return () => {
       cancelled = true;
     };
-  }, [coin, range, currency]);
+  }, [coin, range, currency, metasKey]);
 
   // Поиск с задержкой: не стучимся в API на каждой букве
   useEffect(() => {
@@ -5251,9 +5741,23 @@ export const CryptoSection: React.FC<{
     setFound(null);
   };
 
+  // Убрать монету: базовая — в скрытые, своя — совсем
   const removeCoin = (id: CoinId) => {
-    onCoinsChange?.(customCoins.filter((c) => c.id !== id));
-    if (coin === id) setCoin('bitcoin');
+    const rest = metas.filter((m) => m.id !== id);
+    if (BASE_COINS.some((b) => b.id === id)) onHiddenBaseChange?.([...hiddenBase, id]);
+    else onCoinsChange?.(customCoins.filter((c) => c.id !== id));
+    // Выбранная монета ушла — берём первую из оставшихся
+    if (coin === id) setCoin(rest[0]?.id ?? '');
+  };
+
+  // Убрать все монеты разом: список пуст, поиск закрыт
+  const removeAll = () => {
+    onCoinsChange?.([]);
+    onHiddenBaseChange?.(BASE_COINS.map((b) => b.id));
+    setCoin('');
+    setSearchOpen(false);
+    setQuery('');
+    setFound(null);
   };
 
   const days = RANGES.find((r) => r.v === range)?.days ?? 365;
@@ -5279,9 +5783,12 @@ export const CryptoSection: React.FC<{
         <>
           {quotes.stale && <Text style={s.hint}>Данные устарели: последнее обновление не удалось</Text>}
           <View style={s.statRow}>
-            {quotes.data.map((q) => {
+            {/* Убранная монета не показывается, даже если котировка ещё в кэше */}
+            {quotes.data.filter((q) => metas.some((m) => m.id === q.id)).map((q) => {
               const on = q.id === coin;
-              const removable = !BASE_COINS.some((b) => b.id === q.id);
+              const canRemove = BASE_COINS.some((b) => b.id === q.id)
+                ? !!onHiddenBaseChange
+                : !!onCoinsChange;
               return (
                 <Pressable
                   key={q.id}
@@ -5293,7 +5800,7 @@ export const CryptoSection: React.FC<{
                     <Text style={[s.statLabel, { flex: 1, marginBottom: 0 }]} numberOfLines={1}>
                       {coinTitle(q.id, metas)}
                     </Text>
-                    {removable && onCoinsChange && (
+                    {canRemove && (
                       <Pressable onPress={() => removeCoin(q.id)} hitSlop={8} accessibilityRole="button" accessibilityLabel={`Убрать ${q.id}`}>
                         <Text style={{ color: C.dim, fontSize: 15, paddingHorizontal: 2 }}>✕</Text>
                       </Pressable>
@@ -5313,11 +5820,28 @@ export const CryptoSection: React.FC<{
         </>
       )}
 
-      {/* Добавление любой монеты через поиск CoinGecko */}
+      {/* Добавление любой монеты через поиск CoinGecko; «Убрать все» рядом */}
       {!searchOpen ? (
-        <Pressable onPress={() => setSearchOpen(true)} style={[s.chipBtn, { alignSelf: 'flex-start', marginTop: 8 }]} accessibilityRole="button">
-          <Text style={s.chipText}>＋ Добавить монету</Text>
-        </Pressable>
+        <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap', marginTop: 8, alignItems: 'center' }}>
+          <Pressable onPress={() => setSearchOpen(true)} style={s.chipBtn} accessibilityRole="button">
+            <Text style={s.chipText}>＋ Добавить монету</Text>
+          </Pressable>
+          {metas.length > 0 && (onCoinsChange || onHiddenBaseChange) && (
+            <Pressable onPress={removeAll} style={s.chipBtn} accessibilityRole="button" accessibilityLabel="Убрать все монеты">
+              <Text style={[s.chipText, { color: C.red }]}>Убрать все</Text>
+            </Pressable>
+          )}
+          {hiddenBase.length > 0 && (
+            <Pressable
+              onPress={() => onHiddenBaseChange?.([])}
+              style={s.chipBtn}
+              accessibilityRole="button"
+              accessibilityLabel="Вернуть Bitcoin и Ethereum"
+            >
+              <Text style={s.chipText}>Вернуть базовые</Text>
+            </Pressable>
+          )}
+        </View>
       ) : (
         <View style={[s.card, { marginTop: 8 }]}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -5362,12 +5886,28 @@ export const CryptoSection: React.FC<{
       )}
 
       <View style={[s.chartCard, { marginTop: 10 }]}>
-        {/* Header: date and price under the finger, otherwise the change over the range */}
-        <Text style={s.axisText}>{coinTitle(coin, metas)} · {rangeLabel} · {CURRENCY_WORD[currency]}{chart?.stale ? ' · данные устарели' : ''}</Text>
-        {hover ? (
+        {/* Заголовок: выбранная монета и период; выбранная дата — над графиком */}
+        <Text style={s.axisText}>
+          {metas.length === 0 ? 'Монет нет' : coinTitle(coin, metas)} · {rangeLabel} · {CURRENCY_WORD[currency]}{chart?.stale ? ' · данные устарели' : ''}
+        </Text>
+
+        {/* Выбранный диапазон двух пальцев — сверху, с кнопкой «сбросить» */}
+        {hover.range ? (
+          <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 4 }}>
+            <Text style={{ color: hover.range[1].price >= hover.range[0].price ? C.green : C.red, fontSize: 16, fontWeight: '800', flex: 1 }} numberOfLines={1}>
+              {signedPct((hover.range[1].price / hover.range[0].price - 1) * 100)}
+              <Text style={{ color: C.dim, fontSize: 12, fontWeight: '600' }}>
+                {'  '}{fullDate(hover.range[0].t)} — {fullDate(hover.range[1].t)}
+              </Text>
+            </Text>
+            <Pressable onPress={() => setChartResetKey((k) => k + 1)} hitSlop={8} accessibilityRole="button" accessibilityLabel="Сбросить диапазон">
+              <Text style={{ color: C.accent, fontSize: 13, fontWeight: '700' }}>сбросить</Text>
+            </Pressable>
+          </View>
+        ) : hover.point ? (
           <Text style={{ color: C.text, fontSize: 16, fontWeight: '800', marginTop: 4 }}>
-            {money(hover.price, 0, CURRENCY_CODE[currency])}
-            <Text style={{ color: C.dim, fontSize: 12, fontWeight: '600' }}>  {fullDate(hover.t)}</Text>
+            {money(hover.point.price, 0, CURRENCY_CODE[currency])}
+            <Text style={{ color: C.dim, fontSize: 12, fontWeight: '600' }}>  {fullDate(hover.point.t)}</Text>
           </Text>
         ) : (
           <Text style={{ color: changeColor, fontSize: 14, fontWeight: '800', marginTop: 4 }}>
@@ -5376,17 +5916,21 @@ export const CryptoSection: React.FC<{
         )}
 
         <View style={{ marginTop: 8 }}>
-          {chartError && !chart ? (
+          {metas.length === 0 ? (
+            <Text style={s.emptyHint}>Монет нет. Нажмите «Добавить монету» — например, хомстера</Text>
+          ) : !hasCoin ? (
+            <Text style={s.emptyHint}>Монета не выбрана</Text>
+          ) : chartError && !chart ? (
             <Text style={s.emptyHint}>График не загрузился</Text>
           ) : !chart ? (
             <Text style={s.emptyHint}>Загружаем график…</Text>
           ) : pts.length > 1 ? (
-            <CryptoChart points={pts} width={chartWidth} height={170} currency={currency} onHover={setHover} />
+            <CryptoChart points={pts} width={chartWidth} height={170} currency={currency} onHover={setHover} resetKey={chartResetKey} />
           ) : (
             <Text style={s.emptyHint}>Нет данных за период</Text>
           )}
         </View>
-        <Text style={[s.axisText, { marginTop: 4 }]}>Проведите пальцем по графику — покажем цену на эту дату</Text>
+        <Text style={[s.axisText, { marginTop: 4 }]}>Палец по графику — цена на дату; два пальца — диапазон</Text>
 
         <View style={s.periodRowEq}>
           {RANGES.map((r) => (
@@ -5437,7 +5981,7 @@ import { PERIOD_LIST, periodDays, periodLabel, type ChartPeriod, type Position }
 import { C } from '../theme';
 import { daysUntil, dateRu, fmt, money, signedPct } from '../utils/format';
 import { badgeText, displayName, instrumentLabel } from '../utils/instruments';
-import { Pill, Sparkline } from '../components/ui';
+import { Pill, Sparkline, CandleChart, type CandleHover } from '../components/ui';
 import { s } from '../styles';
 import { DISCLAIMER_SHORT } from '../legal';
 
@@ -5556,6 +6100,9 @@ export const PositionDetail: React.FC<Props> = ({ token, accountId, position, de
   const chgRub = last - first;
   const chgPct = first > 0 ? (chgRub / first) * 100 : 0;
 
+  // Hover state for candle chart
+  const [candleHover, setCandleHover] = useState<CandleHover>({ candle: null, x: 0 });
+
   // Выплаты за последние 12 месяцев (факт) и в ближайший год (план)
   const now = Date.now();
   const paidYear = (payouts ?? []).filter((x) => x.t <= now && x.t >= now - 365 * DAY);
@@ -5655,6 +6202,17 @@ export const PositionDetail: React.FC<Props> = ({ token, accountId, position, de
             <Text style={s.axisText}>
               {first > 0 ? `от ${money(first, 2, cur)} до ${money(last, 2, cur)} · цена закрытия` : 'Цена закрытия по дням'}
             </Text>
+            {/* Hover info for candle chart */}
+            {candleHover.candle && (
+              <View style={{ marginTop: 8, padding: 8, backgroundColor: C.card2, borderRadius: 8 }}>
+                <Text style={{ color: C.text, fontSize: 13, fontWeight: '700' }}>
+                  {new Date(candleHover.candle.t).toLocaleDateString('ru-RU', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' })}
+                </Text>
+                <Text style={{ color: C.dim, fontSize: 12, marginTop: 2 }}>
+                  O {money(candleHover.candle.open, 2, cur)}  H {money(candleHover.candle.high, 2, cur)}  L {money(candleHover.candle.low, 2, cur)}  C {money(candleHover.candle.close, 2, cur)}
+                </Text>
+              </View>
+            )}
             <View style={{ marginTop: 8 }}>
               {demo ? (
                 <Text style={s.emptyHint}>График доступен после подключения токена</Text>
@@ -5662,6 +6220,13 @@ export const PositionDetail: React.FC<Props> = ({ token, accountId, position, de
                 <ActivityIndicator color={C.accent} />
               ) : failed || !detail ? (
                 <Text style={s.emptyHint}>Не удалось загрузить свечи</Text>
+              ) : detail.candles.length > 1 ? (
+                <CandleChart
+                  candles={detail.candles}
+                  width={Math.max(width - 64, 100)}
+                  height={150}
+                  onHover={setCandleHover}
+                />
               ) : detail.closes.length > 1 ? (
                 <Sparkline data={detail.closes.map((c) => c.price)} width={Math.max(width - 64, 100)} height={130} />
               ) : (
@@ -5672,7 +6237,10 @@ export const PositionDetail: React.FC<Props> = ({ token, accountId, position, de
               {PERIODS.map((p) => (
                 <Pressable
                   key={p}
-                  onPress={() => setPeriod(p)}
+                  onPress={() => {
+                    setPeriod(p);
+                    setCandleHover({ candle: null, x: 0 });
+                  }}
                   style={[s.periodEq, period === p && s.periodBtnActive]}
                   accessibilityRole="button"
                 >
@@ -6355,7 +6923,7 @@ export const updateApp = async (onProgress: (percent: number) => void): Promise<
 // it reaches the wanted amount. Large controls, clear blocks and honest captions.
 import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, Text, TextInput, useWindowDimensions, View } from 'react-native';
-import Svg, { Circle, Line, Path, Text as SvgText } from 'react-native-svg';
+import Svg, { Circle, Defs, LinearGradient, Line, Path, Stop, Text as SvgText } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { IncomeSummary } from '../api/client';
@@ -6474,8 +7042,17 @@ const ForecastChart: React.FC<{ plan: GoalPlan; target: number; width: number; h
   // Money labels of the Y axis: top, middle, bottom and the target line
   const yLabels = yTicks.map((v) => ({ v, y: yOf(v) + 4 }));
 
+  // Градиент под линией
+  const gid = 'forecastFill';
+
   return (
     <Svg width={width} height={height}>
+      <Defs>
+        <LinearGradient id={gid} x1="0" y1="0" x2="0" y2="1">
+          <Stop offset="0" stopColor={C.accent} stopOpacity={0.25} />
+          <Stop offset="1" stopColor={C.accent} stopOpacity={0} />
+        </LinearGradient>
+      </Defs>
       {yLabels.map((l) => (
         <SvgText key={l.y} x={pad.l - 6} y={l.y} fill={C.dim} fontSize={10} textAnchor="end">
           {fmtAxis(l.v)}
@@ -6500,6 +7077,7 @@ const ForecastChart: React.FC<{ plan: GoalPlan; target: number; width: number; h
           </SvgText>
         </>
       )}
+      <Path d={`${path} L${width - pad.r} ${pad.t + h} L${pad.l} ${pad.t + h} Z`} fill={`url(#${gid})`} />
       <Path d={path} stroke={C.accent} strokeWidth={2.5} fill="none" strokeLinejoin="round" />
       {plan.reachIndex !== null && (
         <Circle cx={xOf(plan.reachIndex)} cy={yOf(pts[plan.reachIndex].income)} r={4.5} fill={C.green} />
@@ -6574,7 +7152,7 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
         inflationPct: prefs.goalInflation,
         taxRate: prefs.taxRate,
       }),
-    [data.totalValue, income, planned, loading, prefs.goalIncome, currentYear, prefs.goalYear, prefs.goalMonthlyAdd, prefs.goalInflation],
+    [data.totalValue, income, planned, loading, prefs.goalIncome, currentYear, prefs.goalYear, prefs.goalMonthlyAdd, prefs.goalInflation, prefs.taxRate],
   );
 
   const cur = data.currency || 'RUB';

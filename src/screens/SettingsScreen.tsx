@@ -6,6 +6,7 @@ import {
   Linking,
   Pressable,
   ScrollView,
+  Share,
   Switch,
   Text,
   TextInput,
@@ -51,6 +52,7 @@ type Props = {
   onMoveTab: (index: number, dir: -1 | 1) => void;
   onClearCache: () => Promise<void>;
   onResetPrefs: () => void;
+  onExportCsv: () => Promise<void> | void;
 };
 
 const Chips = <T extends string | number>({
@@ -139,6 +141,49 @@ const ANALYTICS_VIEW_OPTIONS: Array<{ v: 'positions' | 'sectors' | 'income' | 'c
   { v: 'calendar', label: 'Календарь' },
 ];
 
+const SMOOTHING_OPTIONS: Array<{ v: number; label: string }> = [
+  { v: 0, label: 'Выкл' },
+  { v: 5, label: 'Лёгкое' },
+  { v: 10, label: 'Сильное' },
+];
+
+const CHART_HEIGHT_OPTIONS: Array<{ v: Prefs['chartHeight']; label: string }> = [
+  { v: 'compact', label: 'Компактные' },
+  { v: 'normal', label: 'Обычные' },
+  { v: 'big', label: 'Крупные' },
+];
+
+// Chart sections shown as filter chips above the cards
+type SectionKey = 'data' | 'look' | 'update' | 'about';
+const SECTION_CHIPS: Array<{ v: SectionKey | 'all'; label: string }> = [
+  { v: 'all', label: 'Все' },
+  { v: 'data', label: 'Данные' },
+  { v: 'look', label: 'Вид' },
+  { v: 'update', label: 'Обновление' },
+  { v: 'about', label: 'О приложении' },
+];
+
+// Official T-Invest site, opened from "Help"
+export const INVEST_URL = 'https://www.tbank.ru/invest/';
+
+// Developer's public profile in the T-Investments social feed
+export const INVEST_PROFILE_URL = 'https://2w.ru/social-profile/Vertyshka1000/profile';
+
+// How to issue a read-only token, shown in a dialog (no account access needed)
+const TOKEN_HELP = [
+  '1. Открой Т-Инвестиции: сайт tbank.ru → Инвестиции, войди в аккаунт.',
+  '2. Профиль → Настройки → раздел «Токены для API».',
+  '3. Выбери счёт и отметь права: только чтение — портфель, операции, рыночные данные.',
+  '4. Нажми «Выпустить токен» и скопируй строку вида t.xxxx…',
+  '5. Вставь её в поле «Read-only токен» выше и нажми «Сохранить и загрузить».',
+  '',
+  'Токен даёт только право читать: продать или купить что-то через него нельзя.',
+  'Срок действия выбирай «без ограничений», иначе приложение перестанет обновляться.',
+].join('\n');
+
+// Donation: transfer by card number, shared via the system sheet for easy copying
+const DONATE_CARD = '2200 1545 2317 8159';
+
 const CUSTOM = -1;
 const HIDE_OPTIONS: Array<{ v: number; label: string }> = [
   { v: 0, label: 'выкл' },
@@ -190,6 +235,7 @@ export const SettingsScreen: React.FC<Props> = ({
   onMoveTab,
   onClearCache,
   onResetPrefs,
+  onExportCsv,
 }) => {
   const insets = useSafeAreaInsets();
   const [draft, setDraft] = useState(token);
@@ -315,6 +361,32 @@ export const SettingsScreen: React.FC<Props> = ({
       buttons: [{ text: 'Отмена' }, { text: 'Сбросить', destructive: true, onPress: onResetPrefs }],
     });
 
+  // Filter of the cards below: "all" shows every section
+  const [section, setSection] = useState<SectionKey | 'all'>('all');
+  const show = (k: SectionKey) => section === 'all' || section === k;
+
+  const handleDonate = () =>
+    setDlg({
+      title: 'Поддержать разработчика',
+      message:
+        `Перевод по номеру карты:
+
+${DONATE_CARD}
+
+Донат ни на что не влияет — приложение и так полностью бесплатно.`,
+      buttons: [
+        { text: 'Закрыть' },
+        { text: 'Скопировать', onPress: () => void Share.share({ message: DONATE_CARD }) },
+      ],
+    });
+
+  const handleExportCsv = () =>
+    setDlg({
+      title: 'Экспорт портфеля в CSV?',
+      message: 'Список позиций откроется в системном меню «Поделиться» — можно отправить в таблицу или сохранить. Всё происходит на устройстве, без серверов.',
+      buttons: [{ text: 'Отмена' }, { text: 'Экспорт', onPress: () => void onExportCsv() }],
+    });
+
   return (
     <ScrollView
       contentContainerStyle={[s.page, { paddingBottom: 28 + insets.bottom }]}
@@ -373,6 +445,24 @@ export const SettingsScreen: React.FC<Props> = ({
         </Pressable>
       </View>
 
+      <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap', marginTop: 14, marginBottom: 2 }}>
+        {SECTION_CHIPS.map((o) => {
+          const on = section === o.v;
+          return (
+            <Pressable
+              key={String(o.v)}
+              onPress={() => setSection(o.v)}
+              style={[s.periodBtn, on && s.periodBtnActive]}
+              accessibilityRole="button"
+            >
+              <Text style={[s.periodText, on && s.periodTextActive]}>{o.label}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+
+      {show('data') && (
+      <>
       <Text style={s.sectionTitle}>Данные</Text>
       <View style={s.card}>
         <Text style={s.inputLabel}>Период графика по умолчанию</Text>
@@ -389,6 +479,14 @@ export const SettingsScreen: React.FC<Props> = ({
           value={prefs.defaultAnalyticsView}
           onChange={(v) => onPrefs({ defaultAnalyticsView: v })}
         />
+
+        <View style={{ height: 12 }} />
+        <Text style={s.inputLabel}>Сглаживание графика портфеля</Text>
+        <Chips options={SMOOTHING_OPTIONS} value={prefs.chartSmoothing} onChange={(v) => onPrefs({ chartSmoothing: v })} />
+
+        <View style={{ height: 12 }} />
+        <Text style={s.inputLabel}>Высота графиков</Text>
+        <Chips options={CHART_HEIGHT_OPTIONS} value={prefs.chartHeight} onChange={(v) => onPrefs({ chartHeight: v })} />
 
         <View style={{ height: 12 }} />
         <Text style={s.inputLabel}>Интервал автообновления</Text>
@@ -462,8 +560,17 @@ export const SettingsScreen: React.FC<Props> = ({
             <Chips options={CRYPTO_DAYS_OPTIONS} value={prefs.cryptoDays} onChange={(v) => onPrefs({ cryptoDays: v })} />
           </>
         )}
-      </View>
 
+        <View style={{ height: 8 }} />
+        <Pressable style={[s.btn, s.btnGhost]} onPress={handleExportCsv} accessibilityRole="button">
+          <Text style={s.btnGhostText}>Экспорт портфеля в CSV</Text>
+        </Pressable>
+      </View>
+      </>
+      )}
+
+      {show('look') && (
+      <>
       <Text style={s.sectionTitle}>Внешний вид</Text>
       <View style={s.card}>
         <Text style={s.inputLabel}>Тема</Text>
@@ -528,7 +635,11 @@ export const SettingsScreen: React.FC<Props> = ({
           </View>
         ))}
       </View>
+      </>
+      )}
 
+      {show('update') && (
+      <>
       <Text style={s.sectionTitle}>Обновление</Text>
       <View style={s.card}>
         <View style={s.infoRow}>
@@ -581,6 +692,27 @@ export const SettingsScreen: React.FC<Props> = ({
               : 'Проверка выполняется автоматически при открытии настроек.'}
         </Text>
       </View>
+      </>
+      )}
+
+      {show('about') && (
+      <>
+      {/* Помощь: инструкция по токену, ссылка на брокера и донат */}
+      <Text style={s.sectionTitle}>Помощь</Text>
+      <View style={s.card}>
+        <Pressable style={[s.btn, s.btnGhost]} onPress={() => setDlg({ title: 'Как выпустить токен', message: TOKEN_HELP, buttons: [{ text: 'Понятно' }] })}>
+          <Text style={s.btnGhostText}>Как выпустить токен Т-Инвестиций</Text>
+        </Pressable>
+        <Pressable style={[s.btn, s.btnGhost]} onPress={() => void Linking.openURL(INVEST_URL)}>
+          <Text style={s.btnGhostText}>Открыть Т-Инвестиции</Text>
+        </Pressable>
+        <Pressable style={[s.btn, s.btnGhost]} onPress={() => void Linking.openURL(INVEST_PROFILE_URL)}>
+          <Text style={s.btnGhostText}>Профиль разработчика в Т-Инвестициях</Text>
+        </Pressable>
+        <Pressable style={[s.btn, s.btnGhost]} onPress={handleDonate}>
+          <Text style={s.btnGhostText}>Поддержать разработчика</Text>
+        </Pressable>
+      </View>
 
       <Text style={s.sectionTitle}>Отзыв</Text>
       <FeedbackCard />
@@ -630,6 +762,8 @@ export const SettingsScreen: React.FC<Props> = ({
           <Text style={s.btnGhostText}>Связаться с разработчиком</Text>
         </Pressable>
       </View>
+      </>
+      )}
 
       <Text style={s.footer}>
         Данные предоставляются Т-Инвестициями. Не является инвестиционной рекомендацией.

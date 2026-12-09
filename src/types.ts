@@ -158,7 +158,10 @@ export interface Prefs {
   // Валюта крипто-котировок CoinGecko
   cryptoCurrency: 'rub' | 'usd';
   // Выбранные монеты сверх базовых двух: id, имя и тикер из поиска CoinGecko
-  cryptoCoins: Array<{ id: string; name: string; symbol: string }>;  // Порог пометки «скоро» в календаре выплат, дней
+  cryptoCoins: Array<{ id: string; name: string; symbol: string }>;
+  // Скрытые базовые монеты (bitcoin, ethereum) — «Убрать все» прячет их сюда
+  cryptoHiddenBase: string[];
+  // Порог пометки «скоро» в календаре выплат, дней
   calendarSoonDays: number;
   // Analytics tab opened by default
   defaultAnalyticsView: 'positions' | 'sectors' | 'income' | 'calendar';
@@ -168,6 +171,10 @@ export interface Prefs {
   calendarShowCoupons: boolean;
   // Default range of the crypto chart (days=max убран: бесплатный API отдаёт 401)
   cryptoDays: 7 | 30 | 90 | 180 | 365;
+  // Moving-average window of the portfolio chart, days: 0 = raw line
+  chartSmoothing: number;
+  // Chart height preset
+  chartHeight: 'compact' | 'normal' | 'big';
   // Ставка НДФЛ для расчёта «нетто» в цели и прогнозе, %
   taxRate: 13 | 15;
   // Показывать прогноз дивидендов (по истории выплат) в календаре

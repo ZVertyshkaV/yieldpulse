@@ -6,7 +6,6 @@ import React, { useEffect, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-import { C } from '../theme';
 import { s } from '../styles';
 import { dateTime } from '../utils/format';
 

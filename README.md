@@ -1,6 +1,34 @@
-# True Yieldi
+# True Yieldi 📈
 
-Приложение для просмотра портфеля Т-Инвестиций на Android.
+> Android-приложение для просмотра портфеля **Т-Инвестиций (Т-Банк)** — стоимость,
+> доходность, дивиденды, купоны, прогноз пассивного дохода и курсы криптовалют.
+
+[![Версия](https://img.shields.io/badge/версия-1.7.6-blue)](./app.json)
+[![Expo](https://img.shields.io/badge/Expo%20SDK-58-black)](https://expo.dev)
+[![React Native](https://img.shields.io/badge/React%20Native-0.88-61DAFB)](https://reactnative.dev)
+[![APK](https://img.shields.io/badge/скачать-APK-success)](https://github.com/ZVertyshkaV/trueyieldi-releases/releases/latest/download/TrueYieldi.apk)
+[![RuStore](https://img.shields.io/badge/RuStore-готовится-orange)](./RUSTORE.md)
+
+**[Скачать последнюю версию APK](https://github.com/ZVertyshkaV/trueyieldi-releases/releases/latest/download/TrueYieldi.apk)** ·
+[Политика конфиденциальности](https://zvertyshkav.github.io/trueyieldi-releases/privacy.html) ·
+[Пользовательское соглашение](https://zvertyshkav.github.io/trueyieldi-releases/terms.html)
+
+---
+
+## ✨ Возможности
+
+- **Портфель** — стоимость, прибыль, история за 7 дней — всё время, интерактивный график (палец — цена на дату, два пальца — диапазон)
+- **Позиции** — поиск, фильтры, сортировка, свечной график OHLC и операции по каждой бумаге
+- **Дивиденды и купоны** — календарь выплат на год вперёд, доход за 12 месяцев
+- **Цель** — когда портфель начнёт приносить нужный пассивный доход: прогноз на 12 лет, инфляция, пополнения
+- **Криптовалюты** — BTC, ETH и любые монеты CoinGecko, график до 1 года, в ₽ или $
+- **Глазик** — скрыть все суммы одним нажатием
+- **Темы** — тёмная, светлая, системная, «стекло»; 8 акцентных цветов; размер текста
+- **Обновления** — проверка и установка новой версии прямо из приложения
+- **Демо-режим** — приложение можно посмотреть без брокерского счёта
+
+Работает **только с правом чтения** — не может совершать сделки. Токен хранится
+только на устройстве, серверов разработчика нет.
 
 ## Что это
 

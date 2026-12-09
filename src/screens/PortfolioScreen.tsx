@@ -87,6 +87,7 @@ const PositionRow: React.FC<{
         </View>
       </View>
 
+      {/* Доля позиции — тонкая полоска на всю ширину строки */}
       <View style={s.shareTrack}>
         <View
           style={[
@@ -97,8 +98,8 @@ const PositionRow: React.FC<{
             },
           ]}
         />
-        <Text style={s.shareLabel}>{fmt(share * 100, 1)}%</Text>
       </View>
+      <Text style={s.shareLabel}>{fmt(share * 100, 1)}% портфеля</Text>
     </View>
   );
 };
@@ -380,6 +381,8 @@ export const PortfolioScreen: React.FC<Props> = ({
           initialDays={prefs.cryptoDays}
           customCoins={prefs.cryptoCoins}
           onCoinsChange={(coins) => onPrefs({ cryptoCoins: coins })}
+          hiddenBase={prefs.cryptoHiddenBase}
+          onHiddenBaseChange={(ids) => onPrefs({ cryptoHiddenBase: ids })}
         />
       )}
     </ScrollView>

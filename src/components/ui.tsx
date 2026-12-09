@@ -9,7 +9,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import Svg, { Circle, Defs, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
+import Svg, { Circle, Defs, G, LinearGradient, Line, Path, Rect, Stop, Text as SvgText } from 'react-native-svg';
 
 import type { HistoryPoint, Slice } from '../types';
 import { C } from '../theme';
@@ -82,6 +82,137 @@ export const Sparkline: React.FC<{ data: number[]; width: number; height: number
         strokeLinecap="round"
       />
     </Svg>
+  );
+};
+
+// Свечной график (OHLC) с интерактивным hover
+export type Candle = {
+  t: number;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+};
+
+export type CandleHover = {
+  candle: Candle | null;
+  x: number;
+};
+
+export const CandleChart: React.FC<{
+  candles: Candle[];
+  width: number;
+  height: number;
+  onHover: (h: CandleHover) => void;
+}> = ({ candles, width, height, onHover }) => {
+  if (candles.length < 2 || width <= 0 || height <= 0) return null;
+
+  const n = candles.length;
+  const pad = { l: 6, r: 6, t: 12, b: 16 };
+  const w = Math.max(width - pad.l - pad.r, 1);
+  const h = Math.max(height - pad.t - pad.b, 1);
+
+  // Глобальные min/max по high/low
+  const min = Math.min(...candles.map((c) => c.low));
+  const max = Math.max(...candles.map((c) => c.high));
+  const priceRange = max - min || 1;
+  const t0 = candles[0].t;
+  const t1 = candles[n - 1].t;
+
+  const xOf = (i: number) => pad.l + (i / (n - 1)) * w;
+  const yOf = (v: number) => pad.t + h - ((v - min) / priceRange) * h;
+  const candleWidth = Math.max(w / n * 0.6, 1.5);
+
+  // Скользящее среднее для сглаживания hover
+  const smoothXRef = useRef<number[]>([]);
+  const SMOOTH_WINDOW = 3;
+
+  const pan = useMemo(() => {
+    const handle = (e: GestureResponderEvent) => {
+      const ts = e.nativeEvent.touches;
+      if (ts.length === 1 && n > 1 && width > 0) {
+        const x = ts[0].locationX;
+        smoothXRef.current.push(x);
+        if (smoothXRef.current.length > SMOOTH_WINDOW) smoothXRef.current.shift();
+        const smoothX = smoothXRef.current.reduce((a, v) => a + v, 0) / smoothXRef.current.length;
+        const idx = Math.min(Math.max(Math.round(((smoothX - pad.l) / w) * (n - 1)), 0), n - 1);
+        const candle = candles[idx];
+        onHover({ candle, x: xOf(idx) });
+      }
+    };
+    return PanResponder.create({
+      onStartShouldSetPanResponder: () => false,
+      onMoveShouldSetPanResponder: (e, g) =>
+        Math.abs(g.dx) > 8 && Math.abs(g.dx) > Math.abs(g.dy),
+      onPanResponderGrant: handle,
+      onPanResponderMove: handle,
+      onPanResponderTerminate: () => onHover({ candle: null, x: 0 }),
+    });
+    // pad, w, n, xOf are derived from candles/width above
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [candles, width, onHover]);
+
+  return (
+    <View {...pan.panHandlers} style={{ width, height }} accessibilityLabel="Свечной график. Проведите пальцем, чтобы увидеть OHLC на дату">
+      <Svg width={width} height={height} pointerEvents="none">
+        {/* Сетка по Y — 4 линии */}
+        {[0, 1, 2, 3].map((i) => {
+          const v = min + (priceRange * i) / 3;
+          return (
+            <Line
+              key={i}
+              x1={pad.l}
+              x2={width - pad.r}
+              y1={yOf(v)}
+              y2={yOf(v)}
+              stroke={C.line}
+              strokeWidth={0.5}
+            />
+          );
+        })}
+        {/* Свечи */}
+        {candles.map((c, i) => {
+          const x = xOf(i);
+          const isUp = c.close >= c.open;
+          const cColor = isUp ? C.green : C.red;
+          const bodyTop = yOf(Math.max(c.open, c.close));
+          const bodyBottom = yOf(Math.min(c.open, c.close));
+          const wickTop = yOf(c.high);
+          const wickBottom = yOf(c.low);
+          const bodyHeight = Math.max(bodyBottom - bodyTop, 1);
+          return (
+            <G key={i}>
+              {/* Тень (фитиль) */}
+              <Line
+                x1={x}
+                x2={x}
+                y1={wickTop}
+                y2={wickBottom}
+                stroke={cColor}
+                strokeWidth={1}
+              />
+              {/* Тело свечи */}
+              <Rect
+                x={x - candleWidth / 2}
+                y={bodyTop}
+                width={candleWidth}
+                height={bodyHeight}
+                fill={isUp ? cColor : 'none'}
+                stroke={cColor}
+                strokeWidth={isUp ? 0 : 1.5}
+              />
+            </G>
+          );
+        })}
+        {/* X-axis dates: start / end */}
+        <SvgText x={pad.l} y={height - 2} fill={C.dim} fontSize={10} textAnchor="start">
+          {new Date(t0).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' })}
+        </SvgText>
+        <SvgText x={width - pad.r} y={height - 2} fill={C.dim} fontSize={10} textAnchor="end">
+          {new Date(t1).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' })}
+        </SvgText>
+      </Svg>
+    </View>
   );
 };
 
@@ -168,9 +299,18 @@ export const HistoryChart: React.FC<{
   const [active, setActive] = useState<number | null>(null);
   const [range, setRange] = useState<[number, number] | null>(null);
   const n = points.length;
-  // Последняя X-координата пальца: курсор обновляется не чаще, чем раз в 10 px пути,
-  // иначе подпись даты и цены дёргается на каждом пикселе движения
-  const lastXRef = useRef<number | null>(null);
+  // «Липкий» курсор: точка меняется, только когда палец ушёл достаточно далеко
+  // от её центра. Дрожание пальца на ±2 px при удержании больше не мигает датой.
+  const stickXRef = useRef<number | null>(null);
+  const STICK_PX = 10;
+  const JITTER_PX = 3;
+
+  // Смена периода меняет число точек: прежний курсор и диапазон могут указывать мимо данных
+  React.useEffect(() => {
+    setRange(null);
+    setActive(null);
+    stickXRef.current = null;
+  }, [points]);
 
   const pan = useMemo(() => {
     const track = (e: GestureResponderEvent) => {
@@ -180,25 +320,40 @@ export const HistoryChart: React.FC<{
         const b = indexAt(ts[1].locationX, width, n);
         setRange([Math.min(a, b), Math.max(a, b)]);
         setActive(null);
-        lastXRef.current = null;
+        stickXRef.current = null;
       } else if (ts.length === 1 && n > 1 && width > 0) {
         const x = ts[0].locationX;
-        const prevX = lastXRef.current;
-        // Пока палец не прошёл 10 px — оставляем прежнюю точку
-        if (prevX !== null && Math.abs(x - prevX) < 10) return;
-        lastXRef.current = x;
-        const next = Math.min(Math.max(Math.round((x / width) * (n - 1)), 0), n - 1);
-        setActive(next);
+        const lastX = stickXRef.current;
+        // Микродвижения пальца игнорируем совсем
+        if (lastX !== null && Math.abs(x - lastX) < JITTER_PX) return;
+        // Новая точка — только если палец вышел из «липкой» зоны текущей
+        setActive((prev) => {
+          if (prev !== null && prev < n) {
+            const cx = (prev / (n - 1)) * width;
+            if (Math.abs(x - cx) < Math.max(STICK_PX, (width / n) * 0.5)) return prev;
+          }
+          stickXRef.current = x;
+          return Math.min(Math.max(Math.round((x / width) * (n - 1)), 0), n - 1);
+        });
       }
     };
     return PanResponder.create({
-      onStartShouldSetPanResponder: () => true,
+      // Захватываем только горизонтальное движение: вертикальный свайп остаётся
+      // скроллу экрана — иначе «точная дата» дёргается при прокрутке, начатой на графике
+      onStartShouldSetPanResponder: () => false,
       onMoveShouldSetPanResponder: (e, g) =>
-        e.nativeEvent.touches.length >= 2 || Math.abs(g.dx) > Math.abs(g.dy),
+        e.nativeEvent.touches.length >= 2 ||
+        (Math.abs(g.dx) > 8 && Math.abs(g.dx) > Math.abs(g.dy)),
       onPanResponderTerminationRequest: () => false,
-      onPanResponderGrant: track,
+      onPanResponderGrant: (e) => {
+        stickXRef.current = null;
+        track(e);
+      },
       onPanResponderMove: track,
-      onPanResponderTerminate: () => setActive(null),
+      onPanResponderTerminate: () => {
+        setActive(null);
+        stickXRef.current = null;
+      },
     });
   }, [width, n]);
 
@@ -222,9 +377,9 @@ export const HistoryChart: React.FC<{
   const diff = endValue - startValue;
   const diffPct = startValue > 0 ? (diff / startValue) * 100 : 0;
 
-  const cur = active !== null ? points[active] : null;
-  const rA = range ? points[range[0]] : null;
-  const rB = range ? points[range[1]] : null;
+  const cur = active !== null && active < n ? points[active] : null;
+  const rA = range && range[0] < n ? points[range[0]] : null;
+  const rB = range && range[1] < n ? points[range[1]] : null;
   const rDiff = rA && rB ? rB.value - rA.value : 0;
   const rPct = rA && rA.value > 0 ? (rDiff / rA.value) * 100 : 0;
 

@@ -174,6 +174,9 @@ const build = () => StyleSheet.create({
   chipText: { color: C.dim, fontSize: 13, fontWeight: '600' },
   chipTextActive: { color: C.accent },
 
+  // Доля позиции в портфеле (правый край строки позиции)
+  shareCaption: { color: C.grey, fontSize: 10, marginTop: 2 },
+
   empty: { padding: 34, alignItems: 'center' },
   emptyText: { color: C.dim, fontSize: 14 },
   emptyHint: { color: C.grey, fontSize: 12, marginTop: 6, textAlign: 'center' },

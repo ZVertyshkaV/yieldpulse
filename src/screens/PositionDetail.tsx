@@ -17,7 +17,7 @@ import { PERIOD_LIST, periodDays, periodLabel, type ChartPeriod, type Position }
 import { C } from '../theme';
 import { daysUntil, dateRu, fmt, money, signedPct } from '../utils/format';
 import { badgeText, displayName, instrumentLabel } from '../utils/instruments';
-import { Pill, Sparkline } from '../components/ui';
+import { Pill, Sparkline, CandleChart, type CandleHover } from '../components/ui';
 import { s } from '../styles';
 import { DISCLAIMER_SHORT } from '../legal';
 
@@ -136,6 +136,9 @@ export const PositionDetail: React.FC<Props> = ({ token, accountId, position, de
   const chgRub = last - first;
   const chgPct = first > 0 ? (chgRub / first) * 100 : 0;
 
+  // Hover state for candle chart
+  const [candleHover, setCandleHover] = useState<CandleHover>({ candle: null, x: 0 });
+
   // Выплаты за последние 12 месяцев (факт) и в ближайший год (план)
   const now = Date.now();
   const paidYear = (payouts ?? []).filter((x) => x.t <= now && x.t >= now - 365 * DAY);
@@ -235,6 +238,17 @@ export const PositionDetail: React.FC<Props> = ({ token, accountId, position, de
             <Text style={s.axisText}>
               {first > 0 ? `от ${money(first, 2, cur)} до ${money(last, 2, cur)} · цена закрытия` : 'Цена закрытия по дням'}
             </Text>
+            {/* Hover info for candle chart */}
+            {candleHover.candle && (
+              <View style={{ marginTop: 8, padding: 8, backgroundColor: C.card2, borderRadius: 8 }}>
+                <Text style={{ color: C.text, fontSize: 13, fontWeight: '700' }}>
+                  {new Date(candleHover.candle.t).toLocaleDateString('ru-RU', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' })}
+                </Text>
+                <Text style={{ color: C.dim, fontSize: 12, marginTop: 2 }}>
+                  O {money(candleHover.candle.open, 2, cur)}  H {money(candleHover.candle.high, 2, cur)}  L {money(candleHover.candle.low, 2, cur)}  C {money(candleHover.candle.close, 2, cur)}
+                </Text>
+              </View>
+            )}
             <View style={{ marginTop: 8 }}>
               {demo ? (
                 <Text style={s.emptyHint}>График доступен после подключения токена</Text>
@@ -242,6 +256,13 @@ export const PositionDetail: React.FC<Props> = ({ token, accountId, position, de
                 <ActivityIndicator color={C.accent} />
               ) : failed || !detail ? (
                 <Text style={s.emptyHint}>Не удалось загрузить свечи</Text>
+              ) : detail.candles.length > 1 ? (
+                <CandleChart
+                  candles={detail.candles}
+                  width={Math.max(width - 64, 100)}
+                  height={150}
+                  onHover={setCandleHover}
+                />
               ) : detail.closes.length > 1 ? (
                 <Sparkline data={detail.closes.map((c) => c.price)} width={Math.max(width - 64, 100)} height={130} />
               ) : (
@@ -252,7 +273,10 @@ export const PositionDetail: React.FC<Props> = ({ token, accountId, position, de
               {PERIODS.map((p) => (
                 <Pressable
                   key={p}
-                  onPress={() => setPeriod(p)}
+                  onPress={() => {
+                    setPeriod(p);
+                    setCandleHover({ candle: null, x: 0 });
+                  }}
                   style={[s.periodEq, period === p && s.periodBtnActive]}
                   accessibilityRole="button"
                 >

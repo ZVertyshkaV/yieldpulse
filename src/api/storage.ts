@@ -5,6 +5,9 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import type { Portfolio, Prefs, Tab } from '../types';
 
+// Базовые монеты, которые можно скрыть — совпадает с BASE_COINS из api/crypto
+const VALID_BASE_COINS = ['bitcoin', 'ethereum'] as const;
+
 const TOKEN_KEY = 'tinkoff_readonly_token';
 const PREFS_KEY = 'prefs-v2';
 const SNAPSHOT_KEY = 'portfolio-snapshot-v1';
@@ -45,6 +48,7 @@ export const DEFAULT_PREFS: Prefs = {
   hideBalances: false,
   cryptoCurrency: 'rub',
   cryptoCoins: [],
+  cryptoHiddenBase: [],
   calendarSoonDays: 14,
   defaultAnalyticsView: 'positions',
   defaultTab: 'portfolio',
@@ -52,6 +56,8 @@ export const DEFAULT_PREFS: Prefs = {
   taxRate: 13,
   forecastEnabled: true,
   cryptoDays: 365,
+  chartSmoothing: 5,
+  chartHeight: 'normal',
   goalIncome: 50000,
   goalYear: new Date().getFullYear() + 5,
   goalMonthlyAdd: 0,
@@ -66,6 +72,8 @@ const VALID_SORT = ['value', 'yield', 'name', 'type'] as const;
 const VALID_PROFIT_FILTER = ['all', 'profit', 'loss'] as const;
 const VALID_PERIODS = [7, 30, 90, 180, 365, 'all'] as const;
 const VALID_CRYPTO_DAYS = [7, 30, 90, 180, 365] as const;
+const VALID_CHART_SMOOTHING = [0, 5, 10] as const;
+const VALID_CHART_HEIGHTS = ['compact', 'normal', 'big'] as const;
 const VALID_REFRESH = [30, 60, 120] as const;
 const VALID_CRYPTO_CURRENCIES = ['rub', 'usd'] as const;
 const VALID_SOON_DAYS = [7, 14, 30] as const;
@@ -113,6 +121,8 @@ export const loadPrefs = async (): Promise<Prefs> => {
     merged.taxRate = merged.taxRate === 15 ? 15 : 13;
     merged.forecastEnabled = merged.forecastEnabled !== false;
     merged.cryptoDays = oneOf(merged.cryptoDays, VALID_CRYPTO_DAYS, 365);
+    merged.chartSmoothing = oneOf(merged.chartSmoothing, VALID_CHART_SMOOTHING, 5);
+    merged.chartHeight = oneOf(merged.chartHeight, VALID_CHART_HEIGHTS, 'normal');
     // Свои монеты: чистим от мусора, не больше 8 штук
     merged.cryptoCoins = Array.isArray(merged.cryptoCoins)
       ? merged.cryptoCoins
@@ -124,6 +134,10 @@ export const loadPrefs = async (): Promise<Prefs> => {
               typeof c.symbol === 'string' && c.symbol.length < 16,
           )
           .slice(0, 8)
+      : [];
+    // Скрытые базовые монеты: только известные id, без повторов
+    merged.cryptoHiddenBase = Array.isArray(merged.cryptoHiddenBase)
+      ? [...new Set((merged.cryptoHiddenBase as unknown[]).filter((id): id is string => typeof id === 'string' && (VALID_BASE_COINS as readonly string[]).includes(id)))]
       : [];
     merged.hideBelow = Number.isFinite(merged.hideBelow) ? Math.max(0, merged.hideBelow) : 0;
     merged.goalIncome = Number.isFinite(merged.goalIncome) && merged.goalIncome > 0 ? merged.goalIncome : 50000;

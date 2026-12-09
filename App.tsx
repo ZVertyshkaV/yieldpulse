@@ -5,6 +5,7 @@ import {
   ActivityIndicator,
   AppState,
   Pressable,
+  Share,
   StatusBar,
   Text,
   useColorScheme,
@@ -30,6 +31,7 @@ import {
 import { getMockPortfolio } from './src/api/mock';
 import { DEFAULT_PREFS, loadPrefs, loadSnapshot, loadToken, removeSnapshot, removeToken, savePrefs, saveSnapshot, saveToken } from './src/api/storage';
 import { periodDays, type ChartPeriod, type HistoryResult, type Portfolio, type Prefs, type Tab } from './src/types';
+import { instrumentLabel } from './src/utils/instruments';
 import { ACCENTS, C } from './src/theme';
 import { applyTheme, s } from './src/styles';
 import { PortfolioScreen } from './src/screens/PortfolioScreen';
@@ -371,6 +373,20 @@ const Root: React.FC = () => {
     void savePrefs(DEFAULT_PREFS);
   }, []);
 
+  // Portfolio export: CSV through the system share sheet, everything stays on the device
+  const onExportCsv = useCallback(() => {
+    const head = ['Тикер', 'Название', 'Тип', 'Количество', 'Цена', 'Валюта', 'Стоимость, RUB', 'Вложено, RUB', 'Прибыль, RUB', 'Доходность, %'];
+    const cell = (x: string | number) => `"${String(x).replace(/"/g, '""')}"`;
+    const rows = data.positions.map((p) =>
+      [p.ticker, p.name, instrumentLabel(p.type), p.quantity, p.currentPrice, p.currency, p.totalValue.toFixed(2), p.invested.toFixed(2), p.yieldProfit.toFixed(2), p.yieldPercent.toFixed(2)]
+        .map(cell)
+        .join(';'),
+    );
+    // BOM so Excel opens Cyrillic correctly
+    const csv = '\ufeff' + [head.map(cell).join(';'), ...rows].join('\n');
+    void Share.share({ message: csv, title: 'True Yieldi — портфель.csv' });
+  }, [data.positions]);
+
   const onClearCache = useCallback(async () => {
     await clearDictionaries();
     void removeSnapshot();
@@ -518,6 +534,7 @@ const Root: React.FC = () => {
             onMoveTab={onMoveTab}
             onClearCache={onClearCache}
             onResetPrefs={resetPrefs}
+            onExportCsv={onExportCsv}
           />
         )}
       </View>
