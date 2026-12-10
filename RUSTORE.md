@@ -23,7 +23,7 @@
 | Нет `SYSTEM_ALERT_WINDOW` | заблокировано в `app.json` → `android.blockedPermissions` | ✅ |
 | Нет доступа к общей памяти | `READ/WRITE_EXTERNAL_STORAGE` заблокированы, CSV через Share | ✅ |
 | Подпись release-ключом | есть | ✅ |
-| Версия versionCode уникальна | 16 | ✅ |
+| Версия versionCode уникальна | 17 | ✅ |
 | Политика конфиденциальности | в приложении | ✅ |
 | Контактная почта | vertyshka999@yandex.ru | ✅ |
 | Приложение не нарушает права Т-Банка | дисклеймер внутри | ✅ |
