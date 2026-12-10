@@ -5,6 +5,7 @@
 - [ ] `npm run lint` — нет предупреждений
 - [ ] `app.json` — версия и versionCode; `package.json` / `package-lock.json` — та же версия (в `App.tsx` APP_VERSION больше нет, он берётся из `expoConfig`)
 - [ ] `changelog.json` — запись для новой версии с заголовком `title` и массивом `items`
+- [ ] `npm run verify:16kb` — все `.so` выровнены на 16 КБ (Android 15)
 - [ ] Токен Т-Инвестиций работает (проверка в настройках)
 - [ ] APK устанавливается на чистое устройство
 

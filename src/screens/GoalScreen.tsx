@@ -11,8 +11,45 @@ import { buildGoalPlan, HORIZON_YEARS, type GoalPlan, type PlannedIncome } from 
 import type { Portfolio, Prefs } from '../types';
 import { C } from '../theme';
 import { s } from '../styles';
+import { LiquidGlass } from '../components/glass/LiquidGlass';
 import { fmt, money, moneyShort, plural } from '../utils/format';
 import { DISCLAIMER_SHORT } from '../legal';
+
+const pad2 = (n: number): string => String(n).padStart(2, '0');
+
+// ISO YYYY-MM-DD -> ДД.ММ.ГГГГ. Дата хранится без времени, поэтому парсим в полдень,
+// чтобы часовой пояс не сдвинул день на ±1.
+export const isoToDmy = (iso: string): string => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return '';
+  const d = new Date(`${iso}T12:00:00`);
+  if (!Number.isFinite(d.getTime())) return '';
+  return `${pad2(d.getDate())}.${pad2(d.getMonth() + 1)}.${d.getFullYear()}`;
+};
+
+// ДД.ММ.ГГГГ -> ISO. Возвращает null для несуществующей даты (31.02 и т.п.).
+export const dmyToIso = (text: string): string | null => {
+  const m = /^(\d{2})\.(\d{2})\.(\d{4})$/.exec(text.trim());
+  if (!m) return null;
+  const day = Number(m[1]);
+  const month = Number(m[2]);
+  const year = Number(m[3]);
+  const d = new Date(Date.UTC(year, month - 1, day));
+  if (d.getUTCFullYear() !== year || d.getUTCMonth() !== month - 1 || d.getUTCDate() !== day) return null;
+  return `${year}-${pad2(month)}-${pad2(day)}`;
+};
+
+// Маска ввода: оставляем только цифры и сами ставим точки.
+export const maskDmy = (raw: string): string => {
+  const digits = raw.replace(/\D/g, '').slice(0, 8);
+  const parts = [digits.slice(0, 2), digits.slice(2, 4), digits.slice(4, 8)].filter(Boolean);
+  return parts.join('.');
+};
+
+const dateFromToday = (yearsAhead: number): string => {
+  const d = new Date();
+  d.setFullYear(d.getFullYear() + yearsAhead);
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+};
 
 type Props = {
   data: Portfolio;
@@ -196,8 +233,15 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
   const [yearDraft, setYearDraft] = useState('');
   const [customYear, setCustomYear] = useState(false);
 
+  const [dateDraft, setDateDraft] = useState(prefs.goalDate ? isoToDmy(prefs.goalDate) : '');
+  const [dateError, setDateError] = useState<string | null>(null);
+
   useEffect(() => setTargetDraft(String(prefs.goalIncome)), [prefs.goalIncome]);
   useEffect(() => setAddDraft(prefs.goalMonthlyAdd ? String(prefs.goalMonthlyAdd) : ''), [prefs.goalMonthlyAdd]);
+  useEffect(() => {
+    setDateDraft(prefs.goalDate ? isoToDmy(prefs.goalDate) : '');
+    setDateError(null);
+  }, [prefs.goalDate]);
 
   // Preset years in advance from today; the saved year is always among the chips
   const yearOptions = useMemo(() => {
@@ -214,9 +258,41 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
 
   const commitYear = () => {
     const y = Number(yearDraft.replace(/\D/g, ''));
-    if (y >= currentYear && y <= currentYear + 50) onPrefs({ goalYear: y });
+    // Выбор года — это режим «только год»: пользовательская дата больше не актуальна.
+    if (y >= currentYear && y <= currentYear + 50) onPrefs({ goalYear: y, goalDate: null });
     setYearDraft('');
   };
+
+  // Своя дата: сохраняем ISO-строку и синхронизируем год, чтобы прогноз
+  // и «пополнение к …» считались по той же точке на шкале.
+  const commitDate = () => {
+    const iso = dmyToIso(dateDraft);
+    if (!iso) {
+      setDateError('Введите дату в формате ДД.ММ.ГГГГ');
+      return;
+    }
+    const year = Number(iso.slice(0, 4));
+    if (year < currentYear || year > currentYear + 50) {
+      setDateError(`Год должен быть от ${currentYear} до ${currentYear + 50}`);
+      return;
+    }
+    setDateError(null);
+    onPrefs({ goalDate: iso, goalYear: year });
+  };
+
+  const applyPresetDate = (yearsAhead: number) => {
+    const iso = dateFromToday(yearsAhead);
+    setDateError(null);
+    onPrefs({ goalDate: iso, goalYear: Number(iso.slice(0, 4)) });
+  };
+
+  const clearDate = () => {
+    setDateError(null);
+    onPrefs({ goalDate: null });
+  };
+
+  const goalDateText = prefs.goalDate ? isoToDmy(prefs.goalDate) : '';
+  const goalTargetText = goalDateText ? `к ${goalDateText}` : `к ${prefs.goalYear}`;
 
   const loading = incomeLoading || planned === null;
   const plan = useMemo(
@@ -291,13 +367,32 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
       )}
 
       {/* Main block: goal and progress */}
-      <View style={[s.card, { alignItems: 'center', paddingVertical: 24 }]}>
+      <LiquidGlass style={{ padding: 16, alignItems: 'center', paddingVertical: 24 }} borderRadius={18}>
         <ProgressRing progress={plan.progress} size={168} />
         <Text style={[s.statLabel, { marginTop: 16 }]}>Пассивный доход сейчас, нетто</Text>
         <Text style={[s.bigValue, { fontSize: 28 }]} numberOfLines={1} adjustsFontSizeToFit>
           {money(plan.currentNet, 0, cur)}
         </Text>
         <Text style={[s.label, { marginTop: 4 }]}>Цель: {money(prefs.goalIncome, 0, cur)} в год</Text>
+
+        {goalDateText ? (
+          <View style={s.goalDateBadge}>
+            <Text style={[s.goalDateBadgeIcon, { color: C.accent }]} accessibilityElementsHidden>
+              ▣
+            </Text>
+            <View style={{ flex: 1 }}>
+              <Text style={s.goalDateBadgeLabel}>Ваша дата цели</Text>
+              <Text style={s.goalDateBadgeValue}>{goalDateText}</Text>
+            </View>
+            <Text style={s.goalDateBadgePhrase}>{'добавлено\nвами'}</Text>
+          </View>
+        ) : (
+          <View style={s.goalDateEmpty}>
+            <Text style={[s.goalDateEmptyText, { color: C.accent }]}>＋</Text>
+            <Text style={s.goalDateEmptyText}>Свою дату цели можно указать в параметрах</Text>
+          </View>
+        )}
+
         <Text style={[s.updateFootnote, { color: banner.color }]}>{banner.text}</Text>
         {!loading && !demo && <Text style={s.updateFootnote}>{basisText}</Text>}
         {skipped > 0 && (
@@ -305,7 +400,7 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
             Не учтено выплат в валюте без курса: {skipped}. Доход может быть занижен.
           </Text>
         )}
-      </View>
+      </LiquidGlass>
 
       {/* Parameters */}
       <Text style={s.sectionTitle}>Параметры цели</Text>
@@ -341,11 +436,11 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
           {yearOptions.map((y) => (
             <Pressable
               key={y}
-              onPress={() => onPrefs({ goalYear: y })}
-              style={[s.periodThird, prefs.goalYear === y && s.periodBtnActive]}
+              onPress={() => onPrefs({ goalYear: y, goalDate: null })}
+              style={[s.periodThird, prefs.goalYear === y && !prefs.goalDate && s.periodBtnActive]}
               accessibilityRole="button"
             >
-              <Text style={[s.periodText, prefs.goalYear === y && s.periodTextActive]} numberOfLines={1} adjustsFontSizeToFit>
+              <Text style={[s.periodText, prefs.goalYear === y && !prefs.goalDate && s.periodTextActive]} numberOfLines={1} adjustsFontSizeToFit>
                 {y}
                 <Text style={{ color: C.dim, fontSize: 11 }}> · {years(y - currentYear)}</Text>
               </Text>
@@ -373,6 +468,50 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
             />
           </View>
         )}
+
+        <Text style={[s.inputLabel, { marginTop: 14 }]}>Своя дата цели (необязательно)</Text>
+        <TextInput
+          style={s.input}
+          keyboardType="number-pad"
+          value={dateDraft}
+          onChangeText={(t) => {
+            setDateDraft(maskDmy(t));
+            if (dateError) setDateError(null);
+          }}
+          onSubmitEditing={commitDate}
+          placeholder="12.05.2026"
+          placeholderTextColor={C.dim}
+          maxLength={10}
+          accessibilityLabel="Своя дата цели в формате день, месяц, год"
+        />
+        <View style={s.goalDatePresetRow}>
+          <Pressable onPress={() => applyPresetDate(1)} style={s.periodBtn} accessibilityRole="button">
+            <Text style={s.periodText}>Через год</Text>
+          </Pressable>
+          <Pressable onPress={() => applyPresetDate(3)} style={s.periodBtn} accessibilityRole="button">
+            <Text style={s.periodText}>Через 3 года</Text>
+          </Pressable>
+          <Pressable onPress={() => applyPresetDate(5)} style={s.periodBtn} accessibilityRole="button">
+            <Text style={s.periodText}>Через 5 лет</Text>
+          </Pressable>
+          {prefs.goalDate && (
+            <Pressable onPress={clearDate} style={s.periodBtn} accessibilityRole="button">
+              <Text style={[s.periodText, { color: C.red }]}>Убрать</Text>
+            </Pressable>
+          )}
+        </View>
+        {dateError && <Text style={[s.errorText, { marginTop: 6 }]}>{dateError}</Text>}
+        <Pressable
+          style={[s.btn, s.btnPrimary, { marginTop: 10 }]}
+          onPress={commitDate}
+          accessibilityRole="button"
+        >
+          <Text style={s.btnPrimaryText}>Сохранить дату</Text>
+        </Pressable>
+        <Text style={s.hint}>
+          Дата видна отдельным бейджем вверху. Год из неё подставляется в прогноз, а сам
+          день сохраняется и показывается в бейдже и параметрах.
+        </Text>
 
         <Text style={[s.inputLabel, { marginTop: 14 }]}>Рост пополнений с инфляцией</Text>
         <View style={s.periodRowEq}>
@@ -405,7 +544,7 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
           v={plan.requiredCapital !== null ? money(plan.requiredCapital, 0, cur) : '—'}
         />
         <Row
-          k={`Пополнение в месяц, чтобы успеть к ${prefs.goalYear}`}
+          k={`Пополнение в месяц, чтобы успеть ${goalTargetText}`}
           v={
             plan.requiredMonthly === null
               ? plan.goalYearPast
@@ -422,12 +561,12 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
 
       {/* Forecast */}
       <Text style={s.sectionTitle}>Прогноз дохода по годам</Text>
-      <View style={s.chartCard}>
+      <LiquidGlass style={{ padding: 16 }} borderRadius={18} intensity={0.52}>
         <ForecastChart plan={plan} target={prefs.goalIncome} width={chartWidth} height={190} />
         <Text style={s.axisText}>
           Доход реинвестируется, цены активов не растут — осторожная оценка. Пополнения растут с инфляцией, если она задана.
         </Text>
-      </View>
+      </LiquidGlass>
 
       <Text style={s.footer}>{DISCLAIMER_SHORT}</Text>
       <Text style={s.footer}>

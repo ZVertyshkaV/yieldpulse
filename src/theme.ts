@@ -10,6 +10,9 @@ export type Palette = {
   green: string;
   red: string;
   accent: string;
+  // Цвет текста/иконки поверх accent: чёрный на светлом, белый на тёмном.
+  // Нужен для Material You: системный акцент может быть и светлым, и тёмным.
+  onAccent: string;
   accentSoft: string;
   grey: string;
 };
@@ -25,9 +28,27 @@ export const ACCENTS: Record<string, string> = {
   pink: '#EC4899',
 };
 
-const hexToRgba = (hex: string, a: number): string => {
-  const n = parseInt(hex.slice(1), 16);
-  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+// #RGB / #RRGGBB -> rgba(...). Нужен стеклу, бейджам и градиентам,
+// чтобы прозрачность считалась от акцента Material You, а не была зашита.
+export const withAlpha = (hex: string, a: number): string => {
+  const raw = hex.replace('#', '').trim();
+  const full = raw.length === 3 ? raw.split('').map((c) => c + c).join('') : raw;
+  const n = parseInt(full.slice(0, 6), 16);
+  if (!Number.isFinite(n)) return hex;
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${Math.max(0, Math.min(1, a))})`;
+};
+
+// Относительная яркость sRGB — для выбора контрастного текста на акценте.
+const luminance = (hex: string): number => {
+  const raw = hex.replace('#', '');
+  const full = raw.length === 3 ? raw.split('').map((c) => c + c).join('') : raw;
+  const n = parseInt(full.slice(0, 6), 16);
+  if (!Number.isFinite(n)) return 0;
+  const channel = (v: number) => {
+    const s = v / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  };
+  return 0.2126 * channel((n >> 16) & 255) + 0.7152 * channel((n >> 8) & 255) + 0.0722 * channel(n & 255);
 };
 
 // glass — «жидкое стекло»: почти прозрачные голубоватые карточки со светлой кромкой.
@@ -44,7 +65,8 @@ export const buildPalette = (dark: boolean, accent: string, glass = false): Pale
   green: dark ? '#0ECB81' : '#0B9A63',
   red: dark ? '#F6465D' : '#E0364B',
   accent,
-  accentSoft: hexToRgba(accent, glass ? 0.18 : 0.12),
+  onAccent: luminance(accent) > 0.55 ? '#0B0E11' : '#FFFFFF',
+  accentSoft: withAlpha(accent, glass ? 0.18 : 0.12),
   grey: glass ? '#6B7A99' : dark ? '#4B5563' : '#9CA3AF',
 });
 

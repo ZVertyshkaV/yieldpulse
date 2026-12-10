@@ -203,6 +203,47 @@ const build = () => StyleSheet.create({
   demoText: { color: C.accent, fontSize: 12, fontWeight: '600' },
 
   hint: { color: C.dim, fontSize: 12.5, lineHeight: 18, marginBottom: 12 },
+
+  // Пользовательская дата цели: заметный бейдж, а не строчка среди второстепенного текста
+  goalDateBadge: {
+    marginTop: 14,
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: 14,
+    borderWidth: 1,
+    backgroundColor: C.accentSoft,
+    borderColor: C.accent,
+  },
+  goalDateBadgeIcon: { fontSize: 18, fontWeight: '800' },
+  goalDateBadgeLabel: {
+    color: C.dim,
+    fontSize: 10.5,
+    fontWeight: '800',
+    letterSpacing: 0.8,
+    textTransform: 'uppercase',
+  },
+  goalDateBadgeValue: { color: C.text, fontSize: 17, fontWeight: '800', marginTop: 1 },
+  goalDateBadgePhrase: { color: C.accent, fontSize: 12, fontWeight: '700', textAlign: 'right', maxWidth: '34%' },
+  goalDateEmpty: {
+    marginTop: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: C.line,
+  },
+  goalDateEmptyText: { color: C.dim, fontSize: 12.5 },
+  goalDatePresetRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 },
+
   inputHead: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -226,7 +267,7 @@ const build = () => StyleSheet.create({
 
   btn: { minHeight: 48, borderRadius: 12, paddingVertical: 13, alignItems: 'center', justifyContent: 'center', marginTop: 8 },
   btnPrimary: { backgroundColor: C.accent },
-  btnPrimaryText: { color: '#0B0E11', fontSize: 14.5, fontWeight: '800' },
+  btnPrimaryText: { color: C.onAccent, fontSize: 14.5, fontWeight: '800' },
   btnGhost: { backgroundColor: 'transparent', borderWidth: 1, borderColor: C.line },
   btnGhostText: { color: C.text, fontSize: 14, fontWeight: '600' },
   btnDisabled: { opacity: 0.45 },

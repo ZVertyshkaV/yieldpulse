@@ -1,6 +1,6 @@
 
 // Корневой файл приложения: состояние, загрузка, настройки, вкладки
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import {
   ActivityIndicator,
   AppState,
@@ -34,6 +34,8 @@ import { periodDays, type ChartPeriod, type HistoryResult, type Portfolio, type 
 import { instrumentLabel } from './src/utils/instruments';
 import { ACCENTS, C } from './src/theme';
 import { applyTheme, s } from './src/styles';
+import { GlassBackdrop, GlassProvider } from './src/components/glass/GlassContext';
+import { useMaterialYou } from './src/components/glass/useMaterialYou';
 import { PortfolioScreen } from './src/screens/PortfolioScreen';
 import { AnalyticsScreen } from './src/screens/AnalyticsScreen';
 import { GoalScreen } from './src/screens/GoalScreen';
@@ -90,9 +92,16 @@ const Root: React.FC = () => {
   const glass = prefs.themeMode === 'glass';
   const dark =
     prefs.themeMode === 'dark' || glass || (prefs.themeMode === 'system' && scheme !== 'light');
+  // Material You (Android 12+): акцент берём из системных цветов обоев.
+  // Если модуля нет или система не поддерживает — остаётся выбранный вручную ACCENTS.
+  const materialYou = useMaterialYou(prefs.materialYou);
+  const effectiveAccent = materialYou?.accent ?? ACCENTS[prefs.accent] ?? ACCENTS.gold;
+  // Подложка стекла: контейнерный цвет Material You или сам акцент.
+  const glassTint = materialYou?.accentContainer ?? effectiveAccent;
+  const glassTarget = useRef<ComponentRef<typeof View> | null>(null);
   useMemo(() => {
-    applyTheme(dark, ACCENTS[prefs.accent] ?? ACCENTS.gold, TEXT_SCALE[prefs.textSize] ?? 1, glass);
-  }, [dark, glass, prefs.accent, prefs.textSize]);
+    applyTheme(dark, effectiveAccent, TEXT_SCALE[prefs.textSize] ?? 1, glass);
+  }, [dark, glass, effectiveAccent, prefs.textSize]);
 
   const requestId = useRef(0);
   const alive = useRef(true);
@@ -432,6 +441,14 @@ const Root: React.FC = () => {
 
   return (
     <View style={s.root}>
+      {glass && <GlassBackdrop target={glassTarget} accent={effectiveAccent} />}
+      <GlassProvider
+        enabled={glass}
+        target={glassTarget}
+        tint={glassTint}
+        highlight="#FFFFFF"
+        accent={effectiveAccent}
+      >
       <StatusBar barStyle={dark ? 'light-content' : 'dark-content'} />
 
       <SafeAreaView edges={['top']} style={s.topSafe}>
@@ -567,6 +584,7 @@ const Root: React.FC = () => {
           })}
         </View>
       </SafeAreaView>
+      </GlassProvider>
     </View>
   );
 };

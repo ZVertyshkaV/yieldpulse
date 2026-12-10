@@ -9,6 +9,8 @@ import type { Portfolio, Position, Prefs, Slice } from '../types';
 import { C, PALETTE } from '../theme';
 import { daysPhrase, fmt, money, signedPct } from '../utils/format';
 import { Donut } from '../components/ui';
+import { IncomeChart } from '../components/IncomeChart';
+import { LiquidGlass } from '../components/glass/LiquidGlass';
 import { displayName, isCashPosition } from '../utils/instruments';
 import { s } from '../styles';
 import { DISCLAIMER_SHORT } from '../legal';
@@ -304,6 +306,12 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
             </>
           )}
         </View>
+      )}
+
+      {view === 'income' && income && income.months.length > 0 && (
+        <LiquidGlass style={{ marginTop: 12, padding: 14 }} borderRadius={16} intensity={0.5}>
+          <IncomeChart months={income.months} currency="RUB" hidden={hidden} />
+        </LiquidGlass>
       )}
 
       {view === 'calendar' && (

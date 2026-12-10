@@ -1,0 +1,7 @@
+{
+  "name": "liquid-glass",
+  "version": "1.0.0",
+  "description": "Локальный Expo-модуль: AGSL-стекло для Android 13+ и цвета Material You",
+  "main": "index.ts",
+  "private": true
+}

@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Linking,
+  Platform,
   Pressable,
   ScrollView,
   Share,
@@ -25,7 +26,7 @@ import {
   APK_URL,
   checkForUpdate,
   currentVersion,
-  updateApp,
+  openUpdatePage,
   type LatestRelease,
 } from '../api/updater';
 
@@ -247,8 +248,6 @@ export const SettingsScreen: React.FC<Props> = ({
   // Состояние обновления через GitHub Releases
   const [latest, setLatest] = useState<LatestRelease | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
-  const [downloading, setDownloading] = useState(false);
-  const [downloadPhase, setDownloadPhase] = useState<number | null>(null);
   const [updateError, setUpdateError] = useState<string | null>(null);
 
   const runCheck = useCallback(async () => {
@@ -269,28 +268,8 @@ export const SettingsScreen: React.FC<Props> = ({
     void runCheck();
   }, [runCheck]);
 
-  const beginDownload = useCallback(async () => {
-    setDownloading(true);
-    setDownloadPhase(0);
-    setUpdateError(null);
-    try {
-      await updateApp((v) => setDownloadPhase(v));
-      // Скачалось и установщик запущен — остальное делает Android
-      setUpdateError(null);
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : 'не удалось скачать обновление';
-      setUpdateError(msg);
-      setDlg({
-        title: 'Обновление не удалось',
-        message: `${msg}\n\nЕсли установка запрещена, разрешите приложению установку в настройках Android.`,
-        buttons: [{ text: 'Закрыть' }, { text: 'Открыть ссылку', onPress: () => void Linking.openURL(APK_URL) }],
-      });
-    } finally {
-      setDownloading(false);
-      setDownloadPhase(null);
-    }
-  }, []);
-
+  // RuStore: приложение больше не скачивает и не устанавливает APK само.
+  // Открываем браузер — установку выполняет система или магазин.
   const onUpdatePress = useCallback(() => {
     if (!latest) {
       void runCheck();
@@ -298,10 +277,24 @@ export const SettingsScreen: React.FC<Props> = ({
     }
     setDlg({
       title: `Обновить до ${latest.version}?`,
-      message: `Скачается ${latest.sizeMb} МБ. После загрузки Android попросит подтвердить установку. Токен и настройки сохранятся.`,
-      buttons: [{ text: 'Отмена' }, { text: 'Скачать', onPress: () => void beginDownload() }],
+      message: `Откроется браузер. Скачайте APK (${latest.sizeMb} МБ) и откройте его — Android подтвердит установку. Токен и настройки сохранятся.`,
+      buttons: [
+        { text: 'Отмена' },
+        {
+          text: 'Открыть страницу',
+          onPress: () => {
+            void openUpdatePage(latest ?? undefined).catch((e: unknown) => {
+              setDlg({
+                title: 'Не удалось открыть браузер',
+                message: e instanceof Error ? e.message : 'Попробуйте позже',
+                buttons: [{ text: 'Закрыть' }, { text: 'Открыть ссылку', onPress: () => void Linking.openURL(APK_URL) }],
+              });
+            });
+          },
+        },
+      ],
     });
-  }, [latest, beginDownload, runCheck]);
+  }, [latest, runCheck]);
 
   useEffect(() => setDraft(token), [token]);
 
@@ -585,6 +578,21 @@ ${DONATE_CARD}
           ))}
         </View>
 
+        {Platform.OS === 'android' && (
+          <>
+            <View style={{ height: 12 }} />
+            <SwitchRow
+              label="Material You: акцент из обоев"
+              value={prefs.materialYou}
+              onChange={(v) => onPrefs({ materialYou: v })}
+            />
+            <Text style={s.hint}>
+              Android 12+. Цвет стекла и акцент берутся из системной палитры. На старых
+              версиях и в сборке без нативного модуля остаётся выбранный акцент.
+            </Text>
+          </>
+        )}
+
         <View style={{ height: 12 }} />
         <Text style={s.inputLabel}>Размер текста</Text>
         <Chips options={TEXT_OPTIONS} value={prefs.textSize} onChange={(v) => onPrefs({ textSize: v })} />
@@ -655,7 +663,8 @@ ${DONATE_CARD}
 
         {latest && (
           <Text style={s.hint}>
-            Новее на {latest.sizeMb} МБ. Нажмите кнопку — Android спросит разрешение на установку.
+            Новее на {latest.sizeMb} МБ. Откроется браузер со страницей релиза — APK скачивает
+            система, приложение не просит право установки.
           </Text>
         )}
 
@@ -663,19 +672,13 @@ ${DONATE_CARD}
           <Text style={s.description}>{updateError}</Text>
         )}
 
-        {downloadPhase !== null && (
-          <View style={s.progressTrack}>
-            <View style={[s.progressFill, { width: `${Math.min(100, Math.max(0, Math.round(downloadPhase * 100)))}%` }]} />
-          </View>
-        )}
-
-        {/* Одна кнопка на всё: проверить, скачать, обновить */}
+        {/* Одна кнопка на всё: проверить или открыть страницу релиза в браузере */}
         <Pressable
-          style={[s.btn, s.btnPrimary, (checkingUpdate || downloading) && s.btnDisabled]}
-          disabled={checkingUpdate || downloading}
+          style={[s.btn, s.btnPrimary, checkingUpdate && s.btnDisabled]}
+          disabled={checkingUpdate}
           onPress={onUpdatePress}
         >
-          {checkingUpdate || downloading ? (
+          {checkingUpdate ? (
             <ActivityIndicator color={C.bg} />
           ) : (
             <Text style={s.btnPrimaryText}>
@@ -685,11 +688,9 @@ ${DONATE_CARD}
         </Pressable>
 
         <Text style={s.updateFootnote}>
-          {downloading
-            ? 'Скачиваем и передаём установщику Android…'
-            : latest
-              ? 'Токен и настройки сохранятся.'
-              : 'Проверка выполняется автоматически при открытии настроек.'}
+          {latest
+            ? 'Токен и настройки сохранятся. В RuStore новая версия приходит через магазин.'
+            : 'Проверка выполняется автоматически при открытии настроек.'}
         </Text>
       </View>
       </>

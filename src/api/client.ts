@@ -944,6 +944,14 @@ export const fetchPositionDetail = async (
 };
 
 // ---------- Income, dividends, coupons, calendar ----------
+export interface IncomeMonth {
+  /** Календарный месяц в формате YYYY-MM (UTC) */
+  month: string;
+  dividends: number; // ₽ до налога
+  coupons: number; // ₽ до налога
+  taxes: number; // удержано с дивидендов и купонов, ₽
+}
+
 export interface IncomeSummary {
   dividends: number; // in rubles, before tax
   coupons: number; // in rubles, before tax
@@ -951,6 +959,11 @@ export interface IncomeSummary {
   dividendTax: number; // tax on dividends specifically, ₽
   couponTax: number; // tax on coupons specifically, ₽
   skippedFx: number; // how many operations were skipped: currency without a rate
+  /**
+   * 24 календарных месяца, от старого к новому. Нужны графику дохода:
+   * последние 12 месяцев — текущий период, предыдущие 12 — сравнение.
+   */
+  months: IncomeMonth[];
 }
 
 export interface PayoutItem {
@@ -976,10 +989,26 @@ const YEAR_MS = 365 * DAY_MS;
 // so that the goal does not subtract the tax a second time.
 const DIVIDEND_TAX_RATE = 0.13;
 
-// Income for the last 12 months, based on the account's operations
+// Income for the last 12 months, based on the account's operations.
+// Заодно собираем 24 календарных месяца для графика: 12 текущих + 12 прошлых.
 export const fetchIncome = async (token: string, accountId: string): Promise<IncomeSummary> => {
   const now = Date.now();
-  const ops = await fetchOperations(token, accountId, now - YEAR_MS, now);
+  const nowDate = new Date(now);
+  const two = (n: number): string => String(n).padStart(2, '0');
+
+  // 24 календарных месяца, включая текущий. UTC — чтобы месяц не «прыгал»
+  // у пользователей с часовым поясом UTC+3 на границе месяца.
+  const monthKeys: string[] = [];
+  const buckets = new Map<string, IncomeMonth>();
+  for (let i = 23; i >= 0; i--) {
+    const d = new Date(Date.UTC(nowDate.getUTCFullYear(), nowDate.getUTCMonth() - i, 1));
+    const key = `${d.getUTCFullYear()}-${two(d.getUTCMonth() + 1)}`;
+    monthKeys.push(key);
+    buckets.set(key, { month: key, dividends: 0, coupons: 0, taxes: 0 });
+  }
+  const fromMs = Date.parse(`${monthKeys[0]}-01T00:00:00Z`);
+
+  const ops = await fetchOperationsChunked(token, accountId, fromMs, now);
   const rates = await fetchRubRates(token);
   const out: IncomeSummary = {
     dividends: 0,
@@ -988,7 +1017,16 @@ export const fetchIncome = async (token: string, accountId: string): Promise<Inc
     dividendTax: 0,
     couponTax: 0,
     skippedFx: 0,
+    months: [],
   };
+
+  const bucketOf = (t: number): IncomeMonth | undefined => {
+    if (!Number.isFinite(t)) return undefined;
+    const d = new Date(t);
+    const key = `${d.getUTCFullYear()}-${two(d.getUTCMonth() + 1)}`;
+    return buckets.get(key);
+  };
+
   for (const o of ops) {
     const kind = opKind(o.operationType);
     const cur = normalizeCurrency(o.payment?.currency) || 'RUB';
@@ -998,26 +1036,51 @@ export const fetchIncome = async (token: string, accountId: string): Promise<Inc
       continue;
     }
     const payment = quotationToNumber(o.payment) * rate;
+    const t = Date.parse(o.date ?? '');
+    // Итоги за 12 месяцев считаем по скользящему году, как раньше; операции без
+    // даты (редкость) не теряем.
+    const inCurrentYear = !Number.isFinite(t) || t >= now - YEAR_MS;
+    const bucket = bucketOf(t);
+
     if (kind.includes('TAX')) {
       if (payment < 0) {
         const tax = Math.abs(payment);
-        out.taxes += tax;
+        if (inCurrentYear) out.taxes += tax;
         // Tax on security sales is not related to passive income — we keep it separate
         // so that the goal does not subtract it from dividends and coupons.
-        if (kind.includes('DIVIDEND')) out.dividendTax += tax;
-        else if (kind.includes('COUPON')) out.couponTax += tax;
+        if (kind.includes('DIVIDEND')) {
+          if (inCurrentYear) out.dividendTax += tax;
+          if (bucket) bucket.taxes += tax;
+        } else if (kind.includes('COUPON')) {
+          if (inCurrentYear) out.couponTax += tax;
+          if (bucket) bucket.taxes += tax;
+        }
       }
     } else if (kind.startsWith('DIVIDEND') && payment > 0) {
-      out.dividends += payment;
+      if (inCurrentYear) out.dividends += payment;
+      if (bucket) bucket.dividends += payment;
     } else if (kind.startsWith('COUPON') && payment > 0) {
-      out.coupons += payment;
+      if (inCurrentYear) out.coupons += payment;
+      if (bucket) bucket.coupons += payment;
     }
   }
+
   out.dividends = round2(out.dividends);
   out.coupons = round2(out.coupons);
   out.taxes = round2(out.taxes);
   out.dividendTax = round2(out.dividendTax);
   out.couponTax = round2(out.couponTax);
+  out.months = monthKeys.map((key) => {
+    const m = buckets.get(key);
+    return m
+      ? {
+          month: m.month,
+          dividends: round2(m.dividends),
+          coupons: round2(m.coupons),
+          taxes: round2(m.taxes),
+        }
+      : { month: key, dividends: 0, coupons: 0, taxes: 0 };
+  });
   return out;
 };
 

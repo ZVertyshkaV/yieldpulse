@@ -1,8 +1,10 @@
-
-// Обновление APK через GitHub Releases: проверка, скачивание, запуск установщика Android.
+// Обновление через GitHub Releases.
+//
+// RuStore-модерация запрещает REQUEST_INSTALL_PACKAGES и установку APK изнутри
+// приложения. Поэтому приложение только проверяет новую версию и открывает
+// страницу релиза в браузере: скачивание и установку выполняет система/магазин.
 import Constants from 'expo-constants';
-import * as FileSystem from 'expo-file-system';
-import * as IntentLauncher from 'expo-intent-launcher';
+import { Linking } from 'react-native';
 
 // Публичный репозиторий с APK в Releases (обновления и юр. документы на GitHub Pages).
 export const GITHUB_REPO = 'ZVertyshkaV/trueyieldi-releases';
@@ -30,8 +32,9 @@ export const isNewer = (remote: string, local: string): boolean => {
   return false;
 };
 
-// Возвращает данные о новой версии или null, если установлена последняя
-// Результат проверки кэшируем на 10 минут: экран настроек открывают часто, а у GitHub API лимит запросов
+// Возвращает данные о новой версии или null, если установлена последняя.
+// Результат проверки кэшируем на 10 минут: экран настроек открывают часто,
+// а у GitHub API лимит запросов.
 let updateCache: { at: number; value: LatestRelease | null } | null = null;
 const UPDATE_TTL_MS = 10 * 60 * 1000;
 
@@ -63,30 +66,16 @@ export const checkForUpdate = async (): Promise<LatestRelease | null> => {
   return value;
 };
 
-// Скачивает APK и открывает системный установщик. onProgress получает долю загрузки 0..1.
-export const updateApp = async (onProgress: (percent: number) => void): Promise<void> => {
-  const release = await checkForUpdate();
-  if (!release) throw new Error('Установлена последняя версия');
-
-  // Expo SDK 58: cacheDirectory заменён на Paths.cache.
-  const target = `${FileSystem.Paths.cache}true-yieldi-${release.version}.apk`;
-  const task = FileSystem.createDownloadResumable(release.url, target, {}, (p) => {
-    const total = p.totalBytesExpectedToWrite || release.size || 1;
-    onProgress(Math.min(1, p.totalBytesWritten / total));
-  });
-
-  const result = await task.downloadAsync();
-  if (!result || result.status !== 200) throw new Error('Не удалось скачать APK');
-
-  // Android 7+ требует content:// вместо file://
-  const contentUri = await FileSystem.getContentUriAsync(result.uri);
-  await IntentLauncher.startActivityAsync('android.intent.action.INSTALL_PACKAGE', {
-    data: contentUri,
-    flags: 1,
-    type: 'application/vnd.android.package-archive',
-  });
+/**
+ * Открывает страницу обновления в браузере.
+ *
+ * Так работают и RuStore, и Google Play: приложение не просит право установки
+ * пакетов и не запускает системный установщик само. Для RuStore правильный путь —
+ * опубликовать новую версию в магазине; для прямых сборок — скачать APK в браузере.
+ */
+export const openUpdatePage = async (release?: LatestRelease | null): Promise<void> => {
+  const url = release?.url ?? APK_URL;
+  const supported = await Linking.canOpenURL(url);
+  if (!supported) throw new Error('Не удалось открыть браузер');
+  await Linking.openURL(url);
 };
-
-// ============================================================================
-
-// ==============================================================================

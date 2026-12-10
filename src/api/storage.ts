@@ -37,6 +37,7 @@ export const DEFAULT_PREFS: Prefs = {
   autoRefresh: true,
   themeMode: 'dark',
   accent: 'gold',
+  materialYou: false,
   textSize: 'normal',
   tabOrder: ['portfolio', 'goal', 'analytics', 'settings'],
   sortBy: 'value',
@@ -60,6 +61,7 @@ export const DEFAULT_PREFS: Prefs = {
   chartHeight: 'normal',
   goalIncome: 50000,
   goalYear: new Date().getFullYear() + 5,
+  goalDate: null,
   goalMonthlyAdd: 0,
   goalInflation: null,
 };
@@ -105,6 +107,7 @@ export const loadPrefs = async (): Promise<Prefs> => {
     merged.defaultPeriod = oneOf(merged.defaultPeriod, VALID_PERIODS, 30);
     merged.themeMode = oneOf(merged.themeMode, VALID_THEMES, 'dark');
     merged.accent = oneOf(merged.accent, VALID_ACCENTS, 'gold');
+    merged.materialYou = merged.materialYou === true;
     merged.textSize = oneOf(merged.textSize, VALID_TEXT_SIZES, 'normal');
     merged.sortBy = oneOf(merged.sortBy, VALID_SORT, 'value');
     merged.profitFilter = oneOf(merged.profitFilter, VALID_PROFIT_FILTER, 'all');
@@ -142,6 +145,20 @@ export const loadPrefs = async (): Promise<Prefs> => {
     merged.hideBelow = Number.isFinite(merged.hideBelow) ? Math.max(0, merged.hideBelow) : 0;
     merged.goalIncome = Number.isFinite(merged.goalIncome) && merged.goalIncome > 0 ? merged.goalIncome : 50000;
     merged.goalYear = Number.isFinite(merged.goalYear) ? merged.goalYear : new Date().getFullYear() + 5;
+    // Своя дата цели: только реальная дата формата YYYY-MM-DD, иначе null.
+    // Старые сохранения поля не содержат — это нормально, бейдж просто не показывается.
+    const goalDateMatch = typeof merged.goalDate === 'string'
+      ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(merged.goalDate)
+      : null;
+    let goalDateOk = false;
+    if (goalDateMatch) {
+      const gy = Number(goalDateMatch[1]);
+      const gm = Number(goalDateMatch[2]);
+      const gd = Number(goalDateMatch[3]);
+      const probe = new Date(Date.UTC(gy, gm - 1, gd));
+      goalDateOk = probe.getUTCFullYear() === gy && probe.getUTCMonth() === gm - 1 && probe.getUTCDate() === gd;
+    }
+    merged.goalDate = goalDateOk ? merged.goalDate : null;
     merged.goalMonthlyAdd = Number.isFinite(merged.goalMonthlyAdd) ? merged.goalMonthlyAdd : 0;
     merged.goalInflation = typeof merged.goalInflation === 'number' && Number.isFinite(merged.goalInflation) ? merged.goalInflation : null;
 

@@ -139,6 +139,9 @@ export interface Prefs {
   autoRefresh: boolean;
   themeMode: ThemeMode;
   accent: AccentKey;
+  // Брать акцент и оттенки стекла из системных цветов Material You (Android 12+).
+  // На старых версиях автоматически используется accent.
+  materialYou: boolean;
   textSize: TextSize;
   tabOrder: Tab[];
   // Сортировка и фильтры списка позиций (новые в 1.6)
@@ -183,6 +186,9 @@ export interface Prefs {
   goalIncome: number;
   // Целевой год достижения
   goalYear: number;
+  // Своя дата цели, ISO YYYY-MM-DD. null — пользователь выбрал только год.
+  // Показывается отдельным бейджем и не теряется среди второстепенного текста.
+  goalDate: string | null;
   // Регулярное пополнение в месяц, ₽
   goalMonthlyAdd: number;
   // Поправка на инфляцию в процентах; null — выключена
