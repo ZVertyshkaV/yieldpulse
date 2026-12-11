@@ -68,7 +68,7 @@ export const DEFAULT_PREFS: Prefs = {
 
 // Валидаторы для полей нового формата — чтобы старые сохранения не ломали типы
 const VALID_THEMES = ['dark', 'light', 'system', 'glass'] as const;
-const VALID_ACCENTS = ['gold', 'green', 'blue', 'purple', 'red', 'orange', 'teal', 'pink'] as const;
+const VALID_ACCENTS = ['gold', 'amber', 'copper', 'green', 'blue', 'purple', 'red', 'orange', 'teal', 'pink'] as const;
 const VALID_TEXT_SIZES = ['small', 'normal', 'large'] as const;
 const VALID_SORT = ['value', 'yield', 'name', 'type'] as const;
 const VALID_PROFIT_FILTER = ['all', 'profit', 'loss'] as const;

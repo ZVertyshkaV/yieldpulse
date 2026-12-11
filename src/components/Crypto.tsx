@@ -581,23 +581,23 @@ export const CryptoSection: React.FC<{
         {/* Выбранный диапазон двух пальцев — сверху, с кнопкой «сбросить» */}
         {hover.range ? (
           <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 4 }}>
-            <Text style={{ color: hover.range[1].price >= hover.range[0].price ? C.green : C.red, fontSize: 16, fontWeight: '800', flex: 1 }} numberOfLines={1}>
+            <Text style={{ color: hover.range[1].price >= hover.range[0].price ? C.green : C.red, fontSize: 16, fontWeight: '600', flex: 1 }} numberOfLines={1}>
               {signedPct((hover.range[1].price / hover.range[0].price - 1) * 100)}
               <Text style={{ color: C.dim, fontSize: 12, fontWeight: '600' }}>
                 {'  '}{fullDate(hover.range[0].t)} — {fullDate(hover.range[1].t)}
               </Text>
             </Text>
             <Pressable onPress={() => setChartResetKey((k) => k + 1)} hitSlop={8} accessibilityRole="button" accessibilityLabel="Сбросить диапазон">
-              <Text style={{ color: C.accent, fontSize: 13, fontWeight: '700' }}>сбросить</Text>
+              <Text style={{ color: C.accent, fontSize: 13, fontWeight: '500' }}>сбросить</Text>
             </Pressable>
           </View>
         ) : hover.point ? (
-          <Text style={{ color: C.text, fontSize: 16, fontWeight: '800', marginTop: 4 }}>
+          <Text style={{ color: C.text, fontSize: 16, fontWeight: '600', marginTop: 4 }}>
             {money(hover.point.price, 0, CURRENCY_CODE[currency])}
             <Text style={{ color: C.dim, fontSize: 12, fontWeight: '600' }}>  {fullDate(hover.point.t)}</Text>
           </Text>
         ) : (
-          <Text style={{ color: changeColor, fontSize: 14, fontWeight: '800', marginTop: 4 }}>
+          <Text style={{ color: changeColor, fontSize: 14, fontWeight: '600', marginTop: 4 }}>
             {change === null ? 'нет данных за период' : `за ${rangeLabel}: ${signedPct(change)}`}
           </Text>
         )}

@@ -98,7 +98,7 @@ const ProgressRing: React.FC<{ progress: number; size: number }> = ({ progress, 
         )}
       </Svg>
       <View style={{ position: 'absolute', alignItems: 'center' }}>
-        <Text style={{ color: C.text, fontSize: 26, fontWeight: '800' }}>{percent}%</Text>
+        <Text style={{ color: C.text, fontSize: 26, fontWeight: '600' }}>{percent}%</Text>
         <Text style={{ color: C.dim, fontSize: 12 }}>от цели</Text>
       </View>
     </View>

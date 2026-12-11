@@ -33,7 +33,7 @@ export const Dialog: React.FC<{
           borderColor: C.line,
         }}
       >
-        <Text style={{ color: C.text, fontSize: 17, fontWeight: '800', marginBottom: 6 }}>{title}</Text>
+        <Text style={{ color: C.text, fontSize: 17, fontWeight: '600', marginBottom: 6 }}>{title}</Text>
         {message ? <Text style={{ color: C.dim, fontSize: 14, lineHeight: 20 }}>{message}</Text> : null}
         <View style={{ flexDirection: 'row', gap: 10, marginTop: 16, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
           {buttons.map((b) => (
@@ -51,7 +51,7 @@ export const Dialog: React.FC<{
               }}
               accessibilityRole="button"
             >
-              <Text style={{ color: b.destructive ? C.red : C.text, fontWeight: '700' }}>{b.text}</Text>
+              <Text style={{ color: b.destructive ? C.red : C.text, fontWeight: '500' }}>{b.text}</Text>
             </Pressable>
           ))}
         </View>
@@ -70,9 +70,9 @@ export const LegalModal: React.FC<{
   <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
     <View style={{ flex: 1, backgroundColor: C.bg, paddingTop: 48 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingBottom: 12 }}>
-        <Text style={{ color: C.text, fontSize: 18, fontWeight: '800', flex: 1 }}>{title}</Text>
+        <Text style={{ color: C.text, fontSize: 18, fontWeight: '600', flex: 1 }}>{title}</Text>
         <Pressable onPress={onClose} hitSlop={12} accessibilityRole="button">
-          <Text style={{ color: C.accent, fontWeight: '700' }}>Закрыть</Text>
+          <Text style={{ color: C.accent, fontWeight: '500' }}>Закрыть</Text>
         </Pressable>
       </View>
       <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 48 }}>

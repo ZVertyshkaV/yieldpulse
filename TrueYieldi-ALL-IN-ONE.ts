@@ -161,7 +161,17 @@ export interface HistoryResult {
 }
 
 export type ThemeMode = 'dark' | 'light' | 'system' | 'glass';
-export type AccentKey = 'gold' | 'green' | 'blue' | 'purple' | 'red' | 'orange' | 'teal' | 'pink';
+export type AccentKey =
+  | 'gold'
+  | 'amber'
+  | 'copper'
+  | 'green'
+  | 'blue'
+  | 'purple'
+  | 'red'
+  | 'orange'
+  | 'teal'
+  | 'pink';
 export type TextSize = 'small' | 'normal' | 'large';
 
 // Сортировка списка позиций
@@ -177,6 +187,9 @@ export interface Prefs {
   autoRefresh: boolean;
   themeMode: ThemeMode;
   accent: AccentKey;
+  // Брать акцент и оттенки стекла из системных цветов Material You (Android 12+).
+  // На старых версиях автоматически используется accent.
+  materialYou: boolean;
   textSize: TextSize;
   tabOrder: Tab[];
   // Сортировка и фильтры списка позиций (новые в 1.6)
@@ -221,6 +234,9 @@ export interface Prefs {
   goalIncome: number;
   // Целевой год достижения
   goalYear: number;
+  // Своя дата цели, ISO YYYY-MM-DD. null — пользователь выбрал только год.
+  // Показывается отдельным бейджем и не теряется среди второстепенного текста.
+  goalDate: string | null;
   // Регулярное пополнение в месяц, ₽
   goalMonthlyAdd: number;
   // Поправка на инфляцию в процентах; null — выключена
@@ -263,47 +279,81 @@ export type Palette = {
   green: string;
   red: string;
   accent: string;
+  // Цвет текста/иконки поверх accent: чёрный на светлом, белый на тёмном.
+  // Нужен для Material You: системный акцент может быть и светлым, и тёмным.
+  onAccent: string;
   accentSoft: string;
   grey: string;
 };
 
+// Акценты: тёплая половина спектра ведущая, холодная — как альтернатива.
+// У каждого контраст к тёмному тексту проверен через onAccent в buildPalette.
 export const ACCENTS: Record<string, string> = {
-  gold: '#FCD535',
-  green: '#0ECB81',
-  blue: '#3B82F6',
-  purple: '#A855F7',
-  red: '#F6465D',
-  orange: '#F97316',
-  teal: '#14B8A6',
-  pink: '#EC4899',
+  gold: '#E8B44C',
+  amber: '#E07A3F',
+  copper: '#C97B5A',
+  green: '#4CC38A',
+  blue: '#5B8DEF',
+  purple: '#A78BFA',
+  red: '#E5484D',
+  orange: '#F0913D',
+  teal: '#2FBFB0',
+  pink: '#E879A6',
 };
 
-const hexToRgba = (hex: string, a: number): string => {
-  const n = parseInt(hex.slice(1), 16);
-  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+// #RGB / #RRGGBB -> rgba(...). Нужен стеклу, бейджам и градиентам,
+// чтобы прозрачность считалась от акцента Material You, а не была зашита.
+export const withAlpha = (hex: string, a: number): string => {
+  const raw = hex.replace('#', '').trim();
+  const full = raw.length === 3 ? raw.split('').map((c) => c + c).join('') : raw;
+  const n = parseInt(full.slice(0, 6), 16);
+  if (!Number.isFinite(n)) return hex;
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${Math.max(0, Math.min(1, a))})`;
 };
 
-// glass — «жидкое стекло»: почти прозрачные голубоватые карточки со светлой кромкой.
-// Прозрачность заметная, но не нулевая: под карточками читается глубокий сине-чёрный фон,
-// поэтому стекло выглядит стеклом, а не серой краской.
-export const buildPalette = (dark: boolean, accent: string, glass = false): Palette => ({
-  bg: glass ? '#050B18' : dark ? '#0B0E11' : '#F4F5F7',
-  // Стекло: светло-голубая плёнка вместо серой заливки
-  card: glass ? 'rgba(120,165,255,0.10)' : dark ? '#161A1E' : '#FFFFFF',
-  card2: glass ? 'rgba(120,165,255,0.17)' : dark ? '#1E2329' : '#EEF0F3',
-  line: glass ? 'rgba(185,215,255,0.50)' : dark ? '#262B33' : '#DDE1E6',
-  text: dark ? '#EAECEF' : '#1A1D21',
-  dim: glass ? '#9FAECE' : dark ? '#848E9C' : '#6B7280',
-  green: dark ? '#0ECB81' : '#0B9A63',
-  red: dark ? '#F6465D' : '#E0364B',
-  accent,
-  accentSoft: hexToRgba(accent, glass ? 0.18 : 0.12),
-  grey: glass ? '#6B7A99' : dark ? '#4B5563' : '#9CA3AF',
-});
+// Относительная яркость sRGB — для выбора контрастного текста на акценте.
+const luminance = (hex: string): number => {
+  const raw = hex.replace('#', '');
+  const full = raw.length === 3 ? raw.split('').map((c) => c + c).join('') : raw;
+  const n = parseInt(full.slice(0, 6), 16);
+  if (!Number.isFinite(n)) return 0;
+  const channel = (v: number) => {
+    const s = v / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  };
+  return 0.2126 * channel((n >> 16) & 255) + 0.7152 * channel((n >> 8) & 255) + 0.0722 * channel(n & 255);
+};
+
+// Палитра: одна нейтральная шкала с тёплым сдвигом (мир продукта — металл, бумага,
+// банковский документ), один акцент. Цвет не заливает поверхности: на графитовых
+// карточках живут данные, а акцент отмечает только то, что важно.
+//
+// accentSoft и line считаются от акцента и текста — так смена акцента не оставляет
+// «сиротских» цветов, привязанных к старой теме.
+export const buildPalette = (dark: boolean, accent: string, glass = false): Palette => {
+  const text = dark ? '#EDEAE4' : '#17150F';
+  return {
+    bg: glass ? '#0A0B0D' : dark ? '#0D0D0E' : '#F7F5F0',
+    // Стекло: едва заметная тёплая плёнка вместо серой заливки
+    card: glass ? 'rgba(235,225,205,0.06)' : dark ? '#17171A' : '#FFFFFF',
+    card2: glass ? 'rgba(235,225,205,0.11)' : dark ? '#212125' : '#EFECE5',
+    line: glass ? 'rgba(237,234,228,0.16)' : dark ? 'rgba(237,234,228,0.09)' : 'rgba(23,21,15,0.10)',
+    text,
+    dim: glass ? '#9A958B' : dark ? '#9C978C' : '#6B665C',
+    green: dark ? '#4CC38A' : '#16A34A',
+    red: dark ? '#E5484D' : '#DC2626',
+    accent,
+    onAccent: luminance(accent) > 0.55 ? '#0D0D0E' : '#FFFFFF',
+    accentSoft: withAlpha(accent, glass ? 0.16 : 0.11),
+    grey: glass ? '#6E6A62' : dark ? '#6B665C' : '#9C978C',
+  };
+};
 
 export const C: Palette = buildPalette(true, ACCENTS.gold);
 
-export const PALETTE = ['#FCD535', '#0ECB81', '#3B82F6', '#A855F7', '#F97316', '#14B8A6', '#EC4899', '#F6465D'];
+// Палитра графиков: та же тёплая шкала. Первые два цвета — основные,
+// остальные нужны только когда в диаграмме больше двух серий.
+export const PALETTE = ['#E8B44C', '#5B8DEF', '#4CC38A', '#E07A3F', '#A78BFA', '#2FBFB0', '#E879A6', '#C97B5A'];
 
 // ============================================================================
 
@@ -743,6 +793,7 @@ export const DEFAULT_PREFS: Prefs = {
   autoRefresh: true,
   themeMode: 'dark',
   accent: 'gold',
+  materialYou: false,
   textSize: 'normal',
   tabOrder: ['portfolio', 'goal', 'analytics', 'settings'],
   sortBy: 'value',
@@ -766,13 +817,14 @@ export const DEFAULT_PREFS: Prefs = {
   chartHeight: 'normal',
   goalIncome: 50000,
   goalYear: new Date().getFullYear() + 5,
+  goalDate: null,
   goalMonthlyAdd: 0,
   goalInflation: null,
 };
 
 // Валидаторы для полей нового формата — чтобы старые сохранения не ломали типы
 const VALID_THEMES = ['dark', 'light', 'system', 'glass'] as const;
-const VALID_ACCENTS = ['gold', 'green', 'blue', 'purple', 'red', 'orange', 'teal', 'pink'] as const;
+const VALID_ACCENTS = ['gold', 'amber', 'copper', 'green', 'blue', 'purple', 'red', 'orange', 'teal', 'pink'] as const;
 const VALID_TEXT_SIZES = ['small', 'normal', 'large'] as const;
 const VALID_SORT = ['value', 'yield', 'name', 'type'] as const;
 const VALID_PROFIT_FILTER = ['all', 'profit', 'loss'] as const;
@@ -811,6 +863,7 @@ export const loadPrefs = async (): Promise<Prefs> => {
     merged.defaultPeriod = oneOf(merged.defaultPeriod, VALID_PERIODS, 30);
     merged.themeMode = oneOf(merged.themeMode, VALID_THEMES, 'dark');
     merged.accent = oneOf(merged.accent, VALID_ACCENTS, 'gold');
+    merged.materialYou = merged.materialYou === true;
     merged.textSize = oneOf(merged.textSize, VALID_TEXT_SIZES, 'normal');
     merged.sortBy = oneOf(merged.sortBy, VALID_SORT, 'value');
     merged.profitFilter = oneOf(merged.profitFilter, VALID_PROFIT_FILTER, 'all');
@@ -848,6 +901,20 @@ export const loadPrefs = async (): Promise<Prefs> => {
     merged.hideBelow = Number.isFinite(merged.hideBelow) ? Math.max(0, merged.hideBelow) : 0;
     merged.goalIncome = Number.isFinite(merged.goalIncome) && merged.goalIncome > 0 ? merged.goalIncome : 50000;
     merged.goalYear = Number.isFinite(merged.goalYear) ? merged.goalYear : new Date().getFullYear() + 5;
+    // Своя дата цели: только реальная дата формата YYYY-MM-DD, иначе null.
+    // Старые сохранения поля не содержат — это нормально, бейдж просто не показывается.
+    const goalDateMatch = typeof merged.goalDate === 'string'
+      ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(merged.goalDate)
+      : null;
+    let goalDateOk = false;
+    if (goalDateMatch) {
+      const gy = Number(goalDateMatch[1]);
+      const gm = Number(goalDateMatch[2]);
+      const gd = Number(goalDateMatch[3]);
+      const probe = new Date(Date.UTC(gy, gm - 1, gd));
+      goalDateOk = probe.getUTCFullYear() === gy && probe.getUTCMonth() === gm - 1 && probe.getUTCDate() === gd;
+    }
+    merged.goalDate = goalDateOk ? merged.goalDate : null;
     merged.goalMonthlyAdd = Number.isFinite(merged.goalMonthlyAdd) ? merged.goalMonthlyAdd : 0;
     merged.goalInflation = typeof merged.goalInflation === 'number' && Number.isFinite(merged.goalInflation) ? merged.goalInflation : null;
 
@@ -1869,6 +1936,14 @@ export const fetchPositionDetail = async (
 };
 
 // ---------- Income, dividends, coupons, calendar ----------
+export interface IncomeMonth {
+  /** Календарный месяц в формате YYYY-MM (UTC) */
+  month: string;
+  dividends: number; // ₽ до налога
+  coupons: number; // ₽ до налога
+  taxes: number; // удержано с дивидендов и купонов, ₽
+}
+
 export interface IncomeSummary {
   dividends: number; // in rubles, before tax
   coupons: number; // in rubles, before tax
@@ -1876,6 +1951,11 @@ export interface IncomeSummary {
   dividendTax: number; // tax on dividends specifically, ₽
   couponTax: number; // tax on coupons specifically, ₽
   skippedFx: number; // how many operations were skipped: currency without a rate
+  /**
+   * 24 календарных месяца, от старого к новому. Нужны графику дохода:
+   * последние 12 месяцев — текущий период, предыдущие 12 — сравнение.
+   */
+  months: IncomeMonth[];
 }
 
 export interface PayoutItem {
@@ -1901,10 +1981,26 @@ const YEAR_MS = 365 * DAY_MS;
 // so that the goal does not subtract the tax a second time.
 const DIVIDEND_TAX_RATE = 0.13;
 
-// Income for the last 12 months, based on the account's operations
+// Income for the last 12 months, based on the account's operations.
+// Заодно собираем 24 календарных месяца для графика: 12 текущих + 12 прошлых.
 export const fetchIncome = async (token: string, accountId: string): Promise<IncomeSummary> => {
   const now = Date.now();
-  const ops = await fetchOperations(token, accountId, now - YEAR_MS, now);
+  const nowDate = new Date(now);
+  const two = (n: number): string => String(n).padStart(2, '0');
+
+  // 24 календарных месяца, включая текущий. UTC — чтобы месяц не «прыгал»
+  // у пользователей с часовым поясом UTC+3 на границе месяца.
+  const monthKeys: string[] = [];
+  const buckets = new Map<string, IncomeMonth>();
+  for (let i = 23; i >= 0; i--) {
+    const d = new Date(Date.UTC(nowDate.getUTCFullYear(), nowDate.getUTCMonth() - i, 1));
+    const key = `${d.getUTCFullYear()}-${two(d.getUTCMonth() + 1)}`;
+    monthKeys.push(key);
+    buckets.set(key, { month: key, dividends: 0, coupons: 0, taxes: 0 });
+  }
+  const fromMs = Date.parse(`${monthKeys[0]}-01T00:00:00Z`);
+
+  const ops = await fetchOperationsChunked(token, accountId, fromMs, now);
   const rates = await fetchRubRates(token);
   const out: IncomeSummary = {
     dividends: 0,
@@ -1913,7 +2009,16 @@ export const fetchIncome = async (token: string, accountId: string): Promise<Inc
     dividendTax: 0,
     couponTax: 0,
     skippedFx: 0,
+    months: [],
   };
+
+  const bucketOf = (t: number): IncomeMonth | undefined => {
+    if (!Number.isFinite(t)) return undefined;
+    const d = new Date(t);
+    const key = `${d.getUTCFullYear()}-${two(d.getUTCMonth() + 1)}`;
+    return buckets.get(key);
+  };
+
   for (const o of ops) {
     const kind = opKind(o.operationType);
     const cur = normalizeCurrency(o.payment?.currency) || 'RUB';
@@ -1923,26 +2028,51 @@ export const fetchIncome = async (token: string, accountId: string): Promise<Inc
       continue;
     }
     const payment = quotationToNumber(o.payment) * rate;
+    const t = Date.parse(o.date ?? '');
+    // Итоги за 12 месяцев считаем по скользящему году, как раньше; операции без
+    // даты (редкость) не теряем.
+    const inCurrentYear = !Number.isFinite(t) || t >= now - YEAR_MS;
+    const bucket = bucketOf(t);
+
     if (kind.includes('TAX')) {
       if (payment < 0) {
         const tax = Math.abs(payment);
-        out.taxes += tax;
+        if (inCurrentYear) out.taxes += tax;
         // Tax on security sales is not related to passive income — we keep it separate
         // so that the goal does not subtract it from dividends and coupons.
-        if (kind.includes('DIVIDEND')) out.dividendTax += tax;
-        else if (kind.includes('COUPON')) out.couponTax += tax;
+        if (kind.includes('DIVIDEND')) {
+          if (inCurrentYear) out.dividendTax += tax;
+          if (bucket) bucket.taxes += tax;
+        } else if (kind.includes('COUPON')) {
+          if (inCurrentYear) out.couponTax += tax;
+          if (bucket) bucket.taxes += tax;
+        }
       }
     } else if (kind.startsWith('DIVIDEND') && payment > 0) {
-      out.dividends += payment;
+      if (inCurrentYear) out.dividends += payment;
+      if (bucket) bucket.dividends += payment;
     } else if (kind.startsWith('COUPON') && payment > 0) {
-      out.coupons += payment;
+      if (inCurrentYear) out.coupons += payment;
+      if (bucket) bucket.coupons += payment;
     }
   }
+
   out.dividends = round2(out.dividends);
   out.coupons = round2(out.coupons);
   out.taxes = round2(out.taxes);
   out.dividendTax = round2(out.dividendTax);
   out.couponTax = round2(out.couponTax);
+  out.months = monthKeys.map((key) => {
+    const m = buckets.get(key);
+    return m
+      ? {
+          month: m.month,
+          dividends: round2(m.dividends),
+          coupons: round2(m.coupons),
+          taxes: round2(m.taxes),
+        }
+      : { month: key, dividends: 0, coupons: 0, taxes: 0 };
+  });
   return out;
 };
 
@@ -2232,9 +2362,10 @@ const build = () => StyleSheet.create({
     paddingBottom: 10,
   },
   logoMark: { width: 10, height: 22, borderRadius: 3, backgroundColor: C.accent, marginRight: 9 },
-  logo: { color: C.text, fontSize: 18, fontWeight: '800', letterSpacing: -0.3 },
+  logo: { color: C.text, fontSize: 18, fontWeight: '600', letterSpacing: 0 },
   statusDot: { width: 7, height: 7, borderRadius: 4, marginRight: 6 },
-  statusText: { color: C.dim, fontSize: 12, textTransform: 'uppercase', letterSpacing: 0.6 },
+  // Статус — обычный текст в нижнем регистре: капслок с разрядкой читается как оговорка
+  statusText: { color: C.dim, fontSize: 12 },
 
   errorBar: {
     marginHorizontal: 16,
@@ -2247,7 +2378,9 @@ const build = () => StyleSheet.create({
 
   page: { paddingHorizontal: 16, paddingBottom: 28 },
   label: { color: C.dim, fontSize: 13, marginTop: 4 },
-  bigValue: { color: C.text, fontSize: 34, fontWeight: '800', letterSpacing: -1, marginTop: 2 },
+  // Крупное число: разрядка -0.8 допустима только на размере 34px, где текст
+  // читается как дисплейный. Всё, что меньше 16px, идёт с нулевой разрядкой.
+  bigValue: { color: C.text, fontSize: 34, fontWeight: '600', letterSpacing: -0.8, marginTop: 2 },
   heroRow: { flexDirection: 'row', alignItems: 'center', marginTop: 10, marginBottom: 16 },
   heroProfit: { fontSize: 14, fontWeight: '600', marginLeft: 10, flexShrink: 1 },
 
@@ -2319,7 +2452,7 @@ const build = () => StyleSheet.create({
     marginTop: 22,
     marginBottom: 10,
   },
-  sectionTitle: { color: C.text, fontSize: 16, fontWeight: '700', marginTop: 6, marginBottom: 10 },
+  sectionTitle: { color: C.text, fontSize: 16, fontWeight: '500', marginTop: 6, marginBottom: 10 },
   sectionSub: { color: C.dim, fontSize: 12, marginBottom: 10 },
 
   card: {
@@ -2341,12 +2474,12 @@ const build = () => StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  tickerText: { color: C.accent, fontSize: 11, fontWeight: '800' },
+  tickerText: { color: C.accent, fontSize: 11, fontWeight: '600' },
   rowMiddle: { flex: 1, marginLeft: 12, marginRight: 8 },
   rowRight: { alignItems: 'flex-end', maxWidth: '44%' },
   rowName: { color: C.text, fontSize: 14.5, fontWeight: '600' },
   rowSub: { color: C.dim, fontSize: 11.5, marginTop: 2 },
-  rowValue: { color: C.text, fontSize: 14.5, fontWeight: '700' },
+  rowValue: { color: C.text, fontSize: 14.5, fontWeight: '500' },
   rowDelta: { fontSize: 11.5, marginTop: 2, fontWeight: '600' },
   shareTrack: {
     height: 3,
@@ -2405,17 +2538,55 @@ const build = () => StyleSheet.create({
   statRow: { flexDirection: 'row', gap: 10 },
   statCard: { flex: 1 },
   statLabel: { color: C.dim, fontSize: 12, marginBottom: 6 },
-  statValue: { color: C.text, fontSize: 19, fontWeight: '800' },
+  statValue: { color: C.text, fontSize: 19, fontWeight: '600' },
   statHint: { color: C.dim, fontSize: 13, fontWeight: '600' },
 
   bestRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   bestName: { color: C.text, fontSize: 14, flex: 1, fontWeight: '600', marginRight: 8 },
-  bestPct: { fontSize: 15, fontWeight: '800' },
+  bestPct: { fontSize: 15, fontWeight: '600' },
 
   demoBanner: { backgroundColor: C.accentSoft, borderRadius: 10, padding: 9, marginBottom: 14 },
   demoText: { color: C.accent, fontSize: 12, fontWeight: '600' },
 
   hint: { color: C.dim, fontSize: 12.5, lineHeight: 18, marginBottom: 12 },
+  // Пользовательская дата цели: заметный бейдж, а не строчка среди второстепенного текста
+  goalDateBadge: {
+    marginTop: 14,
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: 14,
+    borderWidth: 1,
+    backgroundColor: C.accentSoft,
+    borderColor: C.accent,
+  },
+  goalDateBadgeIcon: { fontSize: 18, fontWeight: '600' },
+  goalDateBadgeLabel: {
+    color: C.dim,
+    fontSize: 11,
+    fontWeight: '400',
+  },
+  goalDateBadgeValue: { color: C.text, fontSize: 17, fontWeight: '600', marginTop: 1 },
+  goalDateBadgePhrase: { color: C.accent, fontSize: 12, fontWeight: '500', textAlign: 'right', maxWidth: '34%' },
+  goalDateEmpty: {
+    marginTop: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: C.line,
+  },
+  goalDateEmptyText: { color: C.dim, fontSize: 12.5 },
+  goalDatePresetRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 },
+
   inputHead: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -2439,7 +2610,7 @@ const build = () => StyleSheet.create({
 
   btn: { minHeight: 48, borderRadius: 12, paddingVertical: 13, alignItems: 'center', justifyContent: 'center', marginTop: 8 },
   btnPrimary: { backgroundColor: C.accent },
-  btnPrimaryText: { color: '#0B0E11', fontSize: 14.5, fontWeight: '800' },
+  btnPrimaryText: { color: C.onAccent, fontSize: 15, fontWeight: '600' },
   btnGhost: { backgroundColor: 'transparent', borderWidth: 1, borderColor: C.line },
   btnGhostText: { color: C.text, fontSize: 14, fontWeight: '600' },
   btnDisabled: { opacity: 0.45 },
@@ -2448,7 +2619,7 @@ const build = () => StyleSheet.create({
   infoKey: { color: C.dim, fontSize: 13 },
   infoVal: { color: C.text, fontSize: 13, fontWeight: '600', maxWidth: '62%' },
 
-  footer: { color: '#5A6472', fontSize: 11, lineHeight: 16, marginTop: 14 },
+  footer: { color: C.dim, fontSize: 11, lineHeight: 16, marginTop: 14 },
 
   // Обновление приложения: ошибка, прогресс, пояснение
   description: { color: C.red, fontSize: 12, lineHeight: 17, marginBottom: 8 },
@@ -2474,6 +2645,8 @@ const build = () => StyleSheet.create({
   tabItem: { flex: 1, height: 58, alignItems: 'center', justifyContent: 'center' },
   // Иконка в одной и той же коробке, чтобы разные глифы не меняли размер кнопки
   tabIcon: { width: 28, height: 24, lineHeight: 24, fontSize: 18, textAlign: 'center', textAlignVertical: 'center', color: C.dim },
+  // Иконка вкладки: та же коробка 28×24, что и у глифа, чтобы ряд не сдвигался
+  tabIconBox: { width: 28, height: 24, alignItems: 'center', justifyContent: 'center' },
   tabLabel: { fontSize: 12, color: C.dim, fontWeight: '600' },
 });
 
@@ -2808,15 +2981,17 @@ export const HistoryChart: React.FC<{
   const [active, setActive] = useState<number | null>(null);
   const [range, setRange] = useState<[number, number] | null>(null);
   const n = points.length;
-  // Скользящее среднее координат касания — убирает дёрганье курсора на каждом пикселе
-  const smoothXRef = useRef<number[]>([]);
-  const SMOOTH_WINDOW = 3;
+  // «Липкий» курсор: точка меняется, только когда палец ушёл достаточно далеко
+  // от её центра. Дрожание пальца на ±2 px при удержании больше не мигает датой.
+  const stickXRef = useRef<number | null>(null);
+  const STICK_PX = 10;
+  const JITTER_PX = 3;
 
   // Смена периода меняет число точек: прежний курсор и диапазон могут указывать мимо данных
   React.useEffect(() => {
     setRange(null);
     setActive(null);
-    smoothXRef.current = [];
+    stickXRef.current = null;
   }, [points]);
 
   const pan = useMemo(() => {
@@ -2827,15 +3002,21 @@ export const HistoryChart: React.FC<{
         const b = indexAt(ts[1].locationX, width, n);
         setRange([Math.min(a, b), Math.max(a, b)]);
         setActive(null);
-        smoothXRef.current = [];
+        stickXRef.current = null;
       } else if (ts.length === 1 && n > 1 && width > 0) {
         const x = ts[0].locationX;
-        // Скользящее среднее: сглаживаем координату на 3 последних кадрах
-        smoothXRef.current.push(x);
-        if (smoothXRef.current.length > SMOOTH_WINDOW) smoothXRef.current.shift();
-        const smoothX = smoothXRef.current.reduce((a, v) => a + v, 0) / smoothXRef.current.length;
-        const next = Math.min(Math.max(Math.round((smoothX / width) * (n - 1)), 0), n - 1);
-        setActive(next);
+        const lastX = stickXRef.current;
+        // Микродвижения пальца игнорируем совсем
+        if (lastX !== null && Math.abs(x - lastX) < JITTER_PX) return;
+        // Новая точка — только если палец вышел из «липкой» зоны текущей
+        setActive((prev) => {
+          if (prev !== null && prev < n) {
+            const cx = (prev / (n - 1)) * width;
+            if (Math.abs(x - cx) < Math.max(STICK_PX, (width / n) * 0.5)) return prev;
+          }
+          stickXRef.current = x;
+          return Math.min(Math.max(Math.round((x / width) * (n - 1)), 0), n - 1);
+        });
       }
     };
     return PanResponder.create({
@@ -2846,11 +3027,14 @@ export const HistoryChart: React.FC<{
         e.nativeEvent.touches.length >= 2 ||
         (Math.abs(g.dx) > 8 && Math.abs(g.dx) > Math.abs(g.dy)),
       onPanResponderTerminationRequest: () => false,
-      onPanResponderGrant: track,
+      onPanResponderGrant: (e) => {
+        stickXRef.current = null;
+        track(e);
+      },
       onPanResponderMove: track,
       onPanResponderTerminate: () => {
         setActive(null);
-        smoothXRef.current = [];
+        stickXRef.current = null;
       },
     });
   }, [width, n]);
@@ -2890,7 +3074,7 @@ export const HistoryChart: React.FC<{
 
   return (
     <View>
-      <Text style={{ color, fontSize: 14, fontWeight: '800' }}>
+      <Text style={{ color, fontSize: 14, fontWeight: '600' }}>
         за {periodLabel}: {diff >= 0 ? '+' : ''}
         {money(diff, 0, currency)} ({signedPct(diffPct)})
       </Text>
@@ -2956,7 +3140,7 @@ export const HistoryChart: React.FC<{
 
 const s = StyleSheet.create({
   pill: { paddingHorizontal: 9, paddingVertical: 4, borderRadius: 7 },
-  pillText: { fontSize: 12.5, fontWeight: '700' },
+  pillText: { fontSize: 12.5, fontWeight: '500' },
 });
 
 // ============================================================================
@@ -3379,6 +3563,8 @@ import type { Portfolio, Position, Prefs, Slice } from '../types';
 import { C, PALETTE } from '../theme';
 import { daysPhrase, fmt, money, signedPct } from '../utils/format';
 import { Donut } from '../components/ui';
+import { IncomeChart } from '../components/IncomeChart';
+import { LiquidGlass } from '../components/glass/LiquidGlass';
 import { displayName, isCashPosition } from '../utils/instruments';
 import { s } from '../styles';
 import { DISCLAIMER_SHORT } from '../legal';
@@ -3613,7 +3799,7 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
               <Text style={{ color: C.dim, fontSize: 12 }} numberOfLines={1}>
                 {sel ? sel.label : view === 'income' ? 'До налога' : 'Всего'}
               </Text>
-              <Text style={{ color: C.text, fontSize: 16, fontWeight: '800' }} numberOfLines={1} adjustsFontSizeToFit>
+              <Text style={{ color: C.text, fontSize: 16, fontWeight: '600' }} numberOfLines={1} adjustsFontSizeToFit>
                 {hidden ? '•••••' : sel ? money(sel.value, 0, data.currency) : money(sliceTotal, 0, data.currency)}
               </Text>
               {sel && sliceTotal > 0 && (
@@ -3676,6 +3862,12 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
         </View>
       )}
 
+      {view === 'income' && income && income.months.length > 0 && (
+        <LiquidGlass style={{ marginTop: 12, padding: 14 }} borderRadius={16} intensity={0.5}>
+          <IncomeChart months={income.months} currency="RUB" hidden={hidden} />
+        </LiquidGlass>
+      )}
+
       {view === 'calendar' && (
         <View style={{ marginTop: 12 }}>
           <Text style={s.sectionTitle}>Календарь выплат</Text>
@@ -3715,9 +3907,9 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
                       {displayName({ name: d.name, ticker: d.ticker })}
                     </Text>
                     {d.isForecast ? (
-                      <Text style={{ color: C.dim, fontWeight: '700', fontSize: 12 }}>прогноз</Text>
+                      <Text style={{ color: C.dim, fontWeight: '500', fontSize: 12 }}>прогноз</Text>
                     ) : (
-                      soon && <Text style={{ color: C.accent, fontWeight: '800', fontSize: 12 }}>скоро</Text>
+                      soon && <Text style={{ color: C.accent, fontWeight: '600', fontSize: 12 }}>скоро</Text>
                     )}
                   </View>
                   <View style={s.infoRow}>
@@ -3777,6 +3969,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Linking,
+  Platform,
   Pressable,
   ScrollView,
   Share,
@@ -3788,7 +3981,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { PERIOD_LIST, periodLabel, type AccentKey, type ChartPeriod, type Prefs, type Tab, type TextSize, type ThemeMode } from '../types';
-import { C, ACCENTS } from '../theme';
+import { C } from '../theme';
 import { s } from '../styles';
 import { dateTime } from '../utils/format';
 import { Dialog, LegalModal, type DialogButton } from '../components/Dialog';
@@ -3798,7 +3991,7 @@ import {
   APK_URL,
   checkForUpdate,
   currentVersion,
-  updateApp,
+  openUpdatePage,
   type LatestRelease,
 } from '../api/updater';
 
@@ -3975,6 +4168,8 @@ const THEME_OPTIONS: Array<{ v: ThemeMode; label: string }> = [
 
 const ACCENT_OPTIONS: Array<{ v: AccentKey; label: string }> = [
   { v: 'gold', label: 'Золотой' },
+  { v: 'amber', label: 'Янтарный' },
+  { v: 'copper', label: 'Медный' },
   { v: 'green', label: 'Зелёный' },
   { v: 'blue', label: 'Синий' },
   { v: 'purple', label: 'Фиолетовый' },
@@ -4020,8 +4215,6 @@ export const SettingsScreen: React.FC<Props> = ({
   // Состояние обновления через GitHub Releases
   const [latest, setLatest] = useState<LatestRelease | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
-  const [downloading, setDownloading] = useState(false);
-  const [downloadPhase, setDownloadPhase] = useState<number | null>(null);
   const [updateError, setUpdateError] = useState<string | null>(null);
 
   const runCheck = useCallback(async () => {
@@ -4042,28 +4235,8 @@ export const SettingsScreen: React.FC<Props> = ({
     void runCheck();
   }, [runCheck]);
 
-  const beginDownload = useCallback(async () => {
-    setDownloading(true);
-    setDownloadPhase(0);
-    setUpdateError(null);
-    try {
-      await updateApp((v) => setDownloadPhase(v));
-      // Скачалось и установщик запущен — остальное делает Android
-      setUpdateError(null);
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : 'не удалось скачать обновление';
-      setUpdateError(msg);
-      setDlg({
-        title: 'Обновление не удалось',
-        message: `${msg}\n\nЕсли установка запрещена, разрешите приложению установку в настройках Android.`,
-        buttons: [{ text: 'Закрыть' }, { text: 'Открыть ссылку', onPress: () => void Linking.openURL(APK_URL) }],
-      });
-    } finally {
-      setDownloading(false);
-      setDownloadPhase(null);
-    }
-  }, []);
-
+  // RuStore: приложение больше не скачивает и не устанавливает APK само.
+  // Открываем браузер — установку выполняет система или магазин.
   const onUpdatePress = useCallback(() => {
     if (!latest) {
       void runCheck();
@@ -4071,10 +4244,24 @@ export const SettingsScreen: React.FC<Props> = ({
     }
     setDlg({
       title: `Обновить до ${latest.version}?`,
-      message: `Скачается ${latest.sizeMb} МБ. После загрузки Android попросит подтвердить установку. Токен и настройки сохранятся.`,
-      buttons: [{ text: 'Отмена' }, { text: 'Скачать', onPress: () => void beginDownload() }],
+      message: `Откроется браузер. Скачайте APK (${latest.sizeMb} МБ) и откройте его — Android подтвердит установку. Токен и настройки сохранятся.`,
+      buttons: [
+        { text: 'Отмена' },
+        {
+          text: 'Открыть страницу',
+          onPress: () => {
+            void openUpdatePage(latest ?? undefined).catch((e: unknown) => {
+              setDlg({
+                title: 'Не удалось открыть браузер',
+                message: e instanceof Error ? e.message : 'Попробуйте позже',
+                buttons: [{ text: 'Закрыть' }, { text: 'Открыть ссылку', onPress: () => void Linking.openURL(APK_URL) }],
+              });
+            });
+          },
+        },
+      ],
     });
-  }, [latest, beginDownload, runCheck]);
+  }, [latest, runCheck]);
 
   useEffect(() => setDraft(token), [token]);
 
@@ -4186,7 +4373,7 @@ ${DONATE_CARD}
           value={draft}
           onChangeText={setDraft}
           placeholder="t.xxxxxxxxxxxxxxxxxxxxx"
-          placeholderTextColor="#5A6472"
+          placeholderTextColor={C.grey}
           autoCapitalize="none"
           autoCorrect={false}
           autoComplete="off"
@@ -4204,7 +4391,7 @@ ${DONATE_CARD}
         </Pressable>
 
         <Pressable style={[s.btn, s.btnPrimary, !canSave && s.btnDisabled]} disabled={!canSave} onPress={handleSave}>
-          {busy ? <ActivityIndicator color="#0B0E11" /> : <Text style={s.btnPrimaryText}>Сохранить и загрузить</Text>}
+          {busy ? <ActivityIndicator color={C.onAccent} /> : <Text style={s.btnPrimaryText}>Сохранить и загрузить</Text>}
         </Pressable>
 
         <Pressable style={[s.btn, s.btnGhost, !token && s.btnDisabled]} onPress={handleClear} disabled={!token}>
@@ -4301,7 +4488,7 @@ ${DONATE_CARD}
               value={prefs.hideBelow ? String(prefs.hideBelow) : ''}
               onChangeText={(t) => onPrefs({ hideBelow: Number(t.replace(/\D/g, '')) || 0 })}
               placeholder="например, 3000"
-              placeholderTextColor="#5A6472"
+              placeholderTextColor={C.grey}
             />
           </View>
         )}
@@ -4352,11 +4539,21 @@ ${DONATE_CARD}
         <View style={{ height: 12 }} />
         <Text style={s.inputLabel}>Акцентный цвет</Text>
         <Chips options={ACCENT_OPTIONS} value={prefs.accent} onChange={(v) => onPrefs({ accent: v })} />
-        <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
-          {Object.values(ACCENTS).map((c) => (
-            <View key={c} style={{ width: 16, height: 16, borderRadius: 8, backgroundColor: c }} />
-          ))}
-        </View>
+
+        {Platform.OS === 'android' && (
+          <>
+            <View style={{ height: 12 }} />
+            <SwitchRow
+              label="Material You: акцент из обоев"
+              value={prefs.materialYou}
+              onChange={(v) => onPrefs({ materialYou: v })}
+            />
+            <Text style={s.hint}>
+              Android 12+. Цвет стекла и акцент берутся из системной палитры. На старых
+              версиях и в сборке без нативного модуля остаётся выбранный акцент.
+            </Text>
+          </>
+        )}
 
         <View style={{ height: 12 }} />
         <Text style={s.inputLabel}>Размер текста</Text>
@@ -4428,7 +4625,8 @@ ${DONATE_CARD}
 
         {latest && (
           <Text style={s.hint}>
-            Новее на {latest.sizeMb} МБ. Нажмите кнопку — Android спросит разрешение на установку.
+            Новее на {latest.sizeMb} МБ. Откроется браузер со страницей релиза — APK скачивает
+            система, приложение не просит право установки.
           </Text>
         )}
 
@@ -4436,20 +4634,14 @@ ${DONATE_CARD}
           <Text style={s.description}>{updateError}</Text>
         )}
 
-        {downloadPhase !== null && (
-          <View style={s.progressTrack}>
-            <View style={[s.progressFill, { width: `${Math.min(100, Math.max(0, Math.round(downloadPhase * 100)))}%` }]} />
-          </View>
-        )}
-
-        {/* Одна кнопка на всё: проверить, скачать, обновить */}
+        {/* Одна кнопка на всё: проверить или открыть страницу релиза в браузере */}
         <Pressable
-          style={[s.btn, s.btnPrimary, (checkingUpdate || downloading) && s.btnDisabled]}
-          disabled={checkingUpdate || downloading}
+          style={[s.btn, s.btnPrimary, checkingUpdate && s.btnDisabled]}
+          disabled={checkingUpdate}
           onPress={onUpdatePress}
         >
-          {checkingUpdate || downloading ? (
-            <ActivityIndicator color={C.bg} />
+          {checkingUpdate ? (
+            <ActivityIndicator color={C.onAccent} />
           ) : (
             <Text style={s.btnPrimaryText}>
               {latest ? `Обновить до ${latest.version}` : 'Проверить обновление'}
@@ -4458,11 +4650,9 @@ ${DONATE_CARD}
         </Pressable>
 
         <Text style={s.updateFootnote}>
-          {downloading
-            ? 'Скачиваем и передаём установщику Android…'
-            : latest
-              ? 'Токен и настройки сохранятся.'
-              : 'Проверка выполняется автоматически при открытии настроек.'}
+          {latest
+            ? 'Токен и настройки сохранятся. В RuStore новая версия приходит через магазин.'
+            : 'Проверка выполняется автоматически при открытии настроек.'}
         </Text>
       </View>
       </>
@@ -4573,7 +4763,7 @@ ${DONATE_CARD}
 // ==============================================================================
 
 // Корневой файл приложения: состояние, загрузка, настройки, вкладки
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import {
   ActivityIndicator,
   AppState,
@@ -4607,6 +4797,9 @@ import { periodDays, type ChartPeriod, type HistoryResult, type Portfolio, type 
 import { instrumentLabel } from './src/utils/instruments';
 import { ACCENTS, C } from './src/theme';
 import { applyTheme, s } from './src/styles';
+import { GlassBackdrop, GlassProvider } from './src/components/glass/GlassContext';
+import { Icon, type IconName } from './src/components/Icon';
+import { useMaterialYou } from './src/components/glass/useMaterialYou';
 import { PortfolioScreen } from './src/screens/PortfolioScreen';
 import { AnalyticsScreen } from './src/screens/AnalyticsScreen';
 import { GoalScreen } from './src/screens/GoalScreen';
@@ -4616,11 +4809,13 @@ import { currentVersion } from './src/api/updater';
 const APP_VERSION = currentVersion();
 const REFRESH_THROTTLE_MS = 10000;
 
-const TABS_DEF: Array<{ key: Tab; label: string; icon: string }> = [
-  { key: 'portfolio', label: 'Портфель', icon: '\u25A0' },
-  { key: 'goal', label: 'Цель', icon: '\u25CE' },
-  { key: 'analytics', label: 'Аналитика', icon: '\u25D4' },
-  { key: 'settings', label: 'Настройки', icon: '\u2699' },
+// Иконки — из одного набора (Icon.tsx), а не глифы системного шрифта:
+// ■ ◎ ◔ ⚙ рисуются разной толщиной и на разной высоте, из-за чего ряд «пляшет».
+const TABS_DEF: Array<{ key: Tab; label: string; icon: IconName }> = [
+  { key: 'portfolio', label: 'Портфель', icon: 'wallet' },
+  { key: 'goal', label: 'Цель', icon: 'target' },
+  { key: 'analytics', label: 'Аналитика', icon: 'chart' },
+  { key: 'settings', label: 'Настройки', icon: 'settings' },
 ];
 
 const EMPTY_PORTFOLIO: Portfolio = {
@@ -4663,9 +4858,16 @@ const Root: React.FC = () => {
   const glass = prefs.themeMode === 'glass';
   const dark =
     prefs.themeMode === 'dark' || glass || (prefs.themeMode === 'system' && scheme !== 'light');
+  // Material You (Android 12+): акцент берём из системных цветов обоев.
+  // Если модуля нет или система не поддерживает — остаётся выбранный вручную ACCENTS.
+  const materialYou = useMaterialYou(prefs.materialYou);
+  const effectiveAccent = materialYou?.accent ?? ACCENTS[prefs.accent] ?? ACCENTS.gold;
+  // Подложка стекла: контейнерный цвет Material You или сам акцент.
+  const glassTint = materialYou?.accentContainer ?? effectiveAccent;
+  const glassTarget = useRef<ComponentRef<typeof View> | null>(null);
   useMemo(() => {
-    applyTheme(dark, ACCENTS[prefs.accent] ?? ACCENTS.gold, TEXT_SCALE[prefs.textSize] ?? 1, glass);
-  }, [dark, glass, prefs.accent, prefs.textSize]);
+    applyTheme(dark, effectiveAccent, TEXT_SCALE[prefs.textSize] ?? 1, glass);
+  }, [dark, glass, effectiveAccent, prefs.textSize]);
 
   const requestId = useRef(0);
   const alive = useRef(true);
@@ -5005,6 +5207,14 @@ const Root: React.FC = () => {
 
   return (
     <View style={s.root}>
+      {glass && <GlassBackdrop target={glassTarget} accent={effectiveAccent} />}
+      <GlassProvider
+        enabled={glass}
+        target={glassTarget}
+        tint={glassTint}
+        highlight="#FFFFFF"
+        accent={effectiveAccent}
+      >
       <StatusBar barStyle={dark ? 'light-content' : 'dark-content'} />
 
       <SafeAreaView edges={['top']} style={s.topSafe}>
@@ -5033,7 +5243,7 @@ const Root: React.FC = () => {
           >
             <View style={[s.statusDot, { backgroundColor: demo ? C.accent : C.green }]} />
             <Text style={s.statusText}>
-              {demo ? 'демо' : refreshing ? 'обновляем…' : 'live · обновить'}
+              {demo ? 'Демо' : refreshing ? 'Обновление…' : 'Данные актуальны'}
             </Text>
           </Pressable>
         </View>
@@ -5126,7 +5336,9 @@ const Root: React.FC = () => {
                 accessibilityState={{ selected: active }}
                 accessibilityLabel={item.label}
               >
-                <Text style={[s.tabIcon, active && { color: C.accent }]}>{item.icon}</Text>
+                <View style={s.tabIconBox}>
+                  <Icon name={item.icon} size={20} color={active ? C.accent : C.dim} />
+                </View>
                 <Text
                   style={[s.tabLabel, active && { color: C.accent }]}
                   numberOfLines={1}
@@ -5140,6 +5352,7 @@ const Root: React.FC = () => {
           })}
         </View>
       </SafeAreaView>
+      </GlassProvider>
     </View>
   );
 };
@@ -5894,23 +6107,23 @@ export const CryptoSection: React.FC<{
         {/* Выбранный диапазон двух пальцев — сверху, с кнопкой «сбросить» */}
         {hover.range ? (
           <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 4 }}>
-            <Text style={{ color: hover.range[1].price >= hover.range[0].price ? C.green : C.red, fontSize: 16, fontWeight: '800', flex: 1 }} numberOfLines={1}>
+            <Text style={{ color: hover.range[1].price >= hover.range[0].price ? C.green : C.red, fontSize: 16, fontWeight: '600', flex: 1 }} numberOfLines={1}>
               {signedPct((hover.range[1].price / hover.range[0].price - 1) * 100)}
               <Text style={{ color: C.dim, fontSize: 12, fontWeight: '600' }}>
                 {'  '}{fullDate(hover.range[0].t)} — {fullDate(hover.range[1].t)}
               </Text>
             </Text>
             <Pressable onPress={() => setChartResetKey((k) => k + 1)} hitSlop={8} accessibilityRole="button" accessibilityLabel="Сбросить диапазон">
-              <Text style={{ color: C.accent, fontSize: 13, fontWeight: '700' }}>сбросить</Text>
+              <Text style={{ color: C.accent, fontSize: 13, fontWeight: '500' }}>сбросить</Text>
             </Pressable>
           </View>
         ) : hover.point ? (
-          <Text style={{ color: C.text, fontSize: 16, fontWeight: '800', marginTop: 4 }}>
+          <Text style={{ color: C.text, fontSize: 16, fontWeight: '600', marginTop: 4 }}>
             {money(hover.point.price, 0, CURRENCY_CODE[currency])}
             <Text style={{ color: C.dim, fontSize: 12, fontWeight: '600' }}>  {fullDate(hover.point.t)}</Text>
           </Text>
         ) : (
-          <Text style={{ color: changeColor, fontSize: 14, fontWeight: '800', marginTop: 4 }}>
+          <Text style={{ color: changeColor, fontSize: 14, fontWeight: '600', marginTop: 4 }}>
             {change === null ? 'нет данных за период' : `за ${rangeLabel}: ${signedPct(change)}`}
           </Text>
         )}
@@ -6195,7 +6408,7 @@ export const PositionDetail: React.FC<Props> = ({ token, accountId, position, de
       {tab === 'price' && (
         <>
           <View style={[s.chartCard, { marginTop: 12 }]}>
-            <Text style={{ color: chgRub >= 0 ? C.green : C.red, fontSize: 14, fontWeight: '800' }}>
+            <Text style={{ color: chgRub >= 0 ? C.green : C.red, fontSize: 14, fontWeight: '600' }}>
               за {periodLabel(period)}: {chgRub >= 0 ? '+' : ''}
               {money(chgRub, 2, cur)} ({signedPct(chgPct)})
             </Text>
@@ -6205,7 +6418,7 @@ export const PositionDetail: React.FC<Props> = ({ token, accountId, position, de
             {/* Hover info for candle chart */}
             {candleHover.candle && (
               <View style={{ marginTop: 8, padding: 8, backgroundColor: C.card2, borderRadius: 8 }}>
-                <Text style={{ color: C.text, fontSize: 13, fontWeight: '700' }}>
+                <Text style={{ color: C.text, fontSize: 13, fontWeight: '500' }}>
                   {new Date(candleHover.candle.t).toLocaleDateString('ru-RU', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' })}
                 </Text>
                 <Text style={{ color: C.dim, fontSize: 12, marginTop: 2 }}>
@@ -6459,7 +6672,7 @@ export const Dialog: React.FC<{
           borderColor: C.line,
         }}
       >
-        <Text style={{ color: C.text, fontSize: 17, fontWeight: '800', marginBottom: 6 }}>{title}</Text>
+        <Text style={{ color: C.text, fontSize: 17, fontWeight: '600', marginBottom: 6 }}>{title}</Text>
         {message ? <Text style={{ color: C.dim, fontSize: 14, lineHeight: 20 }}>{message}</Text> : null}
         <View style={{ flexDirection: 'row', gap: 10, marginTop: 16, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
           {buttons.map((b) => (
@@ -6477,7 +6690,7 @@ export const Dialog: React.FC<{
               }}
               accessibilityRole="button"
             >
-              <Text style={{ color: b.destructive ? C.red : C.text, fontWeight: '700' }}>{b.text}</Text>
+              <Text style={{ color: b.destructive ? C.red : C.text, fontWeight: '500' }}>{b.text}</Text>
             </Pressable>
           ))}
         </View>
@@ -6496,9 +6709,9 @@ export const LegalModal: React.FC<{
   <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
     <View style={{ flex: 1, backgroundColor: C.bg, paddingTop: 48 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingBottom: 12 }}>
-        <Text style={{ color: C.text, fontSize: 18, fontWeight: '800', flex: 1 }}>{title}</Text>
+        <Text style={{ color: C.text, fontSize: 18, fontWeight: '600', flex: 1 }}>{title}</Text>
         <Pressable onPress={onClose} hitSlop={12} accessibilityRole="button">
-          <Text style={{ color: C.accent, fontWeight: '700' }}>Закрыть</Text>
+          <Text style={{ color: C.accent, fontWeight: '500' }}>Закрыть</Text>
         </Pressable>
       </View>
       <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 48 }}>
@@ -6823,10 +7036,13 @@ export const buildGoalPlan = (input: GoalInput): GoalPlan => {
 // 21. src/api/updater.ts
 // ==============================================================================
 
-// Обновление APK через GitHub Releases: проверка, скачивание, запуск установщика Android.
+// Обновление через GitHub Releases.
+//
+// RuStore-модерация запрещает REQUEST_INSTALL_PACKAGES и установку APK изнутри
+// приложения. Поэтому приложение только проверяет новую версию и открывает
+// страницу релиза в браузере: скачивание и установку выполняет система/магазин.
 import Constants from 'expo-constants';
-import * as FileSystem from 'expo-file-system';
-import * as IntentLauncher from 'expo-intent-launcher';
+import { Linking } from 'react-native';
 
 // Публичный репозиторий с APK в Releases (обновления и юр. документы на GitHub Pages).
 export const GITHUB_REPO = 'ZVertyshkaV/trueyieldi-releases';
@@ -6854,8 +7070,9 @@ export const isNewer = (remote: string, local: string): boolean => {
   return false;
 };
 
-// Возвращает данные о новой версии или null, если установлена последняя
-// Результат проверки кэшируем на 10 минут: экран настроек открывают часто, а у GitHub API лимит запросов
+// Возвращает данные о новой версии или null, если установлена последняя.
+// Результат проверки кэшируем на 10 минут: экран настроек открывают часто,
+// а у GitHub API лимит запросов.
 let updateCache: { at: number; value: LatestRelease | null } | null = null;
 const UPDATE_TTL_MS = 10 * 60 * 1000;
 
@@ -6887,33 +7104,19 @@ export const checkForUpdate = async (): Promise<LatestRelease | null> => {
   return value;
 };
 
-// Скачивает APK и открывает системный установщик. onProgress получает долю загрузки 0..1.
-export const updateApp = async (onProgress: (percent: number) => void): Promise<void> => {
-  const release = await checkForUpdate();
-  if (!release) throw new Error('Установлена последняя версия');
-
-  // Expo SDK 58: cacheDirectory заменён на Paths.cache.
-  const target = `${FileSystem.Paths.cache}true-yieldi-${release.version}.apk`;
-  const task = FileSystem.createDownloadResumable(release.url, target, {}, (p) => {
-    const total = p.totalBytesExpectedToWrite || release.size || 1;
-    onProgress(Math.min(1, p.totalBytesWritten / total));
-  });
-
-  const result = await task.downloadAsync();
-  if (!result || result.status !== 200) throw new Error('Не удалось скачать APK');
-
-  // Android 7+ требует content:// вместо file://
-  const contentUri = await FileSystem.getContentUriAsync(result.uri);
-  await IntentLauncher.startActivityAsync('android.intent.action.INSTALL_PACKAGE', {
-    data: contentUri,
-    flags: 1,
-    type: 'application/vnd.android.package-archive',
-  });
+/**
+ * Открывает страницу обновления в браузере.
+ *
+ * Так работают и RuStore, и Google Play: приложение не просит право установки
+ * пакетов и не запускает системный установщик само. Для RuStore правильный путь —
+ * опубликовать новую версию в магазине; для прямых сборок — скачать APK в браузере.
+ */
+export const openUpdatePage = async (release?: LatestRelease | null): Promise<void> => {
+  const url = release?.url ?? APK_URL;
+  const supported = await Linking.canOpenURL(url);
+  if (!supported) throw new Error('Не удалось открыть браузер');
+  await Linking.openURL(url);
 };
-
-// ============================================================================
-
-// ==============================================================================
 
 // ==============================================================================
 // 22. src/screens/GoalScreen.tsx
@@ -6931,8 +7134,45 @@ import { buildGoalPlan, HORIZON_YEARS, type GoalPlan, type PlannedIncome } from 
 import type { Portfolio, Prefs } from '../types';
 import { C } from '../theme';
 import { s } from '../styles';
+import { LiquidGlass } from '../components/glass/LiquidGlass';
 import { fmt, money, moneyShort, plural } from '../utils/format';
 import { DISCLAIMER_SHORT } from '../legal';
+
+const pad2 = (n: number): string => String(n).padStart(2, '0');
+
+// ISO YYYY-MM-DD -> ДД.ММ.ГГГГ. Дата хранится без времени, поэтому парсим в полдень,
+// чтобы часовой пояс не сдвинул день на ±1.
+export const isoToDmy = (iso: string): string => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return '';
+  const d = new Date(`${iso}T12:00:00`);
+  if (!Number.isFinite(d.getTime())) return '';
+  return `${pad2(d.getDate())}.${pad2(d.getMonth() + 1)}.${d.getFullYear()}`;
+};
+
+// ДД.ММ.ГГГГ -> ISO. Возвращает null для несуществующей даты (31.02 и т.п.).
+export const dmyToIso = (text: string): string | null => {
+  const m = /^(\d{2})\.(\d{2})\.(\d{4})$/.exec(text.trim());
+  if (!m) return null;
+  const day = Number(m[1]);
+  const month = Number(m[2]);
+  const year = Number(m[3]);
+  const d = new Date(Date.UTC(year, month - 1, day));
+  if (d.getUTCFullYear() !== year || d.getUTCMonth() !== month - 1 || d.getUTCDate() !== day) return null;
+  return `${year}-${pad2(month)}-${pad2(day)}`;
+};
+
+// Маска ввода: оставляем только цифры и сами ставим точки.
+export const maskDmy = (raw: string): string => {
+  const digits = raw.replace(/\D/g, '').slice(0, 8);
+  const parts = [digits.slice(0, 2), digits.slice(2, 4), digits.slice(4, 8)].filter(Boolean);
+  return parts.join('.');
+};
+
+const dateFromToday = (yearsAhead: number): string => {
+  const d = new Date();
+  d.setFullYear(d.getFullYear() + yearsAhead);
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+};
 
 type Props = {
   data: Portfolio;
@@ -6981,7 +7221,7 @@ const ProgressRing: React.FC<{ progress: number; size: number }> = ({ progress, 
         )}
       </Svg>
       <View style={{ position: 'absolute', alignItems: 'center' }}>
-        <Text style={{ color: C.text, fontSize: 26, fontWeight: '800' }}>{percent}%</Text>
+        <Text style={{ color: C.text, fontSize: 26, fontWeight: '600' }}>{percent}%</Text>
         <Text style={{ color: C.dim, fontSize: 12 }}>от цели</Text>
       </View>
     </View>
@@ -7116,8 +7356,15 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
   const [yearDraft, setYearDraft] = useState('');
   const [customYear, setCustomYear] = useState(false);
 
+  const [dateDraft, setDateDraft] = useState(prefs.goalDate ? isoToDmy(prefs.goalDate) : '');
+  const [dateError, setDateError] = useState<string | null>(null);
+
   useEffect(() => setTargetDraft(String(prefs.goalIncome)), [prefs.goalIncome]);
   useEffect(() => setAddDraft(prefs.goalMonthlyAdd ? String(prefs.goalMonthlyAdd) : ''), [prefs.goalMonthlyAdd]);
+  useEffect(() => {
+    setDateDraft(prefs.goalDate ? isoToDmy(prefs.goalDate) : '');
+    setDateError(null);
+  }, [prefs.goalDate]);
 
   // Preset years in advance from today; the saved year is always among the chips
   const yearOptions = useMemo(() => {
@@ -7134,9 +7381,41 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
 
   const commitYear = () => {
     const y = Number(yearDraft.replace(/\D/g, ''));
-    if (y >= currentYear && y <= currentYear + 50) onPrefs({ goalYear: y });
+    // Выбор года — это режим «только год»: пользовательская дата больше не актуальна.
+    if (y >= currentYear && y <= currentYear + 50) onPrefs({ goalYear: y, goalDate: null });
     setYearDraft('');
   };
+
+  // Своя дата: сохраняем ISO-строку и синхронизируем год, чтобы прогноз
+  // и «пополнение к …» считались по той же точке на шкале.
+  const commitDate = () => {
+    const iso = dmyToIso(dateDraft);
+    if (!iso) {
+      setDateError('Введите дату в формате ДД.ММ.ГГГГ');
+      return;
+    }
+    const year = Number(iso.slice(0, 4));
+    if (year < currentYear || year > currentYear + 50) {
+      setDateError(`Год должен быть от ${currentYear} до ${currentYear + 50}`);
+      return;
+    }
+    setDateError(null);
+    onPrefs({ goalDate: iso, goalYear: year });
+  };
+
+  const applyPresetDate = (yearsAhead: number) => {
+    const iso = dateFromToday(yearsAhead);
+    setDateError(null);
+    onPrefs({ goalDate: iso, goalYear: Number(iso.slice(0, 4)) });
+  };
+
+  const clearDate = () => {
+    setDateError(null);
+    onPrefs({ goalDate: null });
+  };
+
+  const goalDateText = prefs.goalDate ? isoToDmy(prefs.goalDate) : '';
+  const goalTargetText = goalDateText ? `к ${goalDateText}` : `к ${prefs.goalYear}`;
 
   const loading = incomeLoading || planned === null;
   const plan = useMemo(
@@ -7211,13 +7490,32 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
       )}
 
       {/* Main block: goal and progress */}
-      <View style={[s.card, { alignItems: 'center', paddingVertical: 24 }]}>
+      <LiquidGlass style={{ padding: 16, alignItems: 'center', paddingVertical: 24 }} borderRadius={18}>
         <ProgressRing progress={plan.progress} size={168} />
         <Text style={[s.statLabel, { marginTop: 16 }]}>Пассивный доход сейчас, нетто</Text>
         <Text style={[s.bigValue, { fontSize: 28 }]} numberOfLines={1} adjustsFontSizeToFit>
           {money(plan.currentNet, 0, cur)}
         </Text>
         <Text style={[s.label, { marginTop: 4 }]}>Цель: {money(prefs.goalIncome, 0, cur)} в год</Text>
+
+        {goalDateText ? (
+          <View style={s.goalDateBadge}>
+            <Text style={[s.goalDateBadgeIcon, { color: C.accent }]} accessibilityElementsHidden>
+              ▣
+            </Text>
+            <View style={{ flex: 1 }}>
+              <Text style={s.goalDateBadgeLabel}>Ваша дата цели</Text>
+              <Text style={s.goalDateBadgeValue}>{goalDateText}</Text>
+            </View>
+            <Text style={s.goalDateBadgePhrase}>{'добавлено\nвами'}</Text>
+          </View>
+        ) : (
+          <View style={s.goalDateEmpty}>
+            <Text style={[s.goalDateEmptyText, { color: C.accent }]}>＋</Text>
+            <Text style={s.goalDateEmptyText}>Свою дату цели можно указать в параметрах</Text>
+          </View>
+        )}
+
         <Text style={[s.updateFootnote, { color: banner.color }]}>{banner.text}</Text>
         {!loading && !demo && <Text style={s.updateFootnote}>{basisText}</Text>}
         {skipped > 0 && (
@@ -7225,7 +7523,7 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
             Не учтено выплат в валюте без курса: {skipped}. Доход может быть занижен.
           </Text>
         )}
-      </View>
+      </LiquidGlass>
 
       {/* Parameters */}
       <Text style={s.sectionTitle}>Параметры цели</Text>
@@ -7261,11 +7559,11 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
           {yearOptions.map((y) => (
             <Pressable
               key={y}
-              onPress={() => onPrefs({ goalYear: y })}
-              style={[s.periodThird, prefs.goalYear === y && s.periodBtnActive]}
+              onPress={() => onPrefs({ goalYear: y, goalDate: null })}
+              style={[s.periodThird, prefs.goalYear === y && !prefs.goalDate && s.periodBtnActive]}
               accessibilityRole="button"
             >
-              <Text style={[s.periodText, prefs.goalYear === y && s.periodTextActive]} numberOfLines={1} adjustsFontSizeToFit>
+              <Text style={[s.periodText, prefs.goalYear === y && !prefs.goalDate && s.periodTextActive]} numberOfLines={1} adjustsFontSizeToFit>
                 {y}
                 <Text style={{ color: C.dim, fontSize: 11 }}> · {years(y - currentYear)}</Text>
               </Text>
@@ -7293,6 +7591,50 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
             />
           </View>
         )}
+
+        <Text style={[s.inputLabel, { marginTop: 14 }]}>Своя дата цели (необязательно)</Text>
+        <TextInput
+          style={s.input}
+          keyboardType="number-pad"
+          value={dateDraft}
+          onChangeText={(t) => {
+            setDateDraft(maskDmy(t));
+            if (dateError) setDateError(null);
+          }}
+          onSubmitEditing={commitDate}
+          placeholder="12.05.2026"
+          placeholderTextColor={C.dim}
+          maxLength={10}
+          accessibilityLabel="Своя дата цели в формате день, месяц, год"
+        />
+        <View style={s.goalDatePresetRow}>
+          <Pressable onPress={() => applyPresetDate(1)} style={s.periodBtn} accessibilityRole="button">
+            <Text style={s.periodText}>Через год</Text>
+          </Pressable>
+          <Pressable onPress={() => applyPresetDate(3)} style={s.periodBtn} accessibilityRole="button">
+            <Text style={s.periodText}>Через 3 года</Text>
+          </Pressable>
+          <Pressable onPress={() => applyPresetDate(5)} style={s.periodBtn} accessibilityRole="button">
+            <Text style={s.periodText}>Через 5 лет</Text>
+          </Pressable>
+          {prefs.goalDate && (
+            <Pressable onPress={clearDate} style={s.periodBtn} accessibilityRole="button">
+              <Text style={[s.periodText, { color: C.red }]}>Убрать</Text>
+            </Pressable>
+          )}
+        </View>
+        {dateError && <Text style={[s.errorText, { marginTop: 6 }]}>{dateError}</Text>}
+        <Pressable
+          style={[s.btn, s.btnPrimary, { marginTop: 10 }]}
+          onPress={commitDate}
+          accessibilityRole="button"
+        >
+          <Text style={s.btnPrimaryText}>Сохранить дату</Text>
+        </Pressable>
+        <Text style={s.hint}>
+          Дата видна отдельным бейджем вверху. Год из неё подставляется в прогноз, а сам
+          день сохраняется и показывается в бейдже и параметрах.
+        </Text>
 
         <Text style={[s.inputLabel, { marginTop: 14 }]}>Рост пополнений с инфляцией</Text>
         <View style={s.periodRowEq}>
@@ -7325,7 +7667,7 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
           v={plan.requiredCapital !== null ? money(plan.requiredCapital, 0, cur) : '—'}
         />
         <Row
-          k={`Пополнение в месяц, чтобы успеть к ${prefs.goalYear}`}
+          k={`Пополнение в месяц, чтобы успеть ${goalTargetText}`}
           v={
             plan.requiredMonthly === null
               ? plan.goalYearPast
@@ -7342,12 +7684,12 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
 
       {/* Forecast */}
       <Text style={s.sectionTitle}>Прогноз дохода по годам</Text>
-      <View style={s.chartCard}>
+      <LiquidGlass style={{ padding: 16 }} borderRadius={18} intensity={0.52}>
         <ForecastChart plan={plan} target={prefs.goalIncome} width={chartWidth} height={190} />
         <Text style={s.axisText}>
           Доход реинвестируется, цены активов не растут — осторожная оценка. Пополнения растут с инфляцией, если она задана.
         </Text>
-      </View>
+      </LiquidGlass>
 
       <Text style={s.footer}>{DISCLAIMER_SHORT}</Text>
       <Text style={s.footer}>

@@ -35,6 +35,7 @@ import { instrumentLabel } from './src/utils/instruments';
 import { ACCENTS, C } from './src/theme';
 import { applyTheme, s } from './src/styles';
 import { GlassBackdrop, GlassProvider } from './src/components/glass/GlassContext';
+import { Icon, type IconName } from './src/components/Icon';
 import { useMaterialYou } from './src/components/glass/useMaterialYou';
 import { PortfolioScreen } from './src/screens/PortfolioScreen';
 import { AnalyticsScreen } from './src/screens/AnalyticsScreen';
@@ -45,11 +46,13 @@ import { currentVersion } from './src/api/updater';
 const APP_VERSION = currentVersion();
 const REFRESH_THROTTLE_MS = 10000;
 
-const TABS_DEF: Array<{ key: Tab; label: string; icon: string }> = [
-  { key: 'portfolio', label: 'Портфель', icon: '\u25A0' },
-  { key: 'goal', label: 'Цель', icon: '\u25CE' },
-  { key: 'analytics', label: 'Аналитика', icon: '\u25D4' },
-  { key: 'settings', label: 'Настройки', icon: '\u2699' },
+// Иконки — из одного набора (Icon.tsx), а не глифы системного шрифта:
+// ■ ◎ ◔ ⚙ рисуются разной толщиной и на разной высоте, из-за чего ряд «пляшет».
+const TABS_DEF: Array<{ key: Tab; label: string; icon: IconName }> = [
+  { key: 'portfolio', label: 'Портфель', icon: 'wallet' },
+  { key: 'goal', label: 'Цель', icon: 'target' },
+  { key: 'analytics', label: 'Аналитика', icon: 'chart' },
+  { key: 'settings', label: 'Настройки', icon: 'settings' },
 ];
 
 const EMPTY_PORTFOLIO: Portfolio = {
@@ -477,7 +480,7 @@ const Root: React.FC = () => {
           >
             <View style={[s.statusDot, { backgroundColor: demo ? C.accent : C.green }]} />
             <Text style={s.statusText}>
-              {demo ? 'демо' : refreshing ? 'обновляем…' : 'live · обновить'}
+              {demo ? 'Демо' : refreshing ? 'Обновление…' : 'Данные актуальны'}
             </Text>
           </Pressable>
         </View>
@@ -570,7 +573,9 @@ const Root: React.FC = () => {
                 accessibilityState={{ selected: active }}
                 accessibilityLabel={item.label}
               >
-                <Text style={[s.tabIcon, active && { color: C.accent }]}>{item.icon}</Text>
+                <View style={s.tabIconBox}>
+                  <Icon name={item.icon} size={20} color={active ? C.accent : C.dim} />
+                </View>
                 <Text
                   style={[s.tabLabel, active && { color: C.accent }]}
                   numberOfLines={1}

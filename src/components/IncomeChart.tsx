@@ -343,8 +343,8 @@ export const IncomeChart: React.FC<IncomeChartProps> = ({ months, currency = 'RU
 const styles = StyleSheet.create({
   head: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, marginBottom: 6 },
   headLabel: { color: C.dim, fontSize: 12 },
-  headValue: { color: C.text, fontSize: 22, fontWeight: '800', marginTop: 2 },
-  trend: { fontSize: 11.5, fontWeight: '700', marginTop: 4 },
+  headValue: { color: C.text, fontSize: 22, fontWeight: '600', marginTop: 2 },
+  trend: { fontSize: 11.5, fontWeight: '500', marginTop: 4 },
   deltaChip: {
     borderWidth: 1,
     borderRadius: 12,
@@ -353,7 +353,7 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
     maxWidth: '46%',
   },
-  deltaValue: { fontSize: 15, fontWeight: '800' },
+  deltaValue: { fontSize: 15, fontWeight: '600' },
   deltaLabel: { color: C.dim, fontSize: 9.5, marginTop: 2, textAlign: 'right' },
   scaleRow: { flexDirection: 'row', gap: 6, marginTop: 8, marginBottom: 4 },
   scaleBtn: {
@@ -367,7 +367,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   scaleBtnActive: { borderColor: C.accent, backgroundColor: C.accentSoft },
-  scaleText: { color: C.dim, fontSize: 12, fontWeight: '700' },
+  scaleText: { color: C.dim, fontSize: 12, fontWeight: '500' },
   empty: { color: C.dim, fontSize: 13, paddingVertical: 24, textAlign: 'center' },
   tooltip: {
     position: 'absolute',
@@ -379,11 +379,11 @@ const styles = StyleSheet.create({
     padding: 8,
     zIndex: 5,
   },
-  tooltipTitle: { color: C.text, fontSize: 12, fontWeight: '800', marginBottom: 4 },
+  tooltipTitle: { color: C.text, fontSize: 12, fontWeight: '600', marginBottom: 4 },
   tooltipRow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 2 },
   dot: { width: 6, height: 6, borderRadius: 3 },
   tooltipKey: { color: C.dim, fontSize: 10.5, flex: 1 },
-  tooltipVal: { color: C.text, fontSize: 10.5, fontWeight: '700' },
+  tooltipVal: { color: C.text, fontSize: 10.5, fontWeight: '500' },
   tooltipTotal: { borderTopWidth: 1, borderTopColor: C.line, paddingTop: 3, marginTop: 3 },
   footnote: { color: C.dim, fontSize: 10.5, lineHeight: 15, marginTop: 8 },
 });

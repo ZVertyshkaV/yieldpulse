@@ -19,9 +19,10 @@ const build = () => StyleSheet.create({
     paddingBottom: 10,
   },
   logoMark: { width: 10, height: 22, borderRadius: 3, backgroundColor: C.accent, marginRight: 9 },
-  logo: { color: C.text, fontSize: 18, fontWeight: '800', letterSpacing: -0.3 },
+  logo: { color: C.text, fontSize: 18, fontWeight: '600', letterSpacing: 0 },
   statusDot: { width: 7, height: 7, borderRadius: 4, marginRight: 6 },
-  statusText: { color: C.dim, fontSize: 12, textTransform: 'uppercase', letterSpacing: 0.6 },
+  // Статус — обычный текст в нижнем регистре: капслок с разрядкой читается как оговорка
+  statusText: { color: C.dim, fontSize: 12 },
 
   errorBar: {
     marginHorizontal: 16,
@@ -34,7 +35,9 @@ const build = () => StyleSheet.create({
 
   page: { paddingHorizontal: 16, paddingBottom: 28 },
   label: { color: C.dim, fontSize: 13, marginTop: 4 },
-  bigValue: { color: C.text, fontSize: 34, fontWeight: '800', letterSpacing: -1, marginTop: 2 },
+  // Крупное число: разрядка -0.8 допустима только на размере 34px, где текст
+  // читается как дисплейный. Всё, что меньше 16px, идёт с нулевой разрядкой.
+  bigValue: { color: C.text, fontSize: 34, fontWeight: '600', letterSpacing: -0.8, marginTop: 2 },
   heroRow: { flexDirection: 'row', alignItems: 'center', marginTop: 10, marginBottom: 16 },
   heroProfit: { fontSize: 14, fontWeight: '600', marginLeft: 10, flexShrink: 1 },
 
@@ -106,7 +109,7 @@ const build = () => StyleSheet.create({
     marginTop: 22,
     marginBottom: 10,
   },
-  sectionTitle: { color: C.text, fontSize: 16, fontWeight: '700', marginTop: 6, marginBottom: 10 },
+  sectionTitle: { color: C.text, fontSize: 16, fontWeight: '500', marginTop: 6, marginBottom: 10 },
   sectionSub: { color: C.dim, fontSize: 12, marginBottom: 10 },
 
   card: {
@@ -128,12 +131,12 @@ const build = () => StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  tickerText: { color: C.accent, fontSize: 11, fontWeight: '800' },
+  tickerText: { color: C.accent, fontSize: 11, fontWeight: '600' },
   rowMiddle: { flex: 1, marginLeft: 12, marginRight: 8 },
   rowRight: { alignItems: 'flex-end', maxWidth: '44%' },
   rowName: { color: C.text, fontSize: 14.5, fontWeight: '600' },
   rowSub: { color: C.dim, fontSize: 11.5, marginTop: 2 },
-  rowValue: { color: C.text, fontSize: 14.5, fontWeight: '700' },
+  rowValue: { color: C.text, fontSize: 14.5, fontWeight: '500' },
   rowDelta: { fontSize: 11.5, marginTop: 2, fontWeight: '600' },
   shareTrack: {
     height: 3,
@@ -192,18 +195,17 @@ const build = () => StyleSheet.create({
   statRow: { flexDirection: 'row', gap: 10 },
   statCard: { flex: 1 },
   statLabel: { color: C.dim, fontSize: 12, marginBottom: 6 },
-  statValue: { color: C.text, fontSize: 19, fontWeight: '800' },
+  statValue: { color: C.text, fontSize: 19, fontWeight: '600' },
   statHint: { color: C.dim, fontSize: 13, fontWeight: '600' },
 
   bestRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   bestName: { color: C.text, fontSize: 14, flex: 1, fontWeight: '600', marginRight: 8 },
-  bestPct: { fontSize: 15, fontWeight: '800' },
+  bestPct: { fontSize: 15, fontWeight: '600' },
 
   demoBanner: { backgroundColor: C.accentSoft, borderRadius: 10, padding: 9, marginBottom: 14 },
   demoText: { color: C.accent, fontSize: 12, fontWeight: '600' },
 
   hint: { color: C.dim, fontSize: 12.5, lineHeight: 18, marginBottom: 12 },
-
   // Пользовательская дата цели: заметный бейдж, а не строчка среди второстепенного текста
   goalDateBadge: {
     marginTop: 14,
@@ -218,16 +220,14 @@ const build = () => StyleSheet.create({
     backgroundColor: C.accentSoft,
     borderColor: C.accent,
   },
-  goalDateBadgeIcon: { fontSize: 18, fontWeight: '800' },
+  goalDateBadgeIcon: { fontSize: 18, fontWeight: '600' },
   goalDateBadgeLabel: {
     color: C.dim,
-    fontSize: 10.5,
-    fontWeight: '800',
-    letterSpacing: 0.8,
-    textTransform: 'uppercase',
+    fontSize: 11,
+    fontWeight: '400',
   },
-  goalDateBadgeValue: { color: C.text, fontSize: 17, fontWeight: '800', marginTop: 1 },
-  goalDateBadgePhrase: { color: C.accent, fontSize: 12, fontWeight: '700', textAlign: 'right', maxWidth: '34%' },
+  goalDateBadgeValue: { color: C.text, fontSize: 17, fontWeight: '600', marginTop: 1 },
+  goalDateBadgePhrase: { color: C.accent, fontSize: 12, fontWeight: '500', textAlign: 'right', maxWidth: '34%' },
   goalDateEmpty: {
     marginTop: 14,
     flexDirection: 'row',
@@ -267,7 +267,7 @@ const build = () => StyleSheet.create({
 
   btn: { minHeight: 48, borderRadius: 12, paddingVertical: 13, alignItems: 'center', justifyContent: 'center', marginTop: 8 },
   btnPrimary: { backgroundColor: C.accent },
-  btnPrimaryText: { color: C.onAccent, fontSize: 14.5, fontWeight: '800' },
+  btnPrimaryText: { color: C.onAccent, fontSize: 15, fontWeight: '600' },
   btnGhost: { backgroundColor: 'transparent', borderWidth: 1, borderColor: C.line },
   btnGhostText: { color: C.text, fontSize: 14, fontWeight: '600' },
   btnDisabled: { opacity: 0.45 },
@@ -276,7 +276,7 @@ const build = () => StyleSheet.create({
   infoKey: { color: C.dim, fontSize: 13 },
   infoVal: { color: C.text, fontSize: 13, fontWeight: '600', maxWidth: '62%' },
 
-  footer: { color: '#5A6472', fontSize: 11, lineHeight: 16, marginTop: 14 },
+  footer: { color: C.dim, fontSize: 11, lineHeight: 16, marginTop: 14 },
 
   // Обновление приложения: ошибка, прогресс, пояснение
   description: { color: C.red, fontSize: 12, lineHeight: 17, marginBottom: 8 },
@@ -302,6 +302,8 @@ const build = () => StyleSheet.create({
   tabItem: { flex: 1, height: 58, alignItems: 'center', justifyContent: 'center' },
   // Иконка в одной и той же коробке, чтобы разные глифы не меняли размер кнопки
   tabIcon: { width: 28, height: 24, lineHeight: 24, fontSize: 18, textAlign: 'center', textAlignVertical: 'center', color: C.dim },
+  // Иконка вкладки: та же коробка 28×24, что и у глифа, чтобы ряд не сдвигался
+  tabIconBox: { width: 28, height: 24, alignItems: 'center', justifyContent: 'center' },
   tabLabel: { fontSize: 12, color: C.dim, fontWeight: '600' },
 });
 

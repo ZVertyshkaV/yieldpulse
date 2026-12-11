@@ -392,7 +392,7 @@ export const HistoryChart: React.FC<{
 
   return (
     <View>
-      <Text style={{ color, fontSize: 14, fontWeight: '800' }}>
+      <Text style={{ color, fontSize: 14, fontWeight: '600' }}>
         за {periodLabel}: {diff >= 0 ? '+' : ''}
         {money(diff, 0, currency)} ({signedPct(diffPct)})
       </Text>
@@ -458,7 +458,7 @@ export const HistoryChart: React.FC<{
 
 const s = StyleSheet.create({
   pill: { paddingHorizontal: 9, paddingVertical: 4, borderRadius: 7 },
-  pillText: { fontSize: 12.5, fontWeight: '700' },
+  pillText: { fontSize: 12.5, fontWeight: '500' },
 });
 
 // ============================================================================

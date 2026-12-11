@@ -231,7 +231,7 @@ export const PositionDetail: React.FC<Props> = ({ token, accountId, position, de
       {tab === 'price' && (
         <>
           <View style={[s.chartCard, { marginTop: 12 }]}>
-            <Text style={{ color: chgRub >= 0 ? C.green : C.red, fontSize: 14, fontWeight: '800' }}>
+            <Text style={{ color: chgRub >= 0 ? C.green : C.red, fontSize: 14, fontWeight: '600' }}>
               за {periodLabel(period)}: {chgRub >= 0 ? '+' : ''}
               {money(chgRub, 2, cur)} ({signedPct(chgPct)})
             </Text>
@@ -241,7 +241,7 @@ export const PositionDetail: React.FC<Props> = ({ token, accountId, position, de
             {/* Hover info for candle chart */}
             {candleHover.candle && (
               <View style={{ marginTop: 8, padding: 8, backgroundColor: C.card2, borderRadius: 8 }}>
-                <Text style={{ color: C.text, fontSize: 13, fontWeight: '700' }}>
+                <Text style={{ color: C.text, fontSize: 13, fontWeight: '500' }}>
                   {new Date(candleHover.candle.t).toLocaleDateString('ru-RU', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' })}
                 </Text>
                 <Text style={{ color: C.dim, fontSize: 12, marginTop: 2 }}>

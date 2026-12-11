@@ -16,7 +16,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { PERIOD_LIST, periodLabel, type AccentKey, type ChartPeriod, type Prefs, type Tab, type TextSize, type ThemeMode } from '../types';
-import { C, ACCENTS } from '../theme';
+import { C } from '../theme';
 import { s } from '../styles';
 import { dateTime } from '../utils/format';
 import { Dialog, LegalModal, type DialogButton } from '../components/Dialog';
@@ -203,6 +203,8 @@ const THEME_OPTIONS: Array<{ v: ThemeMode; label: string }> = [
 
 const ACCENT_OPTIONS: Array<{ v: AccentKey; label: string }> = [
   { v: 'gold', label: 'Золотой' },
+  { v: 'amber', label: 'Янтарный' },
+  { v: 'copper', label: 'Медный' },
   { v: 'green', label: 'Зелёный' },
   { v: 'blue', label: 'Синий' },
   { v: 'purple', label: 'Фиолетовый' },
@@ -406,7 +408,7 @@ ${DONATE_CARD}
           value={draft}
           onChangeText={setDraft}
           placeholder="t.xxxxxxxxxxxxxxxxxxxxx"
-          placeholderTextColor="#5A6472"
+          placeholderTextColor={C.grey}
           autoCapitalize="none"
           autoCorrect={false}
           autoComplete="off"
@@ -424,7 +426,7 @@ ${DONATE_CARD}
         </Pressable>
 
         <Pressable style={[s.btn, s.btnPrimary, !canSave && s.btnDisabled]} disabled={!canSave} onPress={handleSave}>
-          {busy ? <ActivityIndicator color="#0B0E11" /> : <Text style={s.btnPrimaryText}>Сохранить и загрузить</Text>}
+          {busy ? <ActivityIndicator color={C.onAccent} /> : <Text style={s.btnPrimaryText}>Сохранить и загрузить</Text>}
         </Pressable>
 
         <Pressable style={[s.btn, s.btnGhost, !token && s.btnDisabled]} onPress={handleClear} disabled={!token}>
@@ -521,7 +523,7 @@ ${DONATE_CARD}
               value={prefs.hideBelow ? String(prefs.hideBelow) : ''}
               onChangeText={(t) => onPrefs({ hideBelow: Number(t.replace(/\D/g, '')) || 0 })}
               placeholder="например, 3000"
-              placeholderTextColor="#5A6472"
+              placeholderTextColor={C.grey}
             />
           </View>
         )}
@@ -572,11 +574,6 @@ ${DONATE_CARD}
         <View style={{ height: 12 }} />
         <Text style={s.inputLabel}>Акцентный цвет</Text>
         <Chips options={ACCENT_OPTIONS} value={prefs.accent} onChange={(v) => onPrefs({ accent: v })} />
-        <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
-          {Object.values(ACCENTS).map((c) => (
-            <View key={c} style={{ width: 16, height: 16, borderRadius: 8, backgroundColor: c }} />
-          ))}
-        </View>
 
         {Platform.OS === 'android' && (
           <>
@@ -679,7 +676,7 @@ ${DONATE_CARD}
           onPress={onUpdatePress}
         >
           {checkingUpdate ? (
-            <ActivityIndicator color={C.bg} />
+            <ActivityIndicator color={C.onAccent} />
           ) : (
             <Text style={s.btnPrimaryText}>
               {latest ? `Обновить до ${latest.version}` : 'Проверить обновление'}

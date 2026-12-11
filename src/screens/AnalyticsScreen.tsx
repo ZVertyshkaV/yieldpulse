@@ -245,7 +245,7 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
               <Text style={{ color: C.dim, fontSize: 12 }} numberOfLines={1}>
                 {sel ? sel.label : view === 'income' ? 'До налога' : 'Всего'}
               </Text>
-              <Text style={{ color: C.text, fontSize: 16, fontWeight: '800' }} numberOfLines={1} adjustsFontSizeToFit>
+              <Text style={{ color: C.text, fontSize: 16, fontWeight: '600' }} numberOfLines={1} adjustsFontSizeToFit>
                 {hidden ? '•••••' : sel ? money(sel.value, 0, data.currency) : money(sliceTotal, 0, data.currency)}
               </Text>
               {sel && sliceTotal > 0 && (
@@ -353,9 +353,9 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
                       {displayName({ name: d.name, ticker: d.ticker })}
                     </Text>
                     {d.isForecast ? (
-                      <Text style={{ color: C.dim, fontWeight: '700', fontSize: 12 }}>прогноз</Text>
+                      <Text style={{ color: C.dim, fontWeight: '500', fontSize: 12 }}>прогноз</Text>
                     ) : (
-                      soon && <Text style={{ color: C.accent, fontWeight: '800', fontSize: 12 }}>скоро</Text>
+                      soon && <Text style={{ color: C.accent, fontWeight: '600', fontSize: 12 }}>скоро</Text>
                     )}
                   </View>
                   <View style={s.infoRow}>

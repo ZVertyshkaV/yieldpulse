@@ -123,7 +123,17 @@ export interface HistoryResult {
 }
 
 export type ThemeMode = 'dark' | 'light' | 'system' | 'glass';
-export type AccentKey = 'gold' | 'green' | 'blue' | 'purple' | 'red' | 'orange' | 'teal' | 'pink';
+export type AccentKey =
+  | 'gold'
+  | 'amber'
+  | 'copper'
+  | 'green'
+  | 'blue'
+  | 'purple'
+  | 'red'
+  | 'orange'
+  | 'teal'
+  | 'pink';
 export type TextSize = 'small' | 'normal' | 'large';
 
 // Сортировка списка позиций

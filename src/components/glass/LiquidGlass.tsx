@@ -50,12 +50,13 @@ export type LiquidGlassProps = {
 
 const clamp01 = (v: number): number => (Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0);
 
-// #RGB / #RRGGBB -> [r, g, b] 0..1. Невалидный цвет заменяем нейтральным синим.
+// #RGB / #RRGGBB -> [r, g, b] 0..1. Невалидный цвет заменяем тёплым нейтральным,
+// а не синим: синяя подложка давала холодный оттенок на всех карточках сразу.
 export const hexToRgb = (hex: string): [number, number, number] => {
   const raw = (hex || '').replace('#', '').trim();
   const full = raw.length === 3 ? raw.split('').map((c) => c + c).join('') : raw;
   const n = parseInt(full.slice(0, 6), 16);
-  if (!Number.isFinite(n) || full.length < 6) return [0.35, 0.55, 0.9];
+  if (!Number.isFinite(n) || full.length < 6) return [0.72, 0.71, 0.68];
   return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
 };
 

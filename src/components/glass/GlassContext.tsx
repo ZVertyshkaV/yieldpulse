@@ -24,7 +24,7 @@ const GlassContext = createContext<GlassContextValue>({
   target: null,
   tint: '#FFFFFF',
   highlight: '#FFFFFF',
-  accent: '#FCD535',
+  accent: '#E8B44C',
 });
 
 export const useGlass = (): GlassContextValue => useContext(GlassContext);
@@ -50,30 +50,33 @@ export const GlassBackdrop: React.FC<{
   style?: ViewStyle;
 }> = ({ target, accent, style }) => (
   <BlurTargetView ref={target} style={[StyleSheet.absoluteFill, style]} pointerEvents="none">
+    {/* Тёплый сдвиг от акцента к фону. Раньше здесь был синий #0A1733 и
+        фиолетовое пятно — из-за них стекло уходило в холодный неон. */}
     <LinearGradient
-      colors={[C.bg, withAlpha(accent, 0.2), '#0A1733', C.bg]}
-      locations={[0, 0.32, 0.68, 1]}
+      colors={[C.bg, withAlpha(accent, 0.16), C.bg]}
+      locations={[0, 0.45, 1]}
       start={{ x: 0, y: 0 }}
       end={{ x: 1, y: 1 }}
       style={StyleSheet.absoluteFill}
     />
-    {/* Крупные цветные пятна: после размытия дают мягкие «волны» под стеклом */}
+    {/* Два мягких пятна одного тона с акцентом: после размытия дают глубину,
+        но не превращают фон в радугу */}
     <View
       style={[
         styles.blob,
-        { backgroundColor: withAlpha(accent, 0.3), width: 300, height: 300, top: -90, left: -70 },
+        { backgroundColor: withAlpha(accent, 0.22), width: 300, height: 300, top: -90, left: -70 },
       ]}
     />
     <View
       style={[
         styles.blob,
-        { backgroundColor: 'rgba(59,130,246,0.22)', width: 260, height: 260, bottom: 80, right: -80 },
+        { backgroundColor: withAlpha(accent, 0.10), width: 260, height: 260, bottom: 80, right: -80 },
       ]}
     />
     <View
       style={[
         styles.blob,
-        { backgroundColor: 'rgba(168,85,247,0.16)', width: 220, height: 220, top: '42%', left: '28%' },
+        { backgroundColor: withAlpha(accent, 0.07), width: 220, height: 220, top: '42%', left: '28%' },
       ]}
     />
   </BlurTargetView>
