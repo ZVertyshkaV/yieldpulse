@@ -241,6 +241,9 @@ export interface Prefs {
   goalMonthlyAdd: number;
   // Поправка на инфляцию в процентах; null — выключена
   goalInflation: number | null;
+  // Своя доходность портфеля для прогноза цели, % годовых нетто.
+  // null — считать по факту (фактические выплаты за 12 месяцев).
+  goalYield: number | null;
 }
 
 // Дни до выплаты (купон/дивиденд/погашение)
@@ -820,6 +823,7 @@ export const DEFAULT_PREFS: Prefs = {
   goalDate: null,
   goalMonthlyAdd: 0,
   goalInflation: null,
+  goalYield: null,
 };
 
 // Валидаторы для полей нового формата — чтобы старые сохранения не ломали типы
@@ -917,6 +921,11 @@ export const loadPrefs = async (): Promise<Prefs> => {
     merged.goalDate = goalDateOk ? merged.goalDate : null;
     merged.goalMonthlyAdd = Number.isFinite(merged.goalMonthlyAdd) ? merged.goalMonthlyAdd : 0;
     merged.goalInflation = typeof merged.goalInflation === 'number' && Number.isFinite(merged.goalInflation) ? merged.goalInflation : null;
+  // Своя доходность цели: 0–100 % нетто, иначе считаем по факту (null)
+  merged.goalYield =
+    typeof merged.goalYield === 'number' && Number.isFinite(merged.goalYield) && merged.goalYield > 0 && merged.goalYield <= 100
+      ? merged.goalYield
+      : null;
 
     // Порядок вкладок должен содержать все четыре известные вкладки без повторов
     if (
@@ -2810,10 +2819,22 @@ export const CandleChart: React.FC<{
   const SMOOTH_WINDOW = 3;
 
   const pan = useMemo(() => {
+    // Палец ушёл за пределы графика по вертикали — это прокрутка страницы,
+    // а не выбор свечи: убираем подпись и не даём ей «залипнуть»
+    const MARGIN_PX = 24;
+    const clear = () => {
+      smoothXRef.current = [];
+      onHover({ candle: null, x: 0 });
+    };
     const handle = (e: GestureResponderEvent) => {
       const ts = e.nativeEvent.touches;
       if (ts.length === 1 && n > 1 && width > 0) {
-        const x = ts[0].locationX;
+        const t = ts[0];
+        if (t.locationY < -MARGIN_PX || t.locationY > height + MARGIN_PX) {
+          clear();
+          return;
+        }
+        const x = t.locationX;
         smoothXRef.current.push(x);
         if (smoothXRef.current.length > SMOOTH_WINDOW) smoothXRef.current.shift();
         const smoothX = smoothXRef.current.reduce((a, v) => a + v, 0) / smoothXRef.current.length;
@@ -2828,11 +2849,12 @@ export const CandleChart: React.FC<{
         Math.abs(g.dx) > 8 && Math.abs(g.dx) > Math.abs(g.dy),
       onPanResponderGrant: handle,
       onPanResponderMove: handle,
-      onPanResponderTerminate: () => onHover({ candle: null, x: 0 }),
+      onPanResponderRelease: clear,
+      onPanResponderTerminate: clear,
     });
     // pad, w, n, xOf are derived from candles/width above
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [candles, width, onHover]);
+  }, [candles, width, height, onHover]);
 
   return (
     <View {...pan.panHandlers} style={{ width, height }} accessibilityLabel="Свечной график. Проведите пальцем, чтобы увидеть OHLC на дату">
@@ -2995,6 +3017,19 @@ export const HistoryChart: React.FC<{
   }, [points]);
 
   const pan = useMemo(() => {
+    // Палец ушёл выше или ниже графика больше чем на MARGIN_PX — считаем, что
+    // пользователь начал прокрутку страницы, и убираем точную дату. Без этого
+    // курсор оставался висеть после свайпа вниз.
+    const MARGIN_PX = 24;
+    const outside = (e: GestureResponderEvent): boolean => {
+      const t = e.nativeEvent.touches[0];
+      if (!t) return false;
+      return t.locationY < -MARGIN_PX || t.locationY > height + MARGIN_PX;
+    };
+    const clear = () => {
+      setActive(null);
+      stickXRef.current = null;
+    };
     const track = (e: GestureResponderEvent) => {
       const ts = e.nativeEvent.touches;
       if (ts.length >= 2) {
@@ -3004,6 +3039,10 @@ export const HistoryChart: React.FC<{
         setActive(null);
         stickXRef.current = null;
       } else if (ts.length === 1 && n > 1 && width > 0) {
+        if (outside(e)) {
+          clear();
+          return;
+        }
         const x = ts[0].locationX;
         const lastX = stickXRef.current;
         // Микродвижения пальца игнорируем совсем
@@ -3032,12 +3071,10 @@ export const HistoryChart: React.FC<{
         track(e);
       },
       onPanResponderMove: track,
-      onPanResponderTerminate: () => {
-        setActive(null);
-        stickXRef.current = null;
-      },
+      onPanResponderRelease: clear,
+      onPanResponderTerminate: clear,
     });
-  }, [width, n]);
+  }, [width, n, height]);
 
   if (n < 2) return null;
 
@@ -3986,6 +4023,7 @@ import { s } from '../styles';
 import { dateTime } from '../utils/format';
 import { Dialog, LegalModal, type DialogButton } from '../components/Dialog';
 import { FeedbackCard } from '../components/Feedback';
+import { isReviewAvailable, openInRuStore, requestReview, REVIEW_SILENT } from '../native/rustore';
 import { PRIVACY_TEXT, PRIVACY_TITLE, SUPPORT_EMAIL, TERMS_TEXT, TERMS_TITLE } from '../legal';
 import {
   APK_URL,
@@ -4262,6 +4300,37 @@ export const SettingsScreen: React.FC<Props> = ({
       ],
     });
   }, [latest, runCheck]);
+
+  // RuStore: карточка приложения в магазине — там обновление ставит магазин
+  const onRuStorePress = useCallback(() => {
+    void openInRuStore().then((ok) => {
+      if (ok) return;
+      setDlg({
+        title: 'RuStore не открылся',
+        message: 'Скорее всего магазин не установлен. Скачайте его с rustore.ru и попробуйте снова.',
+        buttons: [
+          { text: 'Закрыть' },
+          { text: 'Сайт RuStore', onPress: () => void Linking.openURL('https://www.rustore.ru/') },
+        ],
+      });
+    });
+  }, []);
+
+  // RuStore Review: системную форму показывает сам магазин.
+  // Ограничение «раз в сутки» и «уже оценил» — не ошибка, молчим о них.
+  const onReviewPress = useCallback(() => {
+    void requestReview().then((res) => {
+      if (res.ok) return;
+      if (REVIEW_SILENT.has(res.code)) return;
+      setDlg({
+        title: 'Не удалось открыть оценку',
+        message: isReviewAvailable()
+          ? res.message
+          : 'Форма оценки есть только в сборке из RuStore — в этой версии её нет.',
+        buttons: [{ text: 'Понятно' }],
+      });
+    });
+  }, []);
 
   useEffect(() => setDraft(token), [token]);
 
@@ -4654,12 +4723,28 @@ ${DONATE_CARD}
             ? 'Токен и настройки сохранятся. В RuStore новая версия приходит через магазин.'
             : 'Проверка выполняется автоматически при открытии настроек.'}
         </Text>
+
+        {/* Карточка в RuStore: там обновление ставит сам магазин, без APK вручную */}
+        <Pressable style={[s.btn, s.btnGhost]} onPress={onRuStorePress}>
+          <Text style={s.btnGhostText}>Открыть в RuStore</Text>
+        </Pressable>
       </View>
       </>
       )}
 
       {show('about') && (
       <>
+      {/* Отзыв: системная форма RuStore. Без кнопки «оценить» — RuStore это запрещает */}
+      <Text style={s.sectionTitle}>Отзыв</Text>
+      <View style={s.card}>
+        <Text style={s.description}>
+          Оценка и отзыв открываются в форме RuStore. Она показывается не чаще раза в сутки,
+          а уже оставленный отзыв повторно не появится.
+        </Text>
+        <Pressable style={[s.btn, s.btnGhost]} onPress={onReviewPress}>
+          <Text style={s.btnGhostText}>Оценить в RuStore</Text>
+        </Pressable>
+      </View>
       {/* Помощь: инструкция по токену, ссылка на брокера и донат */}
       <Text style={s.sectionTitle}>Помощь</Text>
       <View style={s.card}>
@@ -6902,6 +6987,9 @@ export interface GoalInput {
   monthlyAdd: number; // пополнение в месяц, ₽
   inflationPct: number | null; // рост пополнений с инфляцией, % в год; null — пополнения постоянные
   taxRate: number; // ставка НДФЛ, %
+  // Своя доходность портфеля, % годовых НЕТТО (после налога). null — по факту выплат.
+  // Задаётся только на вкладке «Цель» и не влияет на другие экраны.
+  yieldOverride?: number | null;
 }
 
 // plan — основа из объявленных выплат; fact — из операций за год; estimate — фолбэк 6%
@@ -6919,7 +7007,9 @@ export interface GoalPlan {
   factNet: number | null; // факт за 12 месяцев, нетто (null — операций нет)
   plannedNet: number | null; // план на 12 месяцев, нетто (null — выплат нет)
   currentNet: number; // основа прогноза, нетто в год
-  netYield: number; // доходность нетто в год
+  netYield: number; // доходность нетто в год (своя, если задана)
+  manualYield: number | null; // своя доходность, % нетто; null — считаем по факту
+  manualIncome: number | null; // доход по своей доходности в год, ₽; null — по факту
   progress: number; // currentNet / target, без округления
   reachIndex: number | null; // через сколько лет цель (0 — уже достигнута), null — в горизонте нет
   reachYear: number | null;
@@ -6975,7 +7065,17 @@ export const buildGoalPlan = (input: GoalInput): GoalPlan => {
   }
   const netYield = safeValue > 0 ? currentNet / safeValue : 0;
 
-  const incomes = simulate(safeValue, netYield, add, infl, HORIZON_YEARS);
+  // Своя доходность: пользователь ввёл «ожидаю 8% нетто». Тогда прогноз идёт
+  // по ней, а не по фактическим выплатам. basis помечаем отдельно, чтобы экран
+  // честно сказал, откуда взята цифра.
+  const manual =
+    typeof input.yieldOverride === 'number' && Number.isFinite(input.yieldOverride) && input.yieldOverride > 0
+      ? input.yieldOverride / 100
+      : null;
+  const useYield = manual ?? netYield;
+  const manualIncome = manual !== null ? safeValue * manual : null;
+
+  const incomes = simulate(safeValue, useYield, add, infl, HORIZON_YEARS);
   const points: YearPoint[] = [];
   let portfolio = safeValue;
   for (let i = 0; i <= HORIZON_YEARS; i++) {
@@ -6990,12 +7090,12 @@ export const buildGoalPlan = (input: GoalInput): GoalPlan => {
   const shiftYears = reachIndex === null ? null : yearsLeft - reachIndex;
 
   // Сколько капитала нужно при текущей доходности
-  const requiredCapital = safeTarget > 0 && netYield > 0 ? safeTarget / netYield : null;
+  const requiredCapital = safeTarget > 0 && useYield > 0 ? safeTarget / useYield : null;
 
   // Минимальное пополнение в месяц, чтобы к году цели доход достиг цели (бисекция)
   let requiredMonthly: number | null = null;
-  if (safeTarget > 0 && yearsLeft >= 1 && yearsLeft <= HORIZON_YEARS && netYield > 0) {
-    const enough = (m: number) => simulate(safeValue, netYield, m, infl, yearsLeft)[yearsLeft] >= safeTarget;
+  if (safeTarget > 0 && yearsLeft >= 1 && yearsLeft <= HORIZON_YEARS && useYield > 0) {
+    const enough = (m: number) => simulate(safeValue, useYield, m, infl, yearsLeft)[yearsLeft] >= safeTarget;
     if (enough(0)) {
       requiredMonthly = 0;
     } else if (enough(1e9)) {
@@ -7016,7 +7116,9 @@ export const buildGoalPlan = (input: GoalInput): GoalPlan => {
     factNet,
     plannedNet,
     currentNet,
-    netYield,
+    netYield: useYield,
+    manualYield: manual !== null ? manual * 100 : null,
+    manualIncome,
     progress: safeTarget > 0 ? currentNet / safeTarget : 0,
     reachIndex,
     reachYear: reachIndex === null ? null : currentYear + reachIndex,
@@ -7352,6 +7454,8 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
 
   const [targetDraft, setTargetDraft] = useState(String(prefs.goalIncome));
   const [addDraft, setAddDraft] = useState(prefs.goalMonthlyAdd ? String(prefs.goalMonthlyAdd) : '');
+  // Своя доходность портфеля, % нетто. Пусто — считаем по фактическим выплатам
+  const [yieldDraft, setYieldDraft] = useState(prefs.goalYield !== null ? String(prefs.goalYield) : '');
 
   const [yearDraft, setYearDraft] = useState('');
   const [customYear, setCustomYear] = useState(false);
@@ -7361,6 +7465,7 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
 
   useEffect(() => setTargetDraft(String(prefs.goalIncome)), [prefs.goalIncome]);
   useEffect(() => setAddDraft(prefs.goalMonthlyAdd ? String(prefs.goalMonthlyAdd) : ''), [prefs.goalMonthlyAdd]);
+  useEffect(() => setYieldDraft(prefs.goalYield !== null ? String(prefs.goalYield) : ''), [prefs.goalYield]);
   useEffect(() => {
     setDateDraft(prefs.goalDate ? isoToDmy(prefs.goalDate) : '');
     setDateError(null);
@@ -7430,8 +7535,9 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
         monthlyAdd: prefs.goalMonthlyAdd,
         inflationPct: prefs.goalInflation,
         taxRate: prefs.taxRate,
+        yieldOverride: prefs.goalYield,
       }),
-    [data.totalValue, income, planned, loading, prefs.goalIncome, currentYear, prefs.goalYear, prefs.goalMonthlyAdd, prefs.goalInflation, prefs.taxRate],
+    [data.totalValue, income, planned, loading, prefs.goalIncome, currentYear, prefs.goalYear, prefs.goalMonthlyAdd, prefs.goalInflation, prefs.taxRate, prefs.goalYield],
   );
 
   const cur = data.currency || 'RUB';
@@ -7440,11 +7546,13 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
   const skipped = income?.skippedFx ?? 0;
 
   const basisText =
-    plan.basis === 'fact'
-      ? `Основа: фактические выплаты за 12 месяцев (${money(plan.factNet ?? 0, 0, cur)} нетто)`
-      : plan.basis === 'plan'
-        ? `Основа: объявленные выплаты на 12 месяцев (${money(plan.plannedNet ?? 0, 0, cur)} нетто). Факта за год нет`
-        : 'Основа: выплат не найдено, оценка по условной доходности 6% годовых до налога';
+    plan.manualYield !== null
+      ? `Основа: ваша доходность ${fmt(plan.manualYield, 1)}% нетто — ${money(plan.manualIncome ?? 0, 0, cur)} в год. Фактические выплаты не учитываются`
+      : plan.basis === 'fact'
+        ? `Основа: фактические выплаты за 12 месяцев (${money(plan.factNet ?? 0, 0, cur)} нетто)`
+        : plan.basis === 'plan'
+          ? `Основа: объявленные выплаты на 12 месяцев (${money(plan.plannedNet ?? 0, 0, cur)} нетто). Факта за год нет`
+          : 'Основа: выплат не найдено, оценка по условной доходности 6% годовых до налога';
 
   let banner: { text: string; color: string };
   if (demo) {
@@ -7478,6 +7586,15 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
     else setTargetDraft(String(prefs.goalIncome));
     const a = Number(addDraft.replace(/\s/g, '').replace(',', '.') || 0);
     patch.goalMonthlyAdd = Number.isFinite(a) && a >= 0 ? Math.round(a) : 0;
+    // Своя доходность: пустое поле — вернуться к расчёту по факту
+    const yRaw = yieldDraft.replace(/\s/g, '').replace(',', '.');
+    if (yRaw === '') {
+      patch.goalYield = null;
+    } else {
+      const y = Number(yRaw);
+      if (Number.isFinite(y) && y > 0 && y <= 100) patch.goalYield = y;
+      else setYieldDraft(prefs.goalYield !== null ? String(prefs.goalYield) : '');
+    }
     if (Object.keys(patch).length > 0) onPrefs(patch);
   };
 
@@ -7549,6 +7666,26 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
           placeholder="0"
           placeholderTextColor={C.dim}
         />
+
+        {/* Доходность портфеля: только для этой вкладки, другие экраны не меняет */}
+        <Text style={s.inputLabel}>Доходность портфеля, % в год (после налога)</Text>
+        <TextInput
+          style={s.input}
+          keyboardType="decimal-pad"
+          value={yieldDraft}
+          onChangeText={setYieldDraft}
+          onSubmitEditing={commitParams}
+          placeholder={
+            plan.manualYield === null && !loading
+              ? `по факту ${fmt(plan.netYield * 100, 1)}%`
+              : 'например, 8.5'
+          }
+          placeholderTextColor={C.dim}
+        />
+        <Text style={s.hint}>
+          Пустое поле — прогноз по фактическим выплатам за 12 месяцев. Своя доходность
+          меняет только эту вкладку.
+        </Text>
 
         <Pressable style={[s.btn, s.btnPrimary]} onPress={commitParams} accessibilityRole="button">
           <Text style={s.btnPrimaryText}>Применить параметры</Text>

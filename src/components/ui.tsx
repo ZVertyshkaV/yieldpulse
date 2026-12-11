@@ -128,10 +128,22 @@ export const CandleChart: React.FC<{
   const SMOOTH_WINDOW = 3;
 
   const pan = useMemo(() => {
+    // Палец ушёл за пределы графика по вертикали — это прокрутка страницы,
+    // а не выбор свечи: убираем подпись и не даём ей «залипнуть»
+    const MARGIN_PX = 24;
+    const clear = () => {
+      smoothXRef.current = [];
+      onHover({ candle: null, x: 0 });
+    };
     const handle = (e: GestureResponderEvent) => {
       const ts = e.nativeEvent.touches;
       if (ts.length === 1 && n > 1 && width > 0) {
-        const x = ts[0].locationX;
+        const t = ts[0];
+        if (t.locationY < -MARGIN_PX || t.locationY > height + MARGIN_PX) {
+          clear();
+          return;
+        }
+        const x = t.locationX;
         smoothXRef.current.push(x);
         if (smoothXRef.current.length > SMOOTH_WINDOW) smoothXRef.current.shift();
         const smoothX = smoothXRef.current.reduce((a, v) => a + v, 0) / smoothXRef.current.length;
@@ -146,11 +158,12 @@ export const CandleChart: React.FC<{
         Math.abs(g.dx) > 8 && Math.abs(g.dx) > Math.abs(g.dy),
       onPanResponderGrant: handle,
       onPanResponderMove: handle,
-      onPanResponderTerminate: () => onHover({ candle: null, x: 0 }),
+      onPanResponderRelease: clear,
+      onPanResponderTerminate: clear,
     });
     // pad, w, n, xOf are derived from candles/width above
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [candles, width, onHover]);
+  }, [candles, width, height, onHover]);
 
   return (
     <View {...pan.panHandlers} style={{ width, height }} accessibilityLabel="Свечной график. Проведите пальцем, чтобы увидеть OHLC на дату">
@@ -313,6 +326,19 @@ export const HistoryChart: React.FC<{
   }, [points]);
 
   const pan = useMemo(() => {
+    // Палец ушёл выше или ниже графика больше чем на MARGIN_PX — считаем, что
+    // пользователь начал прокрутку страницы, и убираем точную дату. Без этого
+    // курсор оставался висеть после свайпа вниз.
+    const MARGIN_PX = 24;
+    const outside = (e: GestureResponderEvent): boolean => {
+      const t = e.nativeEvent.touches[0];
+      if (!t) return false;
+      return t.locationY < -MARGIN_PX || t.locationY > height + MARGIN_PX;
+    };
+    const clear = () => {
+      setActive(null);
+      stickXRef.current = null;
+    };
     const track = (e: GestureResponderEvent) => {
       const ts = e.nativeEvent.touches;
       if (ts.length >= 2) {
@@ -322,6 +348,10 @@ export const HistoryChart: React.FC<{
         setActive(null);
         stickXRef.current = null;
       } else if (ts.length === 1 && n > 1 && width > 0) {
+        if (outside(e)) {
+          clear();
+          return;
+        }
         const x = ts[0].locationX;
         const lastX = stickXRef.current;
         // Микродвижения пальца игнорируем совсем
@@ -350,12 +380,10 @@ export const HistoryChart: React.FC<{
         track(e);
       },
       onPanResponderMove: track,
-      onPanResponderTerminate: () => {
-        setActive(null);
-        stickXRef.current = null;
-      },
+      onPanResponderRelease: clear,
+      onPanResponderTerminate: clear,
     });
-  }, [width, n]);
+  }, [width, n, height]);
 
   if (n < 2) return null;
 

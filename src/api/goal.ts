@@ -22,6 +22,9 @@ export interface GoalInput {
   monthlyAdd: number; // пополнение в месяц, ₽
   inflationPct: number | null; // рост пополнений с инфляцией, % в год; null — пополнения постоянные
   taxRate: number; // ставка НДФЛ, %
+  // Своя доходность портфеля, % годовых НЕТТО (после налога). null — по факту выплат.
+  // Задаётся только на вкладке «Цель» и не влияет на другие экраны.
+  yieldOverride?: number | null;
 }
 
 // plan — основа из объявленных выплат; fact — из операций за год; estimate — фолбэк 6%
@@ -39,7 +42,9 @@ export interface GoalPlan {
   factNet: number | null; // факт за 12 месяцев, нетто (null — операций нет)
   plannedNet: number | null; // план на 12 месяцев, нетто (null — выплат нет)
   currentNet: number; // основа прогноза, нетто в год
-  netYield: number; // доходность нетто в год
+  netYield: number; // доходность нетто в год (своя, если задана)
+  manualYield: number | null; // своя доходность, % нетто; null — считаем по факту
+  manualIncome: number | null; // доход по своей доходности в год, ₽; null — по факту
   progress: number; // currentNet / target, без округления
   reachIndex: number | null; // через сколько лет цель (0 — уже достигнута), null — в горизонте нет
   reachYear: number | null;
@@ -95,7 +100,17 @@ export const buildGoalPlan = (input: GoalInput): GoalPlan => {
   }
   const netYield = safeValue > 0 ? currentNet / safeValue : 0;
 
-  const incomes = simulate(safeValue, netYield, add, infl, HORIZON_YEARS);
+  // Своя доходность: пользователь ввёл «ожидаю 8% нетто». Тогда прогноз идёт
+  // по ней, а не по фактическим выплатам. basis помечаем отдельно, чтобы экран
+  // честно сказал, откуда взята цифра.
+  const manual =
+    typeof input.yieldOverride === 'number' && Number.isFinite(input.yieldOverride) && input.yieldOverride > 0
+      ? input.yieldOverride / 100
+      : null;
+  const useYield = manual ?? netYield;
+  const manualIncome = manual !== null ? safeValue * manual : null;
+
+  const incomes = simulate(safeValue, useYield, add, infl, HORIZON_YEARS);
   const points: YearPoint[] = [];
   let portfolio = safeValue;
   for (let i = 0; i <= HORIZON_YEARS; i++) {
@@ -110,12 +125,12 @@ export const buildGoalPlan = (input: GoalInput): GoalPlan => {
   const shiftYears = reachIndex === null ? null : yearsLeft - reachIndex;
 
   // Сколько капитала нужно при текущей доходности
-  const requiredCapital = safeTarget > 0 && netYield > 0 ? safeTarget / netYield : null;
+  const requiredCapital = safeTarget > 0 && useYield > 0 ? safeTarget / useYield : null;
 
   // Минимальное пополнение в месяц, чтобы к году цели доход достиг цели (бисекция)
   let requiredMonthly: number | null = null;
-  if (safeTarget > 0 && yearsLeft >= 1 && yearsLeft <= HORIZON_YEARS && netYield > 0) {
-    const enough = (m: number) => simulate(safeValue, netYield, m, infl, yearsLeft)[yearsLeft] >= safeTarget;
+  if (safeTarget > 0 && yearsLeft >= 1 && yearsLeft <= HORIZON_YEARS && useYield > 0) {
+    const enough = (m: number) => simulate(safeValue, useYield, m, infl, yearsLeft)[yearsLeft] >= safeTarget;
     if (enough(0)) {
       requiredMonthly = 0;
     } else if (enough(1e9)) {
@@ -136,7 +151,9 @@ export const buildGoalPlan = (input: GoalInput): GoalPlan => {
     factNet,
     plannedNet,
     currentNet,
-    netYield,
+    netYield: useYield,
+    manualYield: manual !== null ? manual * 100 : null,
+    manualIncome,
     progress: safeTarget > 0 ? currentNet / safeTarget : 0,
     reachIndex,
     reachYear: reachIndex === null ? null : currentYear + reachIndex,

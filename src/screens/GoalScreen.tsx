@@ -229,6 +229,8 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
 
   const [targetDraft, setTargetDraft] = useState(String(prefs.goalIncome));
   const [addDraft, setAddDraft] = useState(prefs.goalMonthlyAdd ? String(prefs.goalMonthlyAdd) : '');
+  // Своя доходность портфеля, % нетто. Пусто — считаем по фактическим выплатам
+  const [yieldDraft, setYieldDraft] = useState(prefs.goalYield !== null ? String(prefs.goalYield) : '');
 
   const [yearDraft, setYearDraft] = useState('');
   const [customYear, setCustomYear] = useState(false);
@@ -238,6 +240,7 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
 
   useEffect(() => setTargetDraft(String(prefs.goalIncome)), [prefs.goalIncome]);
   useEffect(() => setAddDraft(prefs.goalMonthlyAdd ? String(prefs.goalMonthlyAdd) : ''), [prefs.goalMonthlyAdd]);
+  useEffect(() => setYieldDraft(prefs.goalYield !== null ? String(prefs.goalYield) : ''), [prefs.goalYield]);
   useEffect(() => {
     setDateDraft(prefs.goalDate ? isoToDmy(prefs.goalDate) : '');
     setDateError(null);
@@ -307,8 +310,9 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
         monthlyAdd: prefs.goalMonthlyAdd,
         inflationPct: prefs.goalInflation,
         taxRate: prefs.taxRate,
+        yieldOverride: prefs.goalYield,
       }),
-    [data.totalValue, income, planned, loading, prefs.goalIncome, currentYear, prefs.goalYear, prefs.goalMonthlyAdd, prefs.goalInflation, prefs.taxRate],
+    [data.totalValue, income, planned, loading, prefs.goalIncome, currentYear, prefs.goalYear, prefs.goalMonthlyAdd, prefs.goalInflation, prefs.taxRate, prefs.goalYield],
   );
 
   const cur = data.currency || 'RUB';
@@ -317,11 +321,13 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
   const skipped = income?.skippedFx ?? 0;
 
   const basisText =
-    plan.basis === 'fact'
-      ? `Основа: фактические выплаты за 12 месяцев (${money(plan.factNet ?? 0, 0, cur)} нетто)`
-      : plan.basis === 'plan'
-        ? `Основа: объявленные выплаты на 12 месяцев (${money(plan.plannedNet ?? 0, 0, cur)} нетто). Факта за год нет`
-        : 'Основа: выплат не найдено, оценка по условной доходности 6% годовых до налога';
+    plan.manualYield !== null
+      ? `Основа: ваша доходность ${fmt(plan.manualYield, 1)}% нетто — ${money(plan.manualIncome ?? 0, 0, cur)} в год. Фактические выплаты не учитываются`
+      : plan.basis === 'fact'
+        ? `Основа: фактические выплаты за 12 месяцев (${money(plan.factNet ?? 0, 0, cur)} нетто)`
+        : plan.basis === 'plan'
+          ? `Основа: объявленные выплаты на 12 месяцев (${money(plan.plannedNet ?? 0, 0, cur)} нетто). Факта за год нет`
+          : 'Основа: выплат не найдено, оценка по условной доходности 6% годовых до налога';
 
   let banner: { text: string; color: string };
   if (demo) {
@@ -355,6 +361,15 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
     else setTargetDraft(String(prefs.goalIncome));
     const a = Number(addDraft.replace(/\s/g, '').replace(',', '.') || 0);
     patch.goalMonthlyAdd = Number.isFinite(a) && a >= 0 ? Math.round(a) : 0;
+    // Своя доходность: пустое поле — вернуться к расчёту по факту
+    const yRaw = yieldDraft.replace(/\s/g, '').replace(',', '.');
+    if (yRaw === '') {
+      patch.goalYield = null;
+    } else {
+      const y = Number(yRaw);
+      if (Number.isFinite(y) && y > 0 && y <= 100) patch.goalYield = y;
+      else setYieldDraft(prefs.goalYield !== null ? String(prefs.goalYield) : '');
+    }
     if (Object.keys(patch).length > 0) onPrefs(patch);
   };
 
@@ -426,6 +441,26 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
           placeholder="0"
           placeholderTextColor={C.dim}
         />
+
+        {/* Доходность портфеля: только для этой вкладки, другие экраны не меняет */}
+        <Text style={s.inputLabel}>Доходность портфеля, % в год (после налога)</Text>
+        <TextInput
+          style={s.input}
+          keyboardType="decimal-pad"
+          value={yieldDraft}
+          onChangeText={setYieldDraft}
+          onSubmitEditing={commitParams}
+          placeholder={
+            plan.manualYield === null && !loading
+              ? `по факту ${fmt(plan.netYield * 100, 1)}%`
+              : 'например, 8.5'
+          }
+          placeholderTextColor={C.dim}
+        />
+        <Text style={s.hint}>
+          Пустое поле — прогноз по фактическим выплатам за 12 месяцев. Своя доходность
+          меняет только эту вкладку.
+        </Text>
 
         <Pressable style={[s.btn, s.btnPrimary]} onPress={commitParams} accessibilityRole="button">
           <Text style={s.btnPrimaryText}>Применить параметры</Text>

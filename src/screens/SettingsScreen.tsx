@@ -21,6 +21,7 @@ import { s } from '../styles';
 import { dateTime } from '../utils/format';
 import { Dialog, LegalModal, type DialogButton } from '../components/Dialog';
 import { FeedbackCard } from '../components/Feedback';
+import { isReviewAvailable, openInRuStore, requestReview, REVIEW_SILENT } from '../native/rustore';
 import { PRIVACY_TEXT, PRIVACY_TITLE, SUPPORT_EMAIL, TERMS_TEXT, TERMS_TITLE } from '../legal';
 import {
   APK_URL,
@@ -297,6 +298,37 @@ export const SettingsScreen: React.FC<Props> = ({
       ],
     });
   }, [latest, runCheck]);
+
+  // RuStore: карточка приложения в магазине — там обновление ставит магазин
+  const onRuStorePress = useCallback(() => {
+    void openInRuStore().then((ok) => {
+      if (ok) return;
+      setDlg({
+        title: 'RuStore не открылся',
+        message: 'Скорее всего магазин не установлен. Скачайте его с rustore.ru и попробуйте снова.',
+        buttons: [
+          { text: 'Закрыть' },
+          { text: 'Сайт RuStore', onPress: () => void Linking.openURL('https://www.rustore.ru/') },
+        ],
+      });
+    });
+  }, []);
+
+  // RuStore Review: системную форму показывает сам магазин.
+  // Ограничение «раз в сутки» и «уже оценил» — не ошибка, молчим о них.
+  const onReviewPress = useCallback(() => {
+    void requestReview().then((res) => {
+      if (res.ok) return;
+      if (REVIEW_SILENT.has(res.code)) return;
+      setDlg({
+        title: 'Не удалось открыть оценку',
+        message: isReviewAvailable()
+          ? res.message
+          : 'Форма оценки есть только в сборке из RuStore — в этой версии её нет.',
+        buttons: [{ text: 'Понятно' }],
+      });
+    });
+  }, []);
 
   useEffect(() => setDraft(token), [token]);
 
@@ -689,12 +721,28 @@ ${DONATE_CARD}
             ? 'Токен и настройки сохранятся. В RuStore новая версия приходит через магазин.'
             : 'Проверка выполняется автоматически при открытии настроек.'}
         </Text>
+
+        {/* Карточка в RuStore: там обновление ставит сам магазин, без APK вручную */}
+        <Pressable style={[s.btn, s.btnGhost]} onPress={onRuStorePress}>
+          <Text style={s.btnGhostText}>Открыть в RuStore</Text>
+        </Pressable>
       </View>
       </>
       )}
 
       {show('about') && (
       <>
+      {/* Отзыв: системная форма RuStore. Без кнопки «оценить» — RuStore это запрещает */}
+      <Text style={s.sectionTitle}>Отзыв</Text>
+      <View style={s.card}>
+        <Text style={s.description}>
+          Оценка и отзыв открываются в форме RuStore. Она показывается не чаще раза в сутки,
+          а уже оставленный отзыв повторно не появится.
+        </Text>
+        <Pressable style={[s.btn, s.btnGhost]} onPress={onReviewPress}>
+          <Text style={s.btnGhostText}>Оценить в RuStore</Text>
+        </Pressable>
+      </View>
       {/* Помощь: инструкция по токену, ссылка на брокера и донат */}
       <Text style={s.sectionTitle}>Помощь</Text>
       <View style={s.card}>
