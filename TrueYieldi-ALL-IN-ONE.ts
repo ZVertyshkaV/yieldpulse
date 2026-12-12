@@ -7526,7 +7526,7 @@ export const openUpdatePage = async (release?: LatestRelease | null): Promise<vo
 // it reaches the wanted amount. Large controls, clear blocks and honest captions.
 import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, Text, TextInput, useWindowDimensions, View } from 'react-native';
-import Svg, { Circle, Defs, LinearGradient, Line, Path, Stop, Text as SvgText } from 'react-native-svg';
+import Svg, { Circle, Defs, LinearGradient, Line, Path, Rect, Stop, Text as SvgText } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { IncomeSummary } from '../api/client';
@@ -7658,13 +7658,16 @@ export const fmtAxis = (v: number): string => {
   return grp(v);
 };
 
-const ForecastChart: React.FC<{ plan: GoalPlan; target: number; width: number; height: number }> = ({
+const ForecastChart: React.FC<{ plan: GoalPlan; target: number; width: number; height: number; cur: string }> = ({
   plan,
   target,
   width,
   height,
+  cur,
 }) => {
   const pts = plan.points;
+  // Выбранный год: тап по графику показывает сумму за этот год
+  const [sel, setSel] = useState<number | null>(null);
   if (width <= 0 || height <= 0 || pts.length < 2) return null;
 
   // Left padding leaves room for the money labels on the Y axis
@@ -7692,8 +7695,17 @@ const ForecastChart: React.FC<{ plan: GoalPlan; target: number; width: number; h
   // Градиент под линией
   const gid = 'forecastFill';
 
+  // Ближайший год к точке касания
+  const pick = (x: number) => {
+    const i = Math.round(((x - pad.l) / w) * (pts.length - 1));
+    setSel(Math.max(0, Math.min(pts.length - 1, i)));
+  };
+
+  const selPoint = sel !== null ? pts[sel] : null;
+
   return (
-    <Svg width={width} height={height}>
+    <View>
+      <Svg width={width} height={height} onPress={(e) => pick(e.nativeEvent.locationX)}>
       <Defs>
         <LinearGradient id={gid} x1="0" y1="0" x2="0" y2="1">
           <Stop offset="0" stopColor={C.accent} stopOpacity={0.25} />
@@ -7757,14 +7769,55 @@ const ForecastChart: React.FC<{ plan: GoalPlan; target: number; width: number; h
           key={i}
           x={xOf(i)}
           y={height - 6}
-          fill={C.dim}
+          fill={sel === i ? C.accent : C.dim}
           fontSize={11}
+          fontWeight={sel === i ? '600' : '400'}
           textAnchor={i === 0 ? 'start' : i === pts.length - 1 ? 'end' : 'middle'}
         >
           {String(pts[i].year)}
         </SvgText>
       ))}
+
+      {/* Выбранный год: вертикальная линия, точка и плашка с суммой */}
+      {sel !== null && selPoint && (() => {
+        const px = xOf(sel);
+        const py = yOf(selPoint.income);
+        const lines = [
+          `${selPoint.year} год`,
+          `${money(selPoint.income, 0, cur)}/год`,
+          `${money(selPoint.income / 12, 0, cur)}/мес`,
+        ];
+        const boxW = Math.max(...lines.map((t) => t.length)) * 6.4 + 18;
+        const boxH = 58;
+        const bx = Math.min(Math.max(px - boxW / 2, pad.l), width - pad.r - boxW);
+        const by = py - boxH - 12 < pad.t ? py + 12 : py - boxH - 12;
+        return (
+          <>
+            <Line x1={px} x2={px} y1={pad.t} y2={pad.t + h} stroke={C.accent} strokeWidth={1} strokeDasharray="3 3" />
+            <Circle cx={px} cy={py} r={5} fill={C.accent} stroke={C.bg} strokeWidth={2} />
+            <Rect x={bx} y={by} width={boxW} height={boxH} rx={9} fill={C.card2} stroke={C.line} strokeWidth={1} />
+            {lines.map((t, k) => (
+              <SvgText
+                key={t}
+                x={bx + 9}
+                y={by + 18 + k * 16}
+                fill={k === 0 ? C.dim : C.text}
+                fontSize={k === 0 ? 10 : 12}
+                fontWeight={k === 0 ? '400' : '600'}
+              >
+                {t}
+              </SvgText>
+            ))}
+          </>
+        );
+      })()}
     </Svg>
+      <Text style={s.axisText}>
+        {sel === null
+          ? 'Нажми на график — покажу доход в этом году.'
+          : `Нажми в другом месте, чтобы посмотреть другой год.`}
+      </Text>
+    </View>
   );
 };
 
@@ -8150,41 +8203,11 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
       {/* Forecast */}
       <Text style={s.sectionTitle}>Прогноз дохода по годам</Text>
       <LiquidGlass style={{ padding: 16 }} borderRadius={18} intensity={0.52}>
-        <ForecastChart plan={plan} target={prefs.goalIncome} width={chartWidth} height={190} />
+        <ForecastChart plan={plan} target={prefs.goalIncome} width={chartWidth} height={190} cur={cur} />
         <Text style={s.axisText}>
           Доход реинвестируется, цены активов не растут — осторожная оценка. Пополнения растут с инфляцией, если она задана.
         </Text>
       </LiquidGlass>
-
-      {/* Таблица по годам: график показывает форму, таблица — суммы */}
-      <Text style={s.sectionTitle}>Доход по годам</Text>
-      <LiquidGlass style={{ padding: 14 }} borderRadius={18} intensity={0.52}>
-        <View style={s.tableHead}>
-          <Text style={[s.tableHeadCell, { flex: 0.8 }]}>Год</Text>
-          <Text style={[s.tableHeadCell, { flex: 1.5, textAlign: 'right' }]}>Доход в год</Text>
-          <Text style={[s.tableHeadCell, { flex: 1.5, textAlign: 'right' }]}>Портфель</Text>
-        </View>
-        {plan.points
-          .filter((p) => (p.year - currentYear) % 2 === 0 || p.year === currentYear)
-          .map((p) => {
-            const reached = p.income >= prefs.goalIncome;
-            return (
-              <View key={p.year} style={s.tableRow}>
-                <Text style={[s.tableCell, { flex: 0.8 }]}>{p.year}</Text>
-                <Text style={[s.tableCell, { flex: 1.5, textAlign: 'right' }, reached && { color: C.green }]}>
-                  {money(p.income, 0, cur)}
-                </Text>
-                <Text style={[s.tableCellDim, { flex: 1.5, textAlign: 'right' }]}>
-                  {moneyShort(p.portfolio, cur)}
-                </Text>
-              </View>
-            );
-          })}
-        <Text style={s.axisText}>
-          Зелёным — годы, когда доход в год догоняет цель. Показаны каждый второй год и текущий.
-        </Text>
-      </LiquidGlass>
-
       <Text style={s.footer}>{DISCLAIMER_SHORT}</Text>
       <Text style={s.footer}>
         Налог 13% учтён один раз — в доходе. Плановые выплаты могут измениться. Расчёт ориентировочный и не является инвестиционной рекомендацией.
