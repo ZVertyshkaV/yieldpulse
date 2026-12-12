@@ -267,6 +267,24 @@ const build = () => StyleSheet.create({
   },
   presetDot: { width: 12, height: 12, borderRadius: 6 },
   presetLabel: { color: C.text, fontSize: 13, fontWeight: '600' },
+
+  // Таблица доходов по годам
+  tableHead: {
+    flexDirection: 'row',
+    paddingBottom: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: C.line,
+  },
+  tableHeadCell: { color: C.dim, fontSize: 11, fontWeight: '600' },
+  tableRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 7,
+    borderBottomWidth: 1,
+    borderBottomColor: C.line,
+  },
+  tableCell: { color: C.text, fontSize: 13, fontWeight: '600' },
+  tableCellDim: { color: C.dim, fontSize: 13 },
   eye: { color: C.accent, fontSize: 12, fontWeight: '600' },
   input: {
     minHeight: 48,

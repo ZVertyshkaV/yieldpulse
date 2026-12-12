@@ -2653,6 +2653,24 @@ const build = () => StyleSheet.create({
   },
   presetDot: { width: 12, height: 12, borderRadius: 6 },
   presetLabel: { color: C.text, fontSize: 13, fontWeight: '600' },
+
+  // Таблица доходов по годам
+  tableHead: {
+    flexDirection: 'row',
+    paddingBottom: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: C.line,
+  },
+  tableHeadCell: { color: C.dim, fontSize: 11, fontWeight: '600' },
+  tableRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 7,
+    borderBottomWidth: 1,
+    borderBottomColor: C.line,
+  },
+  tableCell: { color: C.text, fontSize: 13, fontWeight: '600' },
+  tableCellDim: { color: C.dim, fontSize: 13 },
   eye: { color: C.accent, fontSize: 12, fontWeight: '600' },
   input: {
     minHeight: 48,
@@ -7625,12 +7643,19 @@ export const niceTicks = (max: number, count = 5): number[] => {
 
 // Подпись деления: 10k, 12.25k, 500 (точку оставляем, только если она есть)
 export const fmtAxis = (v: number): string => {
+  // Разряды через неразрывный пробел: «1 200 000» читается, «1200000» — нет.
+  const grp = (n: number) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, '\u00A0');
+  if (v >= 1_000_000) {
+    const m = v / 1_000_000;
+    const t = m >= 10 ? m.toFixed(0) : m.toFixed(1).replace(/\.0$/, '');
+    return `${t}\u00A0млн`;
+  }
   if (v >= 1000) {
     const k = v / 1000;
-    const t = k >= 100 ? k.toFixed(0) : k.toFixed(2);
-    return `${t.includes('.') ? t.replace(/\.?0+$/, '') : t}k`;
+    const t = k >= 100 ? k.toFixed(0) : k.toFixed(1).replace(/\.0$/, '');
+    return `${t}\u00A0тыс`;
   }
-  return String(Math.round(v));
+  return grp(v);
 };
 
 const ForecastChart: React.FC<{ plan: GoalPlan; target: number; width: number; height: number }> = ({
@@ -7643,7 +7668,7 @@ const ForecastChart: React.FC<{ plan: GoalPlan; target: number; width: number; h
   if (width <= 0 || height <= 0 || pts.length < 2) return null;
 
   // Left padding leaves room for the money labels on the Y axis
-  const pad = { l: 66, r: 10, t: 12, b: 24 };
+  const pad = { l: 74, r: 12, t: 14, b: 26 };
   const w = Math.max(width - pad.l - pad.r, 1);
   const h = Math.max(height - pad.t - pad.b, 1);
   const hasTarget = target > 0;
@@ -7676,7 +7701,7 @@ const ForecastChart: React.FC<{ plan: GoalPlan; target: number; width: number; h
         </LinearGradient>
       </Defs>
       {yLabels.map((l) => (
-        <SvgText key={l.y} x={pad.l - 6} y={l.y} fill={C.dim} fontSize={10} textAnchor="end">
+        <SvgText key={l.y} x={pad.l - 8} y={l.y} fill={C.dim} fontSize={11} textAnchor="end">
           {fmtAxis(l.v)}
         </SvgText>
       ))}
@@ -7694,13 +7719,36 @@ const ForecastChart: React.FC<{ plan: GoalPlan; target: number; width: number; h
             strokeDasharray="4 4"
             strokeWidth={1.5}
           />
-          <SvgText x={width - pad.r} y={yOf(target) - 5} fill={C.green} fontSize={11} textAnchor="end">
+          <SvgText x={width - pad.r} y={yOf(target) - 6} fill={C.green} fontSize={11} textAnchor="end">
             цель
           </SvgText>
         </>
       )}
       <Path d={`${path} L${width - pad.r} ${pad.t + h} L${pad.l} ${pad.t + h} Z`} fill={`url(#${gid})`} />
       <Path d={path} stroke={C.accent} strokeWidth={2.5} fill="none" strokeLinejoin="round" />
+      {/* Подпись у последней точки: сколько пассивного дохода будет в целевом году */}
+      {(() => {
+        const last = pts[pts.length - 1];
+        const lx = xOf(pts.length - 1);
+        const ly = yOf(last.income);
+        const label = `${fmtAxis(last.income)}/год`;
+        const textW = label.length * 6.2;
+        return (
+          <>
+            <SvgText
+              x={Math.min(lx, width - pad.r - textW)}
+              y={Math.max(ly - 9, pad.t + 9)}
+              fill={C.accent}
+              fontSize={11}
+              fontWeight="600"
+              textAnchor="end"
+            >
+              {label}
+            </SvgText>
+            <Circle cx={lx} cy={ly} r={3.5} fill={C.accent} />
+          </>
+        );
+      })()}
       {plan.reachIndex !== null && (
         <Circle cx={xOf(plan.reachIndex)} cy={yOf(pts[plan.reachIndex].income)} r={4.5} fill={C.green} />
       )}
@@ -8105,6 +8153,35 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
         <ForecastChart plan={plan} target={prefs.goalIncome} width={chartWidth} height={190} />
         <Text style={s.axisText}>
           Доход реинвестируется, цены активов не растут — осторожная оценка. Пополнения растут с инфляцией, если она задана.
+        </Text>
+      </LiquidGlass>
+
+      {/* Таблица по годам: график показывает форму, таблица — суммы */}
+      <Text style={s.sectionTitle}>Доход по годам</Text>
+      <LiquidGlass style={{ padding: 14 }} borderRadius={18} intensity={0.52}>
+        <View style={s.tableHead}>
+          <Text style={[s.tableHeadCell, { flex: 0.8 }]}>Год</Text>
+          <Text style={[s.tableHeadCell, { flex: 1.5, textAlign: 'right' }]}>Доход в год</Text>
+          <Text style={[s.tableHeadCell, { flex: 1.5, textAlign: 'right' }]}>Портфель</Text>
+        </View>
+        {plan.points
+          .filter((p) => (p.year - currentYear) % 2 === 0 || p.year === currentYear)
+          .map((p) => {
+            const reached = p.income >= prefs.goalIncome;
+            return (
+              <View key={p.year} style={s.tableRow}>
+                <Text style={[s.tableCell, { flex: 0.8 }]}>{p.year}</Text>
+                <Text style={[s.tableCell, { flex: 1.5, textAlign: 'right' }, reached && { color: C.green }]}>
+                  {money(p.income, 0, cur)}
+                </Text>
+                <Text style={[s.tableCellDim, { flex: 1.5, textAlign: 'right' }]}>
+                  {moneyShort(p.portfolio, cur)}
+                </Text>
+              </View>
+            );
+          })}
+        <Text style={s.axisText}>
+          Зелёным — годы, когда доход в год догоняет цель. Показаны каждый второй год и текущий.
         </Text>
       </LiquidGlass>
 
