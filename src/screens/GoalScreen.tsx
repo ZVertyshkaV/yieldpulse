@@ -11,7 +11,6 @@ import { buildGoalPlan, HORIZON_YEARS, type GoalPlan, type PlannedIncome } from 
 import type { Portfolio, Prefs } from '../types';
 import { C } from '../theme';
 import { s } from '../styles';
-import { LiquidGlass } from '../components/glass/LiquidGlass';
 import { fmt, money, moneyShort, plural } from '../utils/format';
 import { DISCLAIMER_SHORT } from '../legal';
 
@@ -467,7 +466,9 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
       )}
 
       {/* Main block: goal and progress */}
-      <LiquidGlass style={{ padding: 16, alignItems: 'center', paddingVertical: 24 }} borderRadius={18}>
+      {/* Карточка цели — плотная тёмная плашка, без матовой дымки:
+          на ней много мелкого серого текста, размытие его съедало. */}
+      <View style={[s.card, { paddingVertical: 24, alignItems: 'center' }]}>
         <ProgressRing progress={plan.progress} size={168} />
         <Text style={[s.statLabel, { marginTop: 16 }]}>Пассивный доход сейчас, нетто</Text>
         <Text style={[s.bigValue, { fontSize: 28 }]} numberOfLines={1} adjustsFontSizeToFit>
@@ -500,7 +501,7 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
             Не учтено выплат в валюте без курса: {skipped}. Доход может быть занижен.
           </Text>
         )}
-      </LiquidGlass>
+      </View>
 
       {/* Parameters */}
       <Text style={s.sectionTitle}>Параметры цели</Text>
@@ -681,12 +682,12 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
 
       {/* Forecast */}
       <Text style={s.sectionTitle}>Прогноз дохода по годам</Text>
-      <LiquidGlass style={{ padding: 16 }} borderRadius={18} intensity={0.52}>
+      <View style={s.card}>
         <ForecastChart plan={plan} target={prefs.goalIncome} width={chartWidth} height={190} cur={cur} />
         <Text style={s.axisText}>
           Доход реинвестируется, цены активов не растут — осторожная оценка. Пополнения растут с инфляцией, если она задана.
         </Text>
-      </LiquidGlass>
+      </View>
       <Text style={s.footer}>{DISCLAIMER_SHORT}</Text>
       <Text style={s.footer}>
         Налог 13% учтён один раз — в доходе. Плановые выплаты могут измениться. Расчёт ориентировочный и не является инвестиционной рекомендацией.

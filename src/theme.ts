@@ -76,7 +76,9 @@ export const buildPalette = (dark: boolean, accent: string, glass = false): Pale
     card2: glass ? 'rgba(235,225,205,0.11)' : dark ? '#212125' : '#EFECE5',
     line: glass ? 'rgba(237,234,228,0.16)' : dark ? 'rgba(237,234,228,0.09)' : 'rgba(23,21,15,0.10)',
     text,
-    dim: glass ? '#9A958B' : dark ? '#9C978C' : '#6B665C',
+    // Тёплый серый убран: на графитовой подложке он читался как «грязный».
+    // Теперь нейтральный серый с чуть большим контрастом.
+    dim: glass ? '#A5A7AC' : dark ? '#A6A8AD' : '#63666C',
     green: dark ? '#4CC38A' : '#16A34A',
     red: dark ? '#E5484D' : '#DC2626',
     accent,

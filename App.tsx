@@ -33,7 +33,7 @@ import { DEFAULT_PREFS, loadPrefs, loadSnapshot, loadToken, removeSnapshot, remo
 import { hasVault, lockSession, openToken, sealToken, verifyPin, wipeVault } from './src/api/vault';
 import { OnboardingScreen, type OnboardingResult } from './src/screens/OnboardingScreen';
 import { LockScreen } from './src/screens/LockScreen';
-import { periodDays, type ChartPeriod, type HistoryResult, type Portfolio, type Prefs, type Tab } from './src/types';
+import { periodDays, type ChartPeriod, type HistoryResult, type Portfolio, type Position, type Prefs, type Tab } from './src/types';
 import { instrumentLabel } from './src/utils/instruments';
 import { ACCENTS, C } from './src/theme';
 import { applyTheme, s } from './src/styles';
@@ -73,6 +73,10 @@ const TEXT_SCALE: Record<string, number> = { small: 0.88, normal: 1, large: 1.2 
 const Root: React.FC = () => {
   const scheme = useColorScheme();
   const [tab, setTab] = useState<Tab>(DEFAULT_PREFS.defaultTab);
+  // Бумага, которую надо открыть на вкладке «Портфель»: сюда приходит тап
+  // по сегменту кольца в аналитике. App только передаёт заказ, экран сам
+  // показывает карточку и просит сбросить.
+  const [pendingPosition, setPendingPosition] = useState<Position | null>(null);
   const [prefs, setPrefs] = useState<Prefs>(DEFAULT_PREFS);
   const [data, setData] = useState<Portfolio>(getMockPortfolio);
   const [demo, setDemo] = useState(true);
@@ -652,6 +656,8 @@ const Root: React.FC = () => {
             needsLoad={needsLoad}
             onRefresh={onRefresh}
             onReconnect={() => setTab('settings')}
+            openPosition={pendingPosition}
+            onOpenPositionHandled={() => setPendingPosition(null)}
           />
         )}
         {tab === 'goal' && (
@@ -675,6 +681,11 @@ const Root: React.FC = () => {
             forecast={forecast}
             prefs={prefs}
             onPrefs={updatePrefs}
+            onOpenPosition={(p) => {
+              // Тап по бумаге в кольце аналитики: переключаем вкладку и открываем её карточку
+              setPendingPosition(p);
+              setTab('portfolio');
+            }}
           />
         )}
         {tab === 'settings' && (
@@ -714,7 +725,8 @@ const Root: React.FC = () => {
                 accessibilityLabel={item.label}
               >
                 <View style={s.tabIconBox}>
-                  <Icon name={item.icon} size={20} color={active ? C.accent : C.dim} />
+                  {/* Один размер и одна толщина обводки у всех четырёх иконок */}
+                  <Icon name={item.icon} size={22} strokeWidth={1.8} color={active ? C.accent : C.dim} />
                 </View>
                 <Text
                   style={[s.tabLabel, active && { color: C.accent }]}
@@ -747,5 +759,3 @@ export default function App(): React.ReactElement {
 // ==============================================================================
 
 // ==============================================================================
-
-

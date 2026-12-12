@@ -4,7 +4,6 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Linking,
-  Platform,
   Pressable,
   ScrollView,
   Share,
@@ -20,7 +19,6 @@ import { ACCENTS, C } from '../theme';
 import { s } from '../styles';
 import { dateTime } from '../utils/format';
 import { Dialog, LegalModal, type DialogButton } from '../components/Dialog';
-import { LANGS } from '../i18n';
 import { PRIVACY_TEXT, PRIVACY_TITLE, SUPPORT_EMAIL, TERMS_TEXT, TERMS_TITLE } from '../legal';
 import { openInRuStore } from '../native/rustore';
 import {
@@ -155,15 +153,6 @@ const CHART_HEIGHT_OPTIONS: Array<{ v: Prefs['chartHeight']; label: string }> = 
   { v: 'big', label: 'Крупные' },
 ];
 
-// Chart sections shown as filter chips above the cards
-type SectionKey = 'data' | 'look' | 'update' | 'about';
-const SECTION_CHIPS: Array<{ v: SectionKey | 'all'; label: string }> = [
-  { v: 'all', label: 'Все' },
-  { v: 'data', label: 'Данные' },
-  { v: 'look', label: 'Вид' },
-  { v: 'update', label: 'Обновление' },
-  { v: 'about', label: 'О приложении' },
-];
 
 // Official T-Invest site, opened from "Help"
 export const INVEST_URL = 'https://www.tbank.ru/invest/';
@@ -391,9 +380,6 @@ export const SettingsScreen: React.FC<Props> = ({
       buttons: [{ text: 'Отмена' }, { text: 'Сбросить', destructive: true, onPress: onResetPrefs }],
     });
 
-  // Filter of the cards below: "all" shows every section
-  const [section, setSection] = useState<SectionKey | 'all'>('all');
-  const show = (k: SectionKey) => section === 'all' || section === k;
 
   const handleDonate = () =>
     setDlg({
@@ -475,27 +461,9 @@ ${DONATE_CARD}
         </Pressable>
       </View>
 
-      {/* Язык и защита */}
-      <View style={[s.card, { marginTop: 16 }]}>
-        <Text style={s.sectionTitle}>Язык</Text>
-        <View style={{ flexDirection: 'row', gap: 8 }}>
-          {LANGS.map((l) => (
-            <Pressable
-              key={l.id}
-              onPress={() => onPrefs({ lang: l.id })}
-              style={[s.periodBtn, prefs.lang === l.id && s.periodBtnActive, { flex: 1 }]}
-              accessibilityRole="radio"
-              accessibilityState={{ checked: prefs.lang === l.id }}
-            >
-              <Text style={[s.periodText, prefs.lang === l.id && s.periodTextActive]}>{l.native}</Text>
-            </Pressable>
-          ))}
-        </View>
-        <Text style={{ color: C.dim, fontSize: 12, marginTop: 10, lineHeight: 17 }}>
-          Переводится онбординг и главные подписи. Остальные экраны пока по-русски.
-        </Text>
-      </View>
-
+      {/* Защита. Языка нет — приложение только на русском.
+          Биометрии нет: отпечаток сам по себе токен не открывает, только
+          мешал. Код из 6 цифр — единственный вход. */}
       <View style={[s.card, { marginTop: 12 }]}>
         <Text style={s.sectionTitle}>Защита</Text>
         <SwitchRow
@@ -503,35 +471,11 @@ ${DONATE_CARD}
           value={prefs.lockEnabled}
           onChange={(v) => onPrefs({ lockEnabled: v })}
         />
-        <SwitchRow
-          label="Вход по отпечатку или лицу"
-          value={prefs.biometricEnabled}
-          onChange={(v) => onPrefs({ biometricEnabled: v })}
-        />
         <Text style={{ color: C.dim, fontSize: 12, marginTop: 8, lineHeight: 17 }}>
-          Токен шифруется кодом из 6 цифр. Без кода файл настроек не расшифровать — даже если его скопируют.
-          Отпечаток только ускоряет вход, сам по себе токен не открывает.
+          Токен лежит под ключом телефона, код из 6 цифр — это вход в приложение.
+          Без кода портфель не открыть, даже если скопировать файл настроек.
         </Text>
       </View>
-
-      <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap', marginTop: 14, marginBottom: 2 }}>
-        {SECTION_CHIPS.map((o) => {
-          const on = section === o.v;
-          return (
-            <Pressable
-              key={String(o.v)}
-              onPress={() => setSection(o.v)}
-              style={[s.periodBtn, on && s.periodBtnActive]}
-              accessibilityRole="button"
-            >
-              <Text style={[s.periodText, on && s.periodTextActive]}>{o.label}</Text>
-            </Pressable>
-          );
-        })}
-      </View>
-
-      {show('data') && (
-      <>
       <Text style={s.sectionTitle}>Данные</Text>
       <View style={s.card}>
         <Text style={s.inputLabel}>Период графика по умолчанию</Text>
@@ -635,11 +579,7 @@ ${DONATE_CARD}
           <Text style={s.btnGhostText}>Экспорт портфеля в CSV</Text>
         </Pressable>
       </View>
-      </>
-      )}
 
-      {show('look') && (
-      <>
       <Text style={s.sectionTitle}>Внешний вид</Text>
       <View style={s.card}>
         <Text style={s.inputLabel}>Тема</Text>
@@ -651,13 +591,11 @@ ${DONATE_CARD}
         <View style={s.themeBar}>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.themeRow}>
             {THEME_PRESETS.map((p) => {
-              const active = p.materialYou
-                ? prefs.materialYou
-                : !prefs.materialYou && prefs.accent === p.accent;
+              const active = prefs.accent === p.accent;
               return (
                 <Pressable
                   key={p.id}
-                  onPress={() => onPrefs({ accent: p.accent, materialYou: p.materialYou })}
+                  onPress={() => onPrefs({ accent: p.accent })}
                   style={[s.themeChip, active && { borderColor: C.accent, backgroundColor: C.accentSoft }]}
                 >
                   <Text style={[s.themeChipText, active && { color: C.accent }]}>{p.label}</Text>
@@ -671,11 +609,11 @@ ${DONATE_CARD}
         <Text style={s.inputLabel}>Акцентный цвет</Text>
         <View style={s.swatchRow}>
           {ACCENT_OPTIONS.map((a) => {
-            const active = !prefs.materialYou && prefs.accent === a.v;
+            const active = prefs.accent === a.v;
             return (
               <Pressable
                 key={a.v}
-                onPress={() => onPrefs({ accent: a.v, materialYou: false })}
+                onPress={() => onPrefs({ accent: a.v })}
                 accessibilityLabel={a.label}
                 style={[s.swatchWrap, active && { borderColor: ACCENTS[a.v] }]}
               >
@@ -684,23 +622,6 @@ ${DONATE_CARD}
             );
           })}
         </View>
-
-        {Platform.OS === 'android' && (
-          <>
-            <View style={{ height: 12 }} />
-            <SwitchRow
-              label="Material You: акцент из обоев"
-              value={prefs.materialYou}
-              onChange={(v) => onPrefs({ materialYou: v })}
-            />
-            <Text style={s.hint}>
-              Android 12+. Цвет стекла и акцент берутся из системной палитры и меняются
-              вместе с обоями. Выключи — и будет работать акцент, выбранный выше, на любом
-              телефоне. На Samsung One UI палитра обоев может быть недоступна: тогда
-              останется выбранный акцент, и это не ошибка приложения.
-            </Text>
-          </>
-        )}
 
         <View style={{ height: 12 }} />
         <Text style={s.inputLabel}>Размер текста</Text>
@@ -745,11 +666,6 @@ ${DONATE_CARD}
           </View>
         ))}
       </View>
-      </>
-      )}
-
-      {show('update') && (
-      <>
       <Text style={s.sectionTitle}>Обновление</Text>
       <View style={s.card}>
         <View style={s.infoRow}>
@@ -800,11 +716,7 @@ ${DONATE_CARD}
           <Text style={s.btnGhostText}>Открыть в RuStore</Text>
         </Pressable>
       </View>
-      </>
-      )}
 
-      {show('about') && (
-      <>
       {/* Помощь: инструкция по токену, ссылка на брокера и донат */}
       <Text style={s.sectionTitle}>Помощь</Text>
       <View style={s.card}>
@@ -867,8 +779,6 @@ ${DONATE_CARD}
           <Text style={s.btnGhostText}>Связаться с разработчиком</Text>
         </Pressable>
       </View>
-      </>
-      )}
 
       <Text style={s.footer}>
         Данные предоставляются Т-Инвестициями. Не является инвестиционной рекомендацией.
@@ -899,4 +809,3 @@ ${DONATE_CARD}
 // ==============================================================================
 
 // ==============================================================================
-

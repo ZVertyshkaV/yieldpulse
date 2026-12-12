@@ -83,9 +83,11 @@ type Props = {
   prefs: Prefs;
   /** Смена настроек прямо из аналитики — например, переключатель купонов в календаре */
   onPrefs?: (p: Prefs) => void;
+  /** Открыть карточку бумаги: сюда переходим, если выбрали её на кольце */
+  onOpenPosition?: (p: Position) => void;
 };
 
-export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoading, upcoming, forecast, prefs, onPrefs }) => {
+export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoading, upcoming, forecast, prefs, onPrefs, onOpenPosition }) => {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const donutSize = Math.max(Math.min(width - 48, 220), 140);
@@ -183,6 +185,15 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
   const sliceTotal = slices.reduce((acc, x) => acc + x.value, 0);
   const sel = picked !== null && picked < slices.length ? slices[picked] : null;
 
+  // Какая бумага стоит за сегментом «Позиции»: сегмент — это позиция,
+  // а последний «Прочее» — пачка мелких бумаг, для него карточку не открываем.
+  const slicePositions = useMemo<Array<Position | null>>(() => {
+    if (view !== 'positions') return [];
+    const head = sorted.slice(0, 6);
+    // «Прочее» — не одна бумага, карточку для него не открываем
+    return sorted.length > 6 ? [...head, null] : head;
+  }, [sorted, view]);
+
   // Данные обновились и выбранный сектор исчез — сбрасываем выбор
   useEffect(() => {
     if (picked !== null && picked >= slices.length) setPicked(null);
@@ -234,28 +245,72 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
       {(view === 'positions' || view === 'sectors' || (view === 'income' && income && slices.length > 0)) && (
         <View style={[s.card, s.donutCard, { marginTop: 12 }]}>
           <View style={{ width: donutSize, height: donutSize, alignItems: 'center', justifyContent: 'center' }}>
-            <Donut data={slices} size={donutSize} />
+            <Donut
+              data={slices}
+              size={donutSize}
+              selected={picked}
+              onPress={(i) => {
+                if (i === null) {
+                  setPicked(null);
+                  return;
+                }
+                // Повторный тап по тому же сегменту снимает выбор
+                if (picked === i) {
+                  setPicked(null);
+                  return;
+                }
+                setPicked(i);
+                // На вкладке «Позиции» сегмент — это бумага: сразу открываем её карточку
+                if (view === 'positions' && onOpenPosition) {
+                  const p = slicePositions[i];
+                  if (p) onOpenPosition(p);
+                }
+              }}
+            />
             <View style={{ position: 'absolute', alignItems: 'center', paddingHorizontal: 30 }}>
-              <Text style={{ color: C.dim, fontSize: 12 }} numberOfLines={1}>
-                {sel ? sel.label : view === 'income' ? 'До налога' : 'Всего'}
-              </Text>
-              <Text style={{ color: C.text, fontSize: 16, fontWeight: '600' }} numberOfLines={1} adjustsFontSizeToFit>
-                {hidden ? '•••••' : sel ? money(sel.value, 0, data.currency) : money(sliceTotal, 0, data.currency)}
-              </Text>
-              {sel && sliceTotal > 0 && (
-                <Text style={{ color: C.dim, fontSize: 12 }}>{fmt((sel.value / sliceTotal) * 100, 1)}%</Text>
-              )}
+              {/* Тап в центр кольца снимает выбор */}
+              <Pressable
+                onPress={() => setPicked(null)}
+                style={{ alignItems: 'center' }}
+                accessibilityRole="button"
+                accessibilityLabel={sel ? 'Снять выбор' : 'Распределение портфеля'}
+              >
+                <Text style={{ color: C.dim, fontSize: 12 }} numberOfLines={1}>
+                  {sel ? sel.label : view === 'income' ? 'До налога' : 'Всего'}
+                </Text>
+                <Text style={{ color: C.text, fontSize: 16, fontWeight: '600' }} numberOfLines={1} adjustsFontSizeToFit>
+                  {hidden ? '•••••' : sel ? money(sel.value, 0, data.currency) : money(sliceTotal, 0, data.currency)}
+                </Text>
+                {sel && sliceTotal > 0 && (
+                  <Text style={{ color: C.dim, fontSize: 12 }}>{fmt((sel.value / sliceTotal) * 100, 1)}%</Text>
+                )}
+              </Pressable>
             </View>
           </View>
 
           <View style={s.legend}>
             {slices.map((sl, i) => (
-              <Pressable key={`${sl.label}-${i}`} style={s.legendRow} onPress={() => setPicked(picked === i ? null : i)}>
+              <Pressable
+                key={`${sl.label}-${i}`}
+                // Выбранная строка подсвечивается фоном, а не только цветом текста
+                style={[s.legendRow, picked === i && { backgroundColor: C.accentSoft, borderRadius: 10 }]}
+                onPress={() => {
+                  if (picked === i) {
+                    setPicked(null);
+                    return;
+                  }
+                  setPicked(i);
+                  if (view === 'positions' && onOpenPosition) {
+                    const p = slicePositions[i];
+                    if (p) onOpenPosition(p);
+                  }
+                }}
+              >
                 <View style={[s.dot, { backgroundColor: sl.color }]} />
                 <Text style={[s.legendLabel, picked === i && { color: C.accent }]} numberOfLines={1}>
                   {sl.label}
                 </Text>
-                <Text style={s.legendValue}>
+                <Text style={[s.legendValue, picked === i && { color: C.text }]}>
                   {hidden ? '•••••' : money(sl.value, 0, data.currency)} · {sliceTotal > 0 ? fmt((sl.value / sliceTotal) * 100, 1) : '0'}%
                 </Text>
               </Pressable>
@@ -369,4 +424,3 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
 // ==============================================================================
 
 // ==============================================================================
-

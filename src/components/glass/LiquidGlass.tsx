@@ -180,8 +180,10 @@ export const LiquidGlass: React.FC<LiquidGlassProps> = ({
           <LinearGradient
             pointerEvents="none"
             colors={[
-              withAlpha(tint, 0.3 + 0.18 * clamp01(intensity)),
-              withAlpha(highlight, 0.1),
+              // Белёсая дымка сверху делала серый текст нечитаемым: градиент
+              // теперь тёмный и почти ровный, блик остался только на кромке.
+              withAlpha(tint, 0.16 + 0.1 * clamp01(intensity)),
+              withAlpha(tint, 0.1),
               withAlpha(tint, 0.06),
             ]}
             locations={[0, 0.46, 1]}
@@ -192,7 +194,7 @@ export const LiquidGlass: React.FC<LiquidGlassProps> = ({
           {/* Тонкий верхний блик: имитирует отражение на кромке стекла */}
           <View
             pointerEvents="none"
-            style={[styles.topSheen, { backgroundColor: withAlpha(highlight, 0.09) }]}
+            style={[styles.topSheen, { backgroundColor: withAlpha(highlight, 0.04) }]}
           />
         </>
       )}

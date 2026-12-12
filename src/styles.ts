@@ -358,14 +358,19 @@ const build = () => StyleSheet.create({
   },
 
   tabSafe: { backgroundColor: C.card, borderTopWidth: 1, borderTopColor: C.line },
-  tabBar: { flexDirection: 'row', paddingTop: 6, paddingBottom: 4 },
+  // Ряд из четырёх равных колонок: flex:1 у каждого пункта делит ширину поровну,
+  // поэтому подписи не съезжают относительно своих иконок.
+  tabBar: { flexDirection: 'row', paddingTop: 6, paddingBottom: 4, alignItems: 'stretch' },
   // Кнопка нижней навигации должна быть не меньше 44×44 в высоту.
-  tabItem: { flex: 1, height: 58, alignItems: 'center', justifyContent: 'center' },
+  // Одинаковый зазор «иконка → подпись» у всех вкладок и строгая вертикальная ось
+  tabItem: { flex: 1, height: 58, alignItems: 'center', justifyContent: 'center', gap: 4 },
   // Иконка в одной и той же коробке, чтобы разные глифы не меняли размер кнопки
   tabIcon: { width: 28, height: 24, lineHeight: 24, fontSize: 18, textAlign: 'center', textAlignVertical: 'center', color: C.dim },
   // Иконка вкладки: та же коробка 28×24, что и у глифа, чтобы ряд не сдвигался
-  tabIconBox: { width: 28, height: 24, alignItems: 'center', justifyContent: 'center' },
-  tabLabel: { fontSize: 12, color: C.dim, fontWeight: '600' },
+  // Жёсткий квадратный бокс 24×24 под каждую иконку: глифы разной формы
+  // (мишень круглее, шестерёнка крупнее) больше не меняют высоту пункта
+  tabIconBox: { width: 24, height: 24, alignItems: 'center', justifyContent: 'center' },
+  tabLabel: { fontSize: 11, color: C.dim, fontWeight: '600', textAlign: 'center' },
 });
 
 const base = build();

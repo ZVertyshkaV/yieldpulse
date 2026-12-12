@@ -26,6 +26,8 @@ import { DISCLAIMER_SHORT } from '../legal';
 const PERIODS = PERIOD_LIST;
 
 // Валюты, в которых можно показать стоимость портфеля. Рубли — основная.
+// Порядок ровно такой: ₽ → $ → € → ¥ → снова ₽. Раньше было ₽ → $ → ₽ → ¥:
+// нажатие два раза подряд «возвращало» рубль и выглядело как поломка.
 const CURRENCIES = ['RUB', 'USD', 'EUR', 'CNY'] as const;
 type ViewCurrency = (typeof CURRENCIES)[number];
 
@@ -37,10 +39,22 @@ const PositionRow: React.FC<{
   share: number;
   currency: string;
   hidden: boolean;
-}> = ({ item, share, currency, hidden }) => {
+  /** Пересчёт суммы из рублей в валюту просмотра; null — курс не пришёл */
+  convert?: (rub: number) => number | null;
+  /** Валюта просмотра: нужна, чтобы подписи в строке были в той же валюте */
+  viewCurrency?: string;
+}> = ({ item, share, currency, hidden, convert, viewCurrency }) => {
   const up = item.yieldProfit >= 0;
   const digits = item.quantity % 1 === 0 ? 0 : 2;
   const cur = item.currency || currency;
+  const out = viewCurrency || currency;
+  // Стоимость и прибыль позиции переводим в валюту просмотра.
+  // Цену за штуку оставляем в валюте бумаги: $150 за акцию — так её и продают.
+  const conv = (rub: number, d: number): string => {
+    if (!convert || out === 'RUB') return money(rub, d, out);
+    const v = convert(rub);
+    return v === null ? money(rub, d, 'RUB') : money(v, d, out);
+  };
 
   return (
     <View style={[s.row, item.blocked && { opacity: 0.6 }]}>
@@ -63,10 +77,10 @@ const PositionRow: React.FC<{
         </View>
 
         <View style={s.rowRight}>
-          <Text style={s.rowValue}>{hidden ? '•••••' : item.fxMissing ? '—' : money(item.totalValue, 0, currency)}</Text>
+          <Text style={s.rowValue}>{hidden ? '•••••' : item.fxMissing ? '—' : conv(item.totalValue, 0)}</Text>
           <Text style={[s.rowDelta, { color: up ? C.green : C.red }]} numberOfLines={1}>
             {up ? '+' : ''}
-            {hidden ? '•••••' : item.fxMissing ? 'курс?' : money(item.yieldProfit, 0, currency)} · {signedPct(item.yieldPercent)}
+            {hidden ? '•••••' : item.fxMissing ? 'курс?' : conv(item.yieldProfit, 0)} · {signedPct(item.yieldPercent)}
           </Text>
         </View>
       </View>
@@ -105,6 +119,10 @@ type Props = {
   needsLoad: boolean;
   onRefresh: () => void;
   onReconnect: () => void;
+  /** Позиция, которую надо открыть сразу (переход из аналитики по кольцу) */
+  openPosition?: Position | null;
+  /** Вызывается, когда переход выполнен и App может его сбросить */
+  onOpenPositionHandled?: () => void;
 };
 
 export const PortfolioScreen: React.FC<Props> = ({
@@ -124,11 +142,21 @@ export const PortfolioScreen: React.FC<Props> = ({
   needsLoad,
   onRefresh,
   onReconnect,
+  openPosition = null,
+  onOpenPositionHandled,
 }) => {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const chartWidth = Math.max(width - 64, 100);
   const [selected, setSelected] = useState<Position | null>(null);
+
+  // Переход из аналитики: открываем карточку выбранной бумаги и просим App
+  // сбросить «заказ», чтобы он не сработал повторно при возврате на вкладку
+  useEffect(() => {
+    if (!openPosition) return;
+    setSelected(openPosition);
+    onOpenPositionHandled?.();
+  }, [openPosition, onOpenPositionHandled]);
   // Поиск хранится только на экране: не сохраняется в настройках и не пишет на диск при каждой букве
   const [query, setQuery] = useState('');
   const showBlockedFilter = prefs.showBlocked;
@@ -253,8 +281,6 @@ export const PortfolioScreen: React.FC<Props> = ({
           <Text style={s.demoText}>Нет сети · показан последний сохранённый портфель</Text>
         </View>
       )}
-      <Text style={s.footer}>{DISCLAIMER_SHORT}</Text>
-
       <Text style={s.label}>Стоимость портфеля</Text>
       <Pressable onPress={cycleCurrency} accessibilityRole="button" accessibilityLabel="Сменить валюту стоимости">
         <Text
@@ -284,7 +310,14 @@ export const PortfolioScreen: React.FC<Props> = ({
         <Pill value={data.yieldPercent} />
         <Text style={[s.heroProfit, { color: up ? C.green : C.red }]} numberOfLines={1}>
           {up ? '+' : ''}
-          {prefs.hideBalances ? '•••••' : money(data.totalYield, 2, data.currency)} · всего, с покупки
+          {prefs.hideBalances
+            ? '•••••'
+            : (() => {
+                const v = inView(data.totalYield);
+                if (v === null) return money(data.totalYield, 2, 'RUB');
+                return money(v, 2, viewCurrency);
+              })()}{' '}
+          · всего, с покупки
         </Text>
       </View>
 
@@ -387,6 +420,8 @@ export const PortfolioScreen: React.FC<Props> = ({
               share={data.totalValue > 0 ? p.totalValue / data.totalValue : 0}
               currency={data.currency}
               hidden={prefs.hideBalances}
+              convert={inView}
+              viewCurrency={viewCurrency}
             />
           </Pressable>
         ))}
@@ -419,6 +454,10 @@ export const PortfolioScreen: React.FC<Props> = ({
           onHiddenBaseChange={(ids) => onPrefs({ cryptoHiddenBase: ids })}
         />
       )}
+
+      {/* Справочные данные — внизу экрана, как на вкладке «Цель»:
+          вверху эта подпись мешала смотреть на цифры */}
+      <Text style={s.footer}>{DISCLAIMER_SHORT}</Text>
     </ScrollView>
   );
 };

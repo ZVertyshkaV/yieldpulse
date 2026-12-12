@@ -229,38 +229,77 @@ export const CandleChart: React.FC<{
   );
 };
 
-// Кольцевая диаграмма распределения
-export const Donut: React.FC<{ data: Slice[]; size: number }> = ({ data, size }) => {
+// Кольцевая диаграмма распределения.
+// selected — индекс выбранного сегмента (или null): он выдвигается наружу и
+// становится толще, остальные тускнеют до 40%. Тап по кольцу отдаёт индекс
+// сегмента в onPress, тап в центр — null (снять выбор).
+export const Donut: React.FC<{
+  data: Slice[];
+  size: number;
+  selected?: number | null;
+  onPress?: (index: number | null) => void;
+}> = ({ data, size, selected = null, onPress }) => {
   const stroke = 18;
-  const r = Math.max((size - stroke) / 2, 1);
+  const strokeSel = 24;
+  const r = Math.max((size - strokeSel - 6) / 2, 1);
   const circumference = 2 * Math.PI * r;
   const visible = data.filter((d) => d.value > 0);
   const total = visible.reduce((acc, d) => acc + d.value, 0);
+  // Тот же индекс, что и в data: фильтр value>0 сдвигал бы позиции
+  const withIndex = data.map((d, i) => ({ d, i })).filter((x) => x.d.value > 0);
 
   let offset = 0;
+  const spans = withIndex.map(({ d, i }) => {
+    const dash = (d.value / total) * circumference;
+    const span = { d, i, dash, start: offset };
+    offset += dash;
+    return span;
+  });
+
+  // Тап по кольцу → ближайший сегмент. Центр кольца снимает выбор.
+  const handlePress = (e: { nativeEvent: { locationX: number; locationY: number } }) => {
+    if (!onPress) return;
+    const x = e.nativeEvent.locationX - size / 2;
+    const y = e.nativeEvent.locationY - size / 2;
+    const dist = Math.sqrt(x * x + y * y);
+    // Внутри полости кольца — сброс выбора
+    if (dist < r - strokeSel / 2 - 2) {
+      onPress(null);
+      return;
+    }
+    if (total <= 0) return;
+    // Угол от верхней точки по часовой стрелке, как рисуются дуги
+    let ang = Math.atan2(x, -y);
+    if (ang < 0) ang += 2 * Math.PI;
+    const pos = (ang / (2 * Math.PI)) * circumference;
+    const hit = spans.find((s) => pos >= s.start && pos < s.start + s.dash) ?? spans[spans.length - 1];
+    if (hit) onPress(hit.i);
+  };
 
   return (
-    <Svg width={size} height={size}>
+    <Svg width={size} height={size} onPress={onPress ? handlePress : undefined}>
       <Circle cx={size / 2} cy={size / 2} r={r} stroke={C.card2} strokeWidth={stroke} fill="none" />
       {total > 0 &&
-        visible.map((d, i) => {
-          const dash = (d.value / total) * circumference;
-          const el = (
+        spans.map(({ d, i, dash }) => {
+          const isSel = selected === i;
+          const dimmed = selected !== null && !isSel;
+          return (
             <Circle
               key={`${d.label}-${i}`}
               cx={size / 2}
               cy={size / 2}
-              r={r}
+              // Выбранный сегмент чуть выдвигается наружу и толще остальных
+              r={isSel ? r + 3 : r}
               stroke={d.color}
-              strokeWidth={stroke}
+              strokeWidth={isSel ? strokeSel : stroke}
               fill="none"
               strokeDasharray={`${Math.max(dash - 2, 0.5)} ${circumference}`}
-              strokeDashoffset={-offset}
+              strokeDashoffset={-spans.find((s) => s.i === i)!.start}
+              opacity={dimmed ? 0.4 : 1}
+              strokeLinecap="butt"
               transform={`rotate(-90 ${size / 2} ${size / 2})`}
             />
           );
-          offset += dash;
-          return el;
         })}
     </Svg>
   );
