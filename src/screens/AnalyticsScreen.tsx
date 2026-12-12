@@ -9,6 +9,7 @@ import type { Portfolio, Position, Prefs, Slice } from '../types';
 import { C, PALETTE } from '../theme';
 import { fmt, money, signedPct } from '../utils/format';
 import { Donut } from '../components/ui';
+import { DividendTable } from '../components/DividendTable';
 import { PayoutCalendar } from '../components/PayoutCalendar';
 import { IncomeChart } from '../components/IncomeChart';
 import { LiquidGlass } from '../components/glass/LiquidGlass';
@@ -115,6 +116,7 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
       perShare: d.perShare,
       currency: d.currency,
       quantity: d.quantity,
+      kind: d.kind,
       isForecast: false,
     }));
     const forecastRows = (prefs.forecastEnabled ? forecast : []).map((f) => ({
@@ -126,6 +128,7 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
       perShare: f.perShare,
       currency: f.currency,
       quantity: f.quantity,
+      kind: (prefs.calendarShowCoupons ? 'coupon' : 'dividend') as 'dividend' | 'coupon',
       isForecast: true,
     }));
     return [...declaredRows, ...forecastRows].sort((a, b) => a.t - b.t);
@@ -312,17 +315,28 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
               <Text style={s.emptyHint}>Календарь доступен после подключения токена</Text>
             </View>
           ) : (
-            <PayoutCalendar
-              rows={calendarRows}
-              yearTotals={yearTotals}
-              months={income?.months ?? null}
-              portfolioValue={data.totalValue}
-              currency="RUB"
-              hidden={hidden}
-              showCoupons={prefs.calendarShowCoupons}
-              onToggleCoupons={onPrefs ? () => onPrefs({ ...prefs, calendarShowCoupons: !prefs.calendarShowCoupons }) : undefined}
-              soonDays={prefs.calendarSoonDays}
-            />
+            <>
+              <PayoutCalendar
+                rows={calendarRows}
+                yearTotals={yearTotals}
+                months={income?.months ?? null}
+                portfolioValue={data.totalValue}
+                currency="RUB"
+                hidden={hidden}
+                showCoupons={prefs.calendarShowCoupons}
+                onToggleCoupons={onPrefs ? () => onPrefs({ ...prefs, calendarShowCoupons: !prefs.calendarShowCoupons }) : undefined}
+                soonDays={prefs.calendarSoonDays}
+              />
+              <View style={s.sectionHead}>
+                <Text style={s.sectionTitle}>Таблица выплат</Text>
+              </View>
+              <DividendTable
+                rows={calendarRows ?? []}
+                hidden={hidden}
+                showCoupons={prefs.calendarShowCoupons}
+                currency="RUB"
+              />
+            </>
           )}
         </View>
       )}

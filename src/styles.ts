@@ -309,6 +309,7 @@ const build = () => StyleSheet.create({
   },
   tableCell: { color: C.text, fontSize: 13, fontWeight: '600' },
   tableCellDim: { color: C.dim, fontSize: 13 },
+  tableKind: { color: C.dim, fontSize: 10, marginTop: 1 },
   eye: { color: C.accent, fontSize: 12, fontWeight: '600' },
   input: {
     minHeight: 48,

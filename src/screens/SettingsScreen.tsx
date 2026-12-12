@@ -21,9 +21,8 @@ import { s } from '../styles';
 import { dateTime } from '../utils/format';
 import { Dialog, LegalModal, type DialogButton } from '../components/Dialog';
 import { LANGS } from '../i18n';
-import { FeedbackCard } from '../components/Feedback';
-import { isReviewAvailable, openInRuStore, requestReview, REVIEW_SILENT } from '../native/rustore';
 import { PRIVACY_TEXT, PRIVACY_TITLE, SUPPORT_EMAIL, TERMS_TEXT, TERMS_TITLE } from '../legal';
+import { openInRuStore } from '../native/rustore';
 import {
   APK_URL,
   checkForUpdate,
@@ -330,22 +329,6 @@ export const SettingsScreen: React.FC<Props> = ({
           { text: 'Закрыть' },
           { text: 'Сайт RuStore', onPress: () => void Linking.openURL('https://www.rustore.ru/') },
         ],
-      });
-    });
-  }, []);
-
-  // RuStore Review: системную форму показывает сам магазин.
-  // Ограничение «раз в сутки» и «уже оценил» — не ошибка, молчим о них.
-  const onReviewPress = useCallback(() => {
-    void requestReview().then((res) => {
-      if (res.ok) return;
-      if (REVIEW_SILENT.has(res.code)) return;
-      setDlg({
-        title: 'Не удалось открыть оценку',
-        message: isReviewAvailable()
-          ? res.message
-          : 'Форма оценки есть только в сборке из RuStore — в этой версии её нет.',
-        buttons: [{ text: 'Понятно' }],
       });
     });
   }, []);
@@ -821,17 +804,6 @@ ${DONATE_CARD}
 
       {show('about') && (
       <>
-      {/* Отзыв: системная форма RuStore. Без кнопки «оценить» — RuStore это запрещает */}
-      <Text style={s.sectionTitle}>Отзыв</Text>
-      <View style={s.card}>
-        <Text style={s.description}>
-          Оценка и отзыв открываются в форме RuStore. Она показывается не чаще раза в сутки,
-          а уже оставленный отзыв повторно не появится.
-        </Text>
-        <Pressable style={[s.btn, s.btnGhost]} onPress={onReviewPress}>
-          <Text style={s.btnGhostText}>Оценить в RuStore</Text>
-        </Pressable>
-      </View>
       {/* Помощь: инструкция по токену, ссылка на брокера и донат */}
       <Text style={s.sectionTitle}>Помощь</Text>
       <View style={s.card}>
@@ -848,9 +820,6 @@ ${DONATE_CARD}
           <Text style={s.btnGhostText}>Поддержать разработчика</Text>
         </Pressable>
       </View>
-
-      <Text style={s.sectionTitle}>Отзыв</Text>
-      <FeedbackCard />
 
       <Text style={s.sectionTitle}>О приложении</Text>
       <View style={s.card}>

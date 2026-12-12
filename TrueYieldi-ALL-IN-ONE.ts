@@ -2695,6 +2695,7 @@ const build = () => StyleSheet.create({
   },
   tableCell: { color: C.text, fontSize: 13, fontWeight: '600' },
   tableCellDim: { color: C.dim, fontSize: 13 },
+  tableKind: { color: C.dim, fontSize: 10, marginTop: 1 },
   eye: { color: C.accent, fontSize: 12, fontWeight: '600' },
   input: {
     minHeight: 48,
@@ -3668,6 +3669,7 @@ import type { Portfolio, Position, Prefs, Slice } from '../types';
 import { C, PALETTE } from '../theme';
 import { fmt, money, signedPct } from '../utils/format';
 import { Donut } from '../components/ui';
+import { DividendTable } from '../components/DividendTable';
 import { PayoutCalendar } from '../components/PayoutCalendar';
 import { IncomeChart } from '../components/IncomeChart';
 import { LiquidGlass } from '../components/glass/LiquidGlass';
@@ -3774,6 +3776,7 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
       perShare: d.perShare,
       currency: d.currency,
       quantity: d.quantity,
+      kind: d.kind,
       isForecast: false,
     }));
     const forecastRows = (prefs.forecastEnabled ? forecast : []).map((f) => ({
@@ -3785,6 +3788,7 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
       perShare: f.perShare,
       currency: f.currency,
       quantity: f.quantity,
+      kind: (prefs.calendarShowCoupons ? 'coupon' : 'dividend') as 'dividend' | 'coupon',
       isForecast: true,
     }));
     return [...declaredRows, ...forecastRows].sort((a, b) => a.t - b.t);
@@ -3971,17 +3975,28 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
               <Text style={s.emptyHint}>Календарь доступен после подключения токена</Text>
             </View>
           ) : (
-            <PayoutCalendar
-              rows={calendarRows}
-              yearTotals={yearTotals}
-              months={income?.months ?? null}
-              portfolioValue={data.totalValue}
-              currency="RUB"
-              hidden={hidden}
-              showCoupons={prefs.calendarShowCoupons}
-              onToggleCoupons={onPrefs ? () => onPrefs({ ...prefs, calendarShowCoupons: !prefs.calendarShowCoupons }) : undefined}
-              soonDays={prefs.calendarSoonDays}
-            />
+            <>
+              <PayoutCalendar
+                rows={calendarRows}
+                yearTotals={yearTotals}
+                months={income?.months ?? null}
+                portfolioValue={data.totalValue}
+                currency="RUB"
+                hidden={hidden}
+                showCoupons={prefs.calendarShowCoupons}
+                onToggleCoupons={onPrefs ? () => onPrefs({ ...prefs, calendarShowCoupons: !prefs.calendarShowCoupons }) : undefined}
+                soonDays={prefs.calendarSoonDays}
+              />
+              <View style={s.sectionHead}>
+                <Text style={s.sectionTitle}>Таблица выплат</Text>
+              </View>
+              <DividendTable
+                rows={calendarRows ?? []}
+                hidden={hidden}
+                showCoupons={prefs.calendarShowCoupons}
+                currency="RUB"
+              />
+            </>
           )}
         </View>
       )}
@@ -4041,9 +4056,8 @@ import { s } from '../styles';
 import { dateTime } from '../utils/format';
 import { Dialog, LegalModal, type DialogButton } from '../components/Dialog';
 import { LANGS } from '../i18n';
-import { FeedbackCard } from '../components/Feedback';
-import { isReviewAvailable, openInRuStore, requestReview, REVIEW_SILENT } from '../native/rustore';
 import { PRIVACY_TEXT, PRIVACY_TITLE, SUPPORT_EMAIL, TERMS_TEXT, TERMS_TITLE } from '../legal';
+import { openInRuStore } from '../native/rustore';
 import {
   APK_URL,
   checkForUpdate,
@@ -4350,22 +4364,6 @@ export const SettingsScreen: React.FC<Props> = ({
           { text: 'Закрыть' },
           { text: 'Сайт RuStore', onPress: () => void Linking.openURL('https://www.rustore.ru/') },
         ],
-      });
-    });
-  }, []);
-
-  // RuStore Review: системную форму показывает сам магазин.
-  // Ограничение «раз в сутки» и «уже оценил» — не ошибка, молчим о них.
-  const onReviewPress = useCallback(() => {
-    void requestReview().then((res) => {
-      if (res.ok) return;
-      if (REVIEW_SILENT.has(res.code)) return;
-      setDlg({
-        title: 'Не удалось открыть оценку',
-        message: isReviewAvailable()
-          ? res.message
-          : 'Форма оценки есть только в сборке из RuStore — в этой версии её нет.',
-        buttons: [{ text: 'Понятно' }],
       });
     });
   }, []);
@@ -4841,17 +4839,6 @@ ${DONATE_CARD}
 
       {show('about') && (
       <>
-      {/* Отзыв: системная форма RuStore. Без кнопки «оценить» — RuStore это запрещает */}
-      <Text style={s.sectionTitle}>Отзыв</Text>
-      <View style={s.card}>
-        <Text style={s.description}>
-          Оценка и отзыв открываются в форме RuStore. Она показывается не чаще раза в сутки,
-          а уже оставленный отзыв повторно не появится.
-        </Text>
-        <Pressable style={[s.btn, s.btnGhost]} onPress={onReviewPress}>
-          <Text style={s.btnGhostText}>Оценить в RuStore</Text>
-        </Pressable>
-      </View>
       {/* Помощь: инструкция по токену, ссылка на брокера и донат */}
       <Text style={s.sectionTitle}>Помощь</Text>
       <View style={s.card}>
@@ -4868,9 +4855,6 @@ ${DONATE_CARD}
           <Text style={s.btnGhostText}>Поддержать разработчика</Text>
         </Pressable>
       </View>
-
-      <Text style={s.sectionTitle}>Отзыв</Text>
-      <FeedbackCard />
 
       <Text style={s.sectionTitle}>О приложении</Text>
       <View style={s.card}>

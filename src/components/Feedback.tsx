@@ -123,7 +123,7 @@ export const FeedbackCard: React.FC = () => {
             ))}
           </View>
         )}
-        <Text style={s.hint}>Отправлено {dateTime(saved.at)}. Хранится только на устройстве.</Text>
+        <Text style={s.hint}>Сохранено {dateTime(saved.at)}</Text>
         <Pressable style={[s.btn, s.btnGhost]} onPress={startEdit}>
           <Text style={s.btnGhostText}>Изменить отзыв</Text>
         </Pressable>

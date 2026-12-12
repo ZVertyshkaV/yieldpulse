@@ -117,10 +117,11 @@ export const LiquidGlass: React.FC<LiquidGlassProps> = ({
   }
 
   const useNative = enableNative && supportsAgsLiquidGlass();
-  // Нативный AGSL-шейдер умеет «стекло» сам. Если он недоступен (старая
-  // Android, expo-go, сборка без модуля) — дорисовываем BlurView поверх.
-  // Раньше здесь стояло `!useNative`, и на Android 13+ карточки оставались
-  // просто полупрозрачной плашкой без размытия — «мутное стекло».
+  // Нативный AGSL-шейдер — это НЕ размытие, а цветной градиент с рамкой:
+  // фон под карточкой он не трогает, поэтому карточка читается как ровная
+  // мутная плашка. Настоящее размытие даёт только BlurView, и он нужен
+  // всегда, когда подложка доступна. Раньше здесь стояло `!useNative`,
+  // из-за чего на Android 13+ размытия не было вообще.
   const useAndroidBlur = Platform.OS === 'android' && androidApi() >= 31 && Boolean(glass.target) && targetReady;
   const useIosBlur = Platform.OS === 'ios' && !useNative;
 
@@ -131,7 +132,8 @@ export const LiquidGlass: React.FC<LiquidGlassProps> = ({
         styles.base,
         {
           borderRadius: radius,
-          backgroundColor: fallbackColor ?? withAlpha(tint, 0.1),
+          // Заливка тоньше: чем плотнее цвет, тем меньше видно размытие под ним
+          backgroundColor: fallbackColor ?? withAlpha(tint, 0.05),
           borderColor: edge,
           borderWidth,
         },
