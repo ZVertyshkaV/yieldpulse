@@ -6991,19 +6991,27 @@ export const Dialog: React.FC<{
   buttons: DialogButton[];
   onClose: () => void;
 }> = ({ visible, title, message, buttons, onClose }) => (
-  <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-    <Pressable
-      style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.55)', justifyContent: 'center', padding: 24 }}
-      onPress={onClose}
-    >
+  <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
+    {/* Затемняющая подложка — отдельный слой, а не стиль на Pressable:
+        на Android фон с прозрачностью у тач-контейнера иногда не отрисовывается,
+        и диалог повисал прозрачным поверх экрана. */}
+    <View style={{ flex: 1, justifyContent: 'center', padding: 24 }}>
       <Pressable
-        onPress={() => undefined}
+        style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'rgba(0,0,0,0.62)' }}
+        onPress={onClose}
+      />
+      <View
         style={{
           backgroundColor: C.card,
           borderRadius: 18,
           padding: 18,
           borderWidth: 1,
           borderColor: C.line,
+          elevation: 12,
+          shadowColor: '#000',
+          shadowOpacity: 0.45,
+          shadowRadius: 18,
+          shadowOffset: { width: 0, height: 8 },
         }}
       >
         <Text style={{ color: C.text, fontSize: 17, fontWeight: '600', marginBottom: 6 }}>{title}</Text>
@@ -7028,8 +7036,8 @@ export const Dialog: React.FC<{
             </Pressable>
           ))}
         </View>
-      </Pressable>
-    </Pressable>
+      </View>
+    </View>
   </Modal>
 );
 
