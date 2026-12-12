@@ -71,11 +71,13 @@ export const LockScreen: React.FC<Props> = ({ lang, onUnlock, biometricEnabled, 
       if (!ok) {
         setError(ru ? 'Неверный код' : 'Wrong code');
         setPin('');
+        setBusy(false);
       }
+      // При успехе экран размонтируется родителем — busy не сбрасываем,
+      // иначе на кадр мелькнёт пустой ввод.
     } catch {
       setError(ru ? 'Не удалось открыть' : 'Could not unlock');
       setPin('');
-    } finally {
       setBusy(false);
     }
   };

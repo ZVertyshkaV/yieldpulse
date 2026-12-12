@@ -403,8 +403,15 @@ const Root: React.FC = () => {
         setLocked(false);
         setLockAttempts(0);
         setDemo(false);
-        // Загружаем портфель уже с расшифрованным токеном
-        void load(plain, { silent: true });
+        // Загружаем портфель уже с расшифрованным токеном. Экран загрузки
+        // включаем сами: без этого после кода висел старый пустой экран.
+        setLoading(true);
+        setError(null);
+        try {
+          await load(plain, { force: true });
+        } finally {
+          setLoading(false);
+        }
         return true;
       } catch {
         setLockAttempts((n) => n + 1);
@@ -452,7 +459,14 @@ const Root: React.FC = () => {
         lockEnabled: r.token !== '',
       });
       setLocked(false);
-      if (r.token) await load(r.token, { force: true });
+      // Пока грузим портфель — экран загрузки, а не пустой экран
+      setLoading(true);
+      setError(null);
+      try {
+        if (r.token) await load(r.token, { force: true });
+      } finally {
+        setLoading(false);
+      }
     },
     [load],
   );

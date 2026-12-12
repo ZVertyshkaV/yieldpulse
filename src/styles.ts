@@ -251,6 +251,22 @@ const build = () => StyleSheet.create({
     marginBottom: 7,
   },
   inputLabel: { color: C.dim, fontSize: 12 },
+
+  // Готовые темы: сетка плиток с цветной точкой
+  presetGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  preset: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    paddingVertical: 8,
+    paddingHorizontal: 11,
+    borderRadius: 11,
+    borderWidth: 1,
+    borderColor: C.line,
+    backgroundColor: C.card2,
+  },
+  presetDot: { width: 12, height: 12, borderRadius: 6 },
+  presetLabel: { color: C.text, fontSize: 13, fontWeight: '600' },
   eye: { color: C.accent, fontSize: 12, fontWeight: '600' },
   input: {
     minHeight: 48,

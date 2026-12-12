@@ -171,7 +171,13 @@ export type AccentKey =
   | 'red'
   | 'orange'
   | 'teal'
-  | 'pink';
+  | 'pink'
+  | 'lime'
+  | 'indigo'
+  | 'cyan'
+  | 'magenta'
+  | 'brown'
+  | 'steel';
 export type TextSize = 'small' | 'normal' | 'large';
 
 // Сортировка списка позиций
@@ -310,6 +316,12 @@ export const ACCENTS: Record<string, string> = {
   orange: '#F0913D',
   teal: '#2FBFB0',
   pink: '#E879A6',
+  lime: '#9BD14B',
+  indigo: '#6C7BFF',
+  cyan: '#3FC6E8',
+  magenta: '#E055B8',
+  brown: '#A9764E',
+  steel: '#8FA0B5',
 };
 
 // #RGB / #RRGGBB -> rgba(...). Нужен стеклу, бейджам и градиентам,
@@ -841,7 +853,10 @@ export const DEFAULT_PREFS: Prefs = {
 
 // Валидаторы для полей нового формата — чтобы старые сохранения не ломали типы
 const VALID_THEMES = ['dark', 'light', 'system', 'glass'] as const;
-const VALID_ACCENTS = ['gold', 'amber', 'copper', 'green', 'blue', 'purple', 'red', 'orange', 'teal', 'pink'] as const;
+const VALID_ACCENTS = [
+  'gold', 'amber', 'copper', 'green', 'blue', 'purple', 'red', 'orange', 'teal', 'pink',
+  'lime', 'indigo', 'cyan', 'magenta', 'brown', 'steel',
+] as const;
 const VALID_TEXT_SIZES = ['small', 'normal', 'large'] as const;
 const VALID_SORT = ['value', 'yield', 'name', 'type'] as const;
 const VALID_PROFIT_FILTER = ['all', 'profit', 'loss'] as const;
@@ -2622,6 +2637,22 @@ const build = () => StyleSheet.create({
     marginBottom: 7,
   },
   inputLabel: { color: C.dim, fontSize: 12 },
+
+  // Готовые темы: сетка плиток с цветной точкой
+  presetGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  preset: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    paddingVertical: 8,
+    paddingHorizontal: 11,
+    borderRadius: 11,
+    borderWidth: 1,
+    borderColor: C.line,
+    backgroundColor: C.card2,
+  },
+  presetDot: { width: 12, height: 12, borderRadius: 6 },
+  presetLabel: { color: C.text, fontSize: 13, fontWeight: '600' },
   eye: { color: C.accent, fontSize: 12, fontWeight: '600' },
   input: {
     minHeight: 48,
@@ -3963,7 +3994,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { PERIOD_LIST, periodLabel, type AccentKey, type ChartPeriod, type Prefs, type Tab, type TextSize, type ThemeMode } from '../types';
-import { C } from '../theme';
+import { ACCENTS, C } from '../theme';
 import { s } from '../styles';
 import { dateTime } from '../utils/format';
 import { Dialog, LegalModal, type DialogButton } from '../components/Dialog';
@@ -4161,6 +4192,25 @@ const ACCENT_OPTIONS: Array<{ v: AccentKey; label: string }> = [
   { v: 'orange', label: 'Оранжевый' },
   { v: 'teal', label: 'Бирюзовый' },
   { v: 'pink', label: 'Розовый' },
+  { v: 'lime', label: 'Лаймовый' },
+  { v: 'indigo', label: 'Индиго' },
+  { v: 'cyan', label: 'Голубой' },
+  { v: 'magenta', label: 'Маджента' },
+  { v: 'brown', label: 'Коричневый' },
+  { v: 'steel', label: 'Стальной' },
+];
+
+// Готовые палитры-наборы: применяются одним нажатием.
+// materialYou — «из обоев», остальные переключают и акцент, и стиль стекла.
+const THEME_PRESETS: Array<{ id: string; label: string; accent: AccentKey; materialYou: boolean }> = [
+  { id: 'oboi', label: 'Из обоев', accent: 'gold', materialYou: true },
+  { id: 'zoloto', label: 'Золото', accent: 'gold', materialYou: false },
+  { id: 'grafit', label: 'Графит', accent: 'steel', materialYou: false },
+  { id: 'more', label: 'Море', accent: 'teal', materialYou: false },
+  { id: 'noch', label: 'Ночь', accent: 'indigo', materialYou: false },
+  { id: 'yagoda', label: 'Ягода', accent: 'magenta', materialYou: false },
+  { id: 'les', label: 'Лес', accent: 'green', materialYou: false },
+  { id: 'zakat', label: 'Закат', accent: 'orange', materialYou: false },
 ];
 
 const TEXT_OPTIONS: Array<{ v: TextSize; label: string }> = [
@@ -4594,6 +4644,29 @@ ${DONATE_CARD}
         <Text style={s.inputLabel}>Акцентный цвет</Text>
         <Chips options={ACCENT_OPTIONS} value={prefs.accent} onChange={(v) => onPrefs({ accent: v })} />
 
+        <View style={{ height: 12 }} />
+        <Text style={s.inputLabel}>Готовая тема</Text>
+        <View style={s.presetGrid}>
+          {THEME_PRESETS.map((p) => {
+            const active = p.materialYou
+              ? prefs.materialYou
+              : !prefs.materialYou && prefs.accent === p.accent;
+            const hex = p.materialYou ? ACCENTS[prefs.accent] ?? ACCENTS.gold : ACCENTS[p.accent];
+            return (
+              <Pressable
+                key={p.id}
+                onPress={() => onPrefs({ accent: p.accent, materialYou: p.materialYou })}
+                style={[s.preset, active && { borderColor: C.accent }]}
+              >
+                <View style={[s.presetDot, { backgroundColor: hex }]} />
+                <Text style={[s.presetLabel, active && { color: C.accent }]} numberOfLines={1}>
+                  {p.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
         {Platform.OS === 'android' && (
           <>
             <View style={{ height: 12 }} />
@@ -4603,8 +4676,9 @@ ${DONATE_CARD}
               onChange={(v) => onPrefs({ materialYou: v })}
             />
             <Text style={s.hint}>
-              Android 12+. Цвет стекла и акцент берутся из системной палитры. На старых
-              версиях и в сборке без нативного модуля остаётся выбранный акцент.
+              Android 12+. Цвет стекла и акцент берутся из системной палитры и меняются
+              вместе с обоями. Выключи — и будет работать акцент, выбранный выше, на любом
+              телефоне.
             </Text>
           </>
         )}
@@ -5229,8 +5303,15 @@ const Root: React.FC = () => {
         setLocked(false);
         setLockAttempts(0);
         setDemo(false);
-        // Загружаем портфель уже с расшифрованным токеном
-        void load(plain, { silent: true });
+        // Загружаем портфель уже с расшифрованным токеном. Экран загрузки
+        // включаем сами: без этого после кода висел старый пустой экран.
+        setLoading(true);
+        setError(null);
+        try {
+          await load(plain, { force: true });
+        } finally {
+          setLoading(false);
+        }
         return true;
       } catch {
         setLockAttempts((n) => n + 1);
@@ -5278,7 +5359,14 @@ const Root: React.FC = () => {
         lockEnabled: r.token !== '',
       });
       setLocked(false);
-      if (r.token) await load(r.token, { force: true });
+      // Пока грузим портфель — экран загрузки, а не пустой экран
+      setLoading(true);
+      setError(null);
+      try {
+        if (r.token) await load(r.token, { force: true });
+      } finally {
+        setLoading(false);
+      }
     },
     [load],
   );

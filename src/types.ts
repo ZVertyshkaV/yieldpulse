@@ -133,7 +133,13 @@ export type AccentKey =
   | 'red'
   | 'orange'
   | 'teal'
-  | 'pink';
+  | 'pink'
+  | 'lime'
+  | 'indigo'
+  | 'cyan'
+  | 'magenta'
+  | 'brown'
+  | 'steel';
 export type TextSize = 'small' | 'normal' | 'large';
 
 // Сортировка списка позиций

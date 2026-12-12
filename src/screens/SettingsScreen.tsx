@@ -16,7 +16,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { PERIOD_LIST, periodLabel, type AccentKey, type ChartPeriod, type Prefs, type Tab, type TextSize, type ThemeMode } from '../types';
-import { C } from '../theme';
+import { ACCENTS, C } from '../theme';
 import { s } from '../styles';
 import { dateTime } from '../utils/format';
 import { Dialog, LegalModal, type DialogButton } from '../components/Dialog';
@@ -214,6 +214,25 @@ const ACCENT_OPTIONS: Array<{ v: AccentKey; label: string }> = [
   { v: 'orange', label: 'Оранжевый' },
   { v: 'teal', label: 'Бирюзовый' },
   { v: 'pink', label: 'Розовый' },
+  { v: 'lime', label: 'Лаймовый' },
+  { v: 'indigo', label: 'Индиго' },
+  { v: 'cyan', label: 'Голубой' },
+  { v: 'magenta', label: 'Маджента' },
+  { v: 'brown', label: 'Коричневый' },
+  { v: 'steel', label: 'Стальной' },
+];
+
+// Готовые палитры-наборы: применяются одним нажатием.
+// materialYou — «из обоев», остальные переключают и акцент, и стиль стекла.
+const THEME_PRESETS: Array<{ id: string; label: string; accent: AccentKey; materialYou: boolean }> = [
+  { id: 'oboi', label: 'Из обоев', accent: 'gold', materialYou: true },
+  { id: 'zoloto', label: 'Золото', accent: 'gold', materialYou: false },
+  { id: 'grafit', label: 'Графит', accent: 'steel', materialYou: false },
+  { id: 'more', label: 'Море', accent: 'teal', materialYou: false },
+  { id: 'noch', label: 'Ночь', accent: 'indigo', materialYou: false },
+  { id: 'yagoda', label: 'Ягода', accent: 'magenta', materialYou: false },
+  { id: 'les', label: 'Лес', accent: 'green', materialYou: false },
+  { id: 'zakat', label: 'Закат', accent: 'orange', materialYou: false },
 ];
 
 const TEXT_OPTIONS: Array<{ v: TextSize; label: string }> = [
@@ -647,6 +666,29 @@ ${DONATE_CARD}
         <Text style={s.inputLabel}>Акцентный цвет</Text>
         <Chips options={ACCENT_OPTIONS} value={prefs.accent} onChange={(v) => onPrefs({ accent: v })} />
 
+        <View style={{ height: 12 }} />
+        <Text style={s.inputLabel}>Готовая тема</Text>
+        <View style={s.presetGrid}>
+          {THEME_PRESETS.map((p) => {
+            const active = p.materialYou
+              ? prefs.materialYou
+              : !prefs.materialYou && prefs.accent === p.accent;
+            const hex = p.materialYou ? ACCENTS[prefs.accent] ?? ACCENTS.gold : ACCENTS[p.accent];
+            return (
+              <Pressable
+                key={p.id}
+                onPress={() => onPrefs({ accent: p.accent, materialYou: p.materialYou })}
+                style={[s.preset, active && { borderColor: C.accent }]}
+              >
+                <View style={[s.presetDot, { backgroundColor: hex }]} />
+                <Text style={[s.presetLabel, active && { color: C.accent }]} numberOfLines={1}>
+                  {p.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
         {Platform.OS === 'android' && (
           <>
             <View style={{ height: 12 }} />
@@ -656,8 +698,9 @@ ${DONATE_CARD}
               onChange={(v) => onPrefs({ materialYou: v })}
             />
             <Text style={s.hint}>
-              Android 12+. Цвет стекла и акцент берутся из системной палитры. На старых
-              версиях и в сборке без нативного модуля остаётся выбранный акцент.
+              Android 12+. Цвет стекла и акцент берутся из системной палитры и меняются
+              вместе с обоями. Выключи — и будет работать акцент, выбранный выше, на любом
+              телефоне.
             </Text>
           </>
         )}

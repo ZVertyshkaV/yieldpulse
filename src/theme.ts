@@ -30,6 +30,12 @@ export const ACCENTS: Record<string, string> = {
   orange: '#F0913D',
   teal: '#2FBFB0',
   pink: '#E879A6',
+  lime: '#9BD14B',
+  indigo: '#6C7BFF',
+  cyan: '#3FC6E8',
+  magenta: '#E055B8',
+  brown: '#A9764E',
+  steel: '#8FA0B5',
 };
 
 // #RGB / #RRGGBB -> rgba(...). Нужен стеклу, бейджам и градиентам,
