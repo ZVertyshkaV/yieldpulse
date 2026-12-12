@@ -22,6 +22,19 @@ import { s } from '../styles';
 import { money, moneyShort, signedPct } from '../utils/format';
 import { Pill } from './ui';
 
+/**
+ * Цена монеты без округления до нуля. Обычные деньги режут копейки,
+ * но у монетки за 0,4 ₽ это дало бы «0 ₽» — поэтому подбираем знаки после запятой.
+ */
+const priceText = (n: number, currency: string): string => {
+  const abs = Math.abs(n);
+  if (!Number.isFinite(abs) || abs === 0) return money(0, 2, currency);
+  if (abs >= 1) return money(n, 2, currency);
+  // 0,1–1 ₽ — 4 знака; 0,01–0,1 — 6; мельче — 8
+  const digits = abs >= 0.1 ? 4 : abs >= 0.01 ? 6 : 8;
+  return money(n, digits, currency);
+};
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_CUSTOM = 8; // больше карточек котировок не влезает по смыслу
 const BASE_COINS: CoinMeta[] = [
@@ -309,7 +322,9 @@ export const CryptoSection: React.FC<{
   const { width } = useWindowDimensions();
   const [quotes, setQuotes] = useState<Cached<CoinQuote[]> | null>(null);
   const [quotesError, setQuotesError] = useState(false);
-  const [coin, setCoin] = useState<CoinId>('bitcoin');
+  // Стартуем с пустого выбора: монета появится из первого элемента списка,
+  // а если пользователь всё убрал — останется пусто.
+  const [coin, setCoin] = useState<CoinId>('');
   const [range, setRange] = useState<ChartRange>(initialDays ?? 365);
   const [chart, setChart] = useState<Cached<CoinChartPoint[]> | null>(null);
   const [chartError, setChartError] = useState(false);
@@ -447,13 +462,26 @@ export const CryptoSection: React.FC<{
     setFound(null);
   };
 
+  // Выбранная монета ушла из списка (убрали крестиком или кнопкой «Убрать все»)
+  // — не держим биткоин в состоянии. Иначе после «Убрать все» и перезапуска
+  // приложение снова стартует на биткоине, которого в списке нет.
+  useEffect(() => {
+    if (metas.length === 0) {
+      if (coin !== '') setCoin('');
+      return;
+    }
+    if (!metas.some((m) => m.id === coin)) setCoin(metas[0].id);
+    // metas пересобирается каждый рендер — зависим от списка id и текущего выбора
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [metasKey, coin]);
+
   const days = RANGES.find((r) => r.v === range)?.days ?? 365;
   const pts = chart?.data ?? [];
   const change = pts.length > 1 ? changeSince(pts, days * DAY_MS) : null;
   const chartWidth = Math.max(width - 64, 100);
 
   // The selected currency is the main number, the other one is a subtitle
-  const main = (q: CoinQuote) => (currency === 'usd' ? money(q.usd, 0, 'USD') : money(q.rub, 0, 'RUB'));
+  const main = (q: CoinQuote) => priceText(currency === 'usd' ? q.usd : q.rub, currency === 'usd' ? 'USD' : 'RUB');
   const secondary = (q: CoinQuote) => (currency === 'usd' ? money(q.rub, 0, 'RUB') : money(q.usd, 2, 'USD'));
 
   const changeColor = change === null ? C.dim : change >= 0 ? C.green : C.red;
@@ -593,8 +621,7 @@ export const CryptoSection: React.FC<{
           </View>
         ) : hover.point ? (
           <Text style={{ color: C.text, fontSize: 16, fontWeight: '600', marginTop: 4 }}>
-            {money(hover.point.price, 0, CURRENCY_CODE[currency])}
-            <Text style={{ color: C.dim, fontSize: 12, fontWeight: '600' }}>  {fullDate(hover.point.t)}</Text>
+            {priceText(hover.point.price, CURRENCY_CODE[currency])}            <Text style={{ color: C.dim, fontSize: 12, fontWeight: '600' }}>  {fullDate(hover.point.t)}</Text>
           </Text>
         ) : (
           <Text style={{ color: changeColor, fontSize: 14, fontWeight: '600', marginTop: 4 }}>

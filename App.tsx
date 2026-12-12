@@ -535,6 +535,7 @@ const Root: React.FC = () => {
             upcoming={upcoming}
             forecast={forecast}
             prefs={prefs}
+            onPrefs={updatePrefs}
           />
         )}
         {tab === 'settings' && (
@@ -607,3 +608,4 @@ export default function App(): React.ReactElement {
 // ==============================================================================
 
 // ==============================================================================
+

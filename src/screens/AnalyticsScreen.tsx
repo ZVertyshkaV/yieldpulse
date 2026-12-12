@@ -7,8 +7,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { DividendForecast, IncomeSummary, UpcomingDividend } from '../api/client';
 import type { Portfolio, Position, Prefs, Slice } from '../types';
 import { C, PALETTE } from '../theme';
-import { daysPhrase, fmt, money, signedPct } from '../utils/format';
+import { fmt, money, signedPct } from '../utils/format';
 import { Donut } from '../components/ui';
+import { PayoutCalendar } from '../components/PayoutCalendar';
 import { IncomeChart } from '../components/IncomeChart';
 import { LiquidGlass } from '../components/glass/LiquidGlass';
 import { displayName, isCashPosition } from '../utils/instruments';
@@ -43,21 +44,9 @@ const sectorName = (x?: string): string => {
   return SECTOR_RU[key] ?? x;
 };
 
-const dmy = (t: number): string => {
-  const d = new Date(t);
-  const p = (x: number) => String(x).padStart(2, '0');
-  return `${p(d.getDate())}.${p(d.getMonth() + 1)}.${d.getFullYear()}`;
-};
 
-// Разница именно по календарным дням: выплата сегодня — 0, завтра — 1,
-// даже если до неё осталось меньше 24 часов.
-const calendarDaysUntil = (t: number): number => {
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const date = new Date(t);
-  date.setHours(0, 0, 0, 0);
-  return Math.round((date.getTime() - today.getTime()) / 86_400_000);
-};
+
+
 
 const PositionCard: React.FC<{ title: string; item: Position | null }> = ({ title, item }) => {
   if (!item) return null;
@@ -91,9 +80,11 @@ type Props = {
   upcoming: UpcomingDividend[] | null; // null — календарь ещё грузится
   forecast: DividendForecast[] | null; // прогноз по истории выплат; null — ещё считается
   prefs: Prefs;
+  /** Смена настроек прямо из аналитики — например, переключатель купонов в календаре */
+  onPrefs?: (p: Prefs) => void;
 };
 
-export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoading, upcoming, forecast, prefs }) => {
+export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoading, upcoming, forecast, prefs, onPrefs }) => {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const donutSize = Math.max(Math.min(width - 48, 220), 140);
@@ -316,64 +307,23 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
 
       {view === 'calendar' && (
         <View style={{ marginTop: 12 }}>
-          <Text style={s.sectionTitle}>Календарь выплат</Text>
           {demo ? (
             <View style={s.card}>
               <Text style={s.emptyHint}>Календарь доступен после подключения токена</Text>
             </View>
-          ) : calendarRows === null ? (
-            <View style={s.card}>
-              <Text style={s.emptyHint}>Загружаем календарь выплат…</Text>
-            </View>
-          ) : calendarRows.length === 0 ? (
-            <View style={s.card}>
-              <Text style={s.emptyHint}>
-                В ближайший год по вашим акциям выплат в данных API не найдено
-              </Text>
-            </View>
           ) : (
-            calendarRows.map((d, idx) => {
-              const days = Math.max(0, calendarDaysUntil(d.t));
-              const soon = days <= prefs.calendarSoonDays;
-              const year = new Date(d.t).getFullYear();
-              const newYear = idx === 0 || new Date(calendarRows[idx - 1].t).getFullYear() !== year;
-              return (
-                <React.Fragment key={d.key}>
-                {newYear && (
-                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: idx === 0 ? 0 : 12 }}>
-                    <Text style={s.sectionTitle}>{year}</Text>
-                    <Text style={[s.sectionSub, { marginTop: 14 }]}>
-                      {hidden ? '•••••' : money(yearTotals.get(year) ?? 0, 0, 'RUB')}
-                    </Text>
-                  </View>
-                )}
-                <View style={[s.card, !d.isForecast && soon && { borderColor: C.accent }]}>
-                  <View style={s.bestRow}>
-                    <Text style={s.bestName} numberOfLines={1}>
-                      {displayName({ name: d.name, ticker: d.ticker })}
-                    </Text>
-                    {d.isForecast ? (
-                      <Text style={{ color: C.dim, fontWeight: '500', fontSize: 12 }}>прогноз</Text>
-                    ) : (
-                      soon && <Text style={{ color: C.accent, fontWeight: '600', fontSize: 12 }}>скоро</Text>
-                    )}
-                  </View>
-                  <View style={s.infoRow}>
-                    <Text style={s.infoKey}>{dmy(d.t)} · {daysPhrase(days)}</Text>
-                    <Text style={s.infoVal}>
-                      {hidden ? '•••••' : money(d.total, 2, 'RUB')} ({fmt(d.quantity, 0)} шт × {money(d.perShare, 2, d.currency)})
-                    </Text>
-                  </View>
-                </View>
-                </React.Fragment>
-              );
-            })
+            <PayoutCalendar
+              rows={calendarRows}
+              yearTotals={yearTotals}
+              months={income?.months ?? null}
+              portfolioValue={data.totalValue}
+              currency="RUB"
+              hidden={hidden}
+              showCoupons={prefs.calendarShowCoupons}
+              onToggleCoupons={onPrefs ? () => onPrefs({ ...prefs, calendarShowCoupons: !prefs.calendarShowCoupons }) : undefined}
+              soonDays={prefs.calendarSoonDays}
+            />
           )}
-          <Text style={s.footer}>
-            Календарь до 2035 года. Объявленные выплаты — по данным API Т-Инвестиций. «Прогноз» — ожидаемая выплата:
-            та же дата, что и год назад, сумма растёт не быстрее 10% в год. Это не обещание выплаты.
-            Налог на дивиденды удерживается брокером.
-          </Text>
         </View>
       )}
 
@@ -405,3 +355,4 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
 // ==============================================================================
 
 // ==============================================================================
+

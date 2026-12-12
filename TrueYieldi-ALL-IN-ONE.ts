@@ -3598,8 +3598,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { DividendForecast, IncomeSummary, UpcomingDividend } from '../api/client';
 import type { Portfolio, Position, Prefs, Slice } from '../types';
 import { C, PALETTE } from '../theme';
-import { daysPhrase, fmt, money, signedPct } from '../utils/format';
+import { fmt, money, signedPct } from '../utils/format';
 import { Donut } from '../components/ui';
+import { PayoutCalendar } from '../components/PayoutCalendar';
 import { IncomeChart } from '../components/IncomeChart';
 import { LiquidGlass } from '../components/glass/LiquidGlass';
 import { displayName, isCashPosition } from '../utils/instruments';
@@ -3634,21 +3635,9 @@ const sectorName = (x?: string): string => {
   return SECTOR_RU[key] ?? x;
 };
 
-const dmy = (t: number): string => {
-  const d = new Date(t);
-  const p = (x: number) => String(x).padStart(2, '0');
-  return `${p(d.getDate())}.${p(d.getMonth() + 1)}.${d.getFullYear()}`;
-};
 
-// Разница именно по календарным дням: выплата сегодня — 0, завтра — 1,
-// даже если до неё осталось меньше 24 часов.
-const calendarDaysUntil = (t: number): number => {
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const date = new Date(t);
-  date.setHours(0, 0, 0, 0);
-  return Math.round((date.getTime() - today.getTime()) / 86_400_000);
-};
+
+
 
 const PositionCard: React.FC<{ title: string; item: Position | null }> = ({ title, item }) => {
   if (!item) return null;
@@ -3682,9 +3671,11 @@ type Props = {
   upcoming: UpcomingDividend[] | null; // null — календарь ещё грузится
   forecast: DividendForecast[] | null; // прогноз по истории выплат; null — ещё считается
   prefs: Prefs;
+  /** Смена настроек прямо из аналитики — например, переключатель купонов в календаре */
+  onPrefs?: (p: Prefs) => void;
 };
 
-export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoading, upcoming, forecast, prefs }) => {
+export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoading, upcoming, forecast, prefs, onPrefs }) => {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const donutSize = Math.max(Math.min(width - 48, 220), 140);
@@ -3907,64 +3898,23 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
 
       {view === 'calendar' && (
         <View style={{ marginTop: 12 }}>
-          <Text style={s.sectionTitle}>Календарь выплат</Text>
           {demo ? (
             <View style={s.card}>
               <Text style={s.emptyHint}>Календарь доступен после подключения токена</Text>
             </View>
-          ) : calendarRows === null ? (
-            <View style={s.card}>
-              <Text style={s.emptyHint}>Загружаем календарь выплат…</Text>
-            </View>
-          ) : calendarRows.length === 0 ? (
-            <View style={s.card}>
-              <Text style={s.emptyHint}>
-                В ближайший год по вашим акциям выплат в данных API не найдено
-              </Text>
-            </View>
           ) : (
-            calendarRows.map((d, idx) => {
-              const days = Math.max(0, calendarDaysUntil(d.t));
-              const soon = days <= prefs.calendarSoonDays;
-              const year = new Date(d.t).getFullYear();
-              const newYear = idx === 0 || new Date(calendarRows[idx - 1].t).getFullYear() !== year;
-              return (
-                <React.Fragment key={d.key}>
-                {newYear && (
-                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: idx === 0 ? 0 : 12 }}>
-                    <Text style={s.sectionTitle}>{year}</Text>
-                    <Text style={[s.sectionSub, { marginTop: 14 }]}>
-                      {hidden ? '•••••' : money(yearTotals.get(year) ?? 0, 0, 'RUB')}
-                    </Text>
-                  </View>
-                )}
-                <View style={[s.card, !d.isForecast && soon && { borderColor: C.accent }]}>
-                  <View style={s.bestRow}>
-                    <Text style={s.bestName} numberOfLines={1}>
-                      {displayName({ name: d.name, ticker: d.ticker })}
-                    </Text>
-                    {d.isForecast ? (
-                      <Text style={{ color: C.dim, fontWeight: '500', fontSize: 12 }}>прогноз</Text>
-                    ) : (
-                      soon && <Text style={{ color: C.accent, fontWeight: '600', fontSize: 12 }}>скоро</Text>
-                    )}
-                  </View>
-                  <View style={s.infoRow}>
-                    <Text style={s.infoKey}>{dmy(d.t)} · {daysPhrase(days)}</Text>
-                    <Text style={s.infoVal}>
-                      {hidden ? '•••••' : money(d.total, 2, 'RUB')} ({fmt(d.quantity, 0)} шт × {money(d.perShare, 2, d.currency)})
-                    </Text>
-                  </View>
-                </View>
-                </React.Fragment>
-              );
-            })
+            <PayoutCalendar
+              rows={calendarRows}
+              yearTotals={yearTotals}
+              months={income?.months ?? null}
+              portfolioValue={data.totalValue}
+              currency="RUB"
+              hidden={hidden}
+              showCoupons={prefs.calendarShowCoupons}
+              onToggleCoupons={onPrefs ? () => onPrefs({ ...prefs, calendarShowCoupons: !prefs.calendarShowCoupons }) : undefined}
+              soonDays={prefs.calendarSoonDays}
+            />
           )}
-          <Text style={s.footer}>
-            Календарь до 2035 года. Объявленные выплаты — по данным API Т-Инвестиций. «Прогноз» — ожидаемая выплата:
-            та же дата, что и год назад, сумма растёт не быстрее 10% в год. Это не обещание выплаты.
-            Налог на дивиденды удерживается брокером.
-          </Text>
         </View>
       )}
 
@@ -5383,6 +5333,7 @@ const Root: React.FC = () => {
             upcoming={upcoming}
             forecast={forecast}
             prefs={prefs}
+            onPrefs={updatePrefs}
           />
         )}
         {tab === 'settings' && (
@@ -5632,6 +5583,19 @@ import { C } from '../theme';
 import { s } from '../styles';
 import { money, moneyShort, signedPct } from '../utils/format';
 import { Pill } from './ui';
+
+/**
+ * Цена монеты без округления до нуля. Обычные деньги режут копейки,
+ * но у монетки за 0,4 ₽ это дало бы «0 ₽» — поэтому подбираем знаки после запятой.
+ */
+const priceText = (n: number, currency: string): string => {
+  const abs = Math.abs(n);
+  if (!Number.isFinite(abs) || abs === 0) return money(0, 2, currency);
+  if (abs >= 1) return money(n, 2, currency);
+  // 0,1–1 ₽ — 4 знака; 0,01–0,1 — 6; мельче — 8
+  const digits = abs >= 0.1 ? 4 : abs >= 0.01 ? 6 : 8;
+  return money(n, digits, currency);
+};
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_CUSTOM = 8; // больше карточек котировок не влезает по смыслу
@@ -5920,7 +5884,9 @@ export const CryptoSection: React.FC<{
   const { width } = useWindowDimensions();
   const [quotes, setQuotes] = useState<Cached<CoinQuote[]> | null>(null);
   const [quotesError, setQuotesError] = useState(false);
-  const [coin, setCoin] = useState<CoinId>('bitcoin');
+  // Стартуем с пустого выбора: монета появится из первого элемента списка,
+  // а если пользователь всё убрал — останется пусто.
+  const [coin, setCoin] = useState<CoinId>('');
   const [range, setRange] = useState<ChartRange>(initialDays ?? 365);
   const [chart, setChart] = useState<Cached<CoinChartPoint[]> | null>(null);
   const [chartError, setChartError] = useState(false);
@@ -6058,13 +6024,26 @@ export const CryptoSection: React.FC<{
     setFound(null);
   };
 
+  // Выбранная монета ушла из списка (убрали крестиком или кнопкой «Убрать все»)
+  // — не держим биткоин в состоянии. Иначе после «Убрать все» и перезапуска
+  // приложение снова стартует на биткоине, которого в списке нет.
+  useEffect(() => {
+    if (metas.length === 0) {
+      if (coin !== '') setCoin('');
+      return;
+    }
+    if (!metas.some((m) => m.id === coin)) setCoin(metas[0].id);
+    // metas пересобирается каждый рендер — зависим от списка id и текущего выбора
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [metasKey, coin]);
+
   const days = RANGES.find((r) => r.v === range)?.days ?? 365;
   const pts = chart?.data ?? [];
   const change = pts.length > 1 ? changeSince(pts, days * DAY_MS) : null;
   const chartWidth = Math.max(width - 64, 100);
 
   // The selected currency is the main number, the other one is a subtitle
-  const main = (q: CoinQuote) => (currency === 'usd' ? money(q.usd, 0, 'USD') : money(q.rub, 0, 'RUB'));
+  const main = (q: CoinQuote) => priceText(currency === 'usd' ? q.usd : q.rub, currency === 'usd' ? 'USD' : 'RUB');
   const secondary = (q: CoinQuote) => (currency === 'usd' ? money(q.rub, 0, 'RUB') : money(q.usd, 2, 'USD'));
 
   const changeColor = change === null ? C.dim : change >= 0 ? C.green : C.red;
@@ -6204,8 +6183,7 @@ export const CryptoSection: React.FC<{
           </View>
         ) : hover.point ? (
           <Text style={{ color: C.text, fontSize: 16, fontWeight: '600', marginTop: 4 }}>
-            {money(hover.point.price, 0, CURRENCY_CODE[currency])}
-            <Text style={{ color: C.dim, fontSize: 12, fontWeight: '600' }}>  {fullDate(hover.point.t)}</Text>
+            {priceText(hover.point.price, CURRENCY_CODE[currency])}            <Text style={{ color: C.dim, fontSize: 12, fontWeight: '600' }}>  {fullDate(hover.point.t)}</Text>
           </Text>
         ) : (
           <Text style={{ color: changeColor, fontSize: 14, fontWeight: '600', marginTop: 4 }}>
