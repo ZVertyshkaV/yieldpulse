@@ -158,9 +158,10 @@ export const PayoutCalendar: React.FC<PayoutCalendarProps> = ({
     return (sum / portfolioValue) * 100;
   }, [months, portfolioValue]);
 
-  // Ближайшие поступления — только объявленные, чтобы не выдавать прогноз за факт
+  // Ближайшие поступления — объявленные и прогнозные вместе, но прогноз
+  // помечен отдельно, чтобы не выдавать оценку за факт.
   const upcomingRows = useMemo(
-    () => inPeriod.filter((r) => !r.isForecast && r.t >= now).sort((a, b) => a.t - b.t),
+    () => inPeriod.filter((r) => r.t >= now).sort((a, b) => a.t - b.t),
     [inPeriod, now],
   );
 
@@ -400,9 +401,11 @@ export const PayoutCalendar: React.FC<PayoutCalendarProps> = ({
                           <Text style={s.bestName} numberOfLines={1}>
                             {displayName({ name: r.name, ticker: r.ticker })}
                           </Text>
-                          {days <= soonDays && (
+                          {r.isForecast ? (
+                            <Text style={{ color: C.dim, fontSize: 12, fontWeight: '600' }}>прогноз</Text>
+                          ) : days <= soonDays ? (
                             <Text style={{ color: C.accent, fontSize: 12, fontWeight: '600' }}>скоро</Text>
-                          )}
+                          ) : null}
                         </View>
                         <View style={s.infoRow}>
                           <Text style={s.infoKey}>

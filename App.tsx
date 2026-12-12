@@ -30,7 +30,7 @@ import {
 } from './src/api/client';
 import { getMockPortfolio } from './src/api/mock';
 import { DEFAULT_PREFS, loadPrefs, loadSnapshot, loadToken, removeSnapshot, removeToken, savePrefs, saveSnapshot, saveToken } from './src/api/storage';
-import { hasVault, lockSession, openToken, sealToken, wipeVault } from './src/api/vault';
+import { hasVault, lockSession, openToken, sealToken, verifyPin, wipeVault } from './src/api/vault';
 import { OnboardingScreen, type OnboardingResult } from './src/screens/OnboardingScreen';
 import { LockScreen } from './src/screens/LockScreen';
 import { periodDays, type ChartPeriod, type HistoryResult, type Portfolio, type Prefs, type Tab } from './src/types';
@@ -394,29 +394,40 @@ const Root: React.FC = () => {
   }, []);
 
   // --- Замок: разблокировка кодом ---
+  // Код проверяется тегом на ключе устройства, токен достаётся из копии под тем
+  // же ключом — мгновенно, без PBKDF2. Старая схема (код = ключ шифрования)
+  // осталась запасной на случай, если копия не прочитается.
   const onUnlock = useCallback(
     async (pin: string): Promise<boolean> => {
+      let plain: string | null = null;
       try {
-        const plain = await openToken(pin);
-        tokenRef.current = plain;
-        setToken(plain);
-        setLocked(false);
-        setLockAttempts(0);
-        setDemo(false);
-        // Загружаем портфель уже с расшифрованным токеном. Экран загрузки
-        // включаем сами: без этого после кода висел старый пустой экран.
-        setLoading(true);
-        setError(null);
-        try {
-          await load(plain, { force: true });
-        } finally {
-          setLoading(false);
-        }
-        return true;
+        plain = await verifyPin(pin);
       } catch {
-        setLockAttempts((n) => n + 1);
-        return false;
+        plain = null;
       }
+      if (plain === null) {
+        try {
+          plain = await openToken(pin);
+        } catch {
+          setLockAttempts((n) => n + 1);
+          return false;
+        }
+      }
+      tokenRef.current = plain;
+      setToken(plain);
+      setLocked(false);
+      setLockAttempts(0);
+      setDemo(false);
+      // Загружаем портфель уже с расшифрованным токеном. Экран загрузки
+      // включаем сами: без этого после кода висел старый пустой экран.
+      setLoading(true);
+      setError(null);
+      try {
+        await load(plain, { force: true });
+      } finally {
+        setLoading(false);
+      }
+      return true;
     },
     [load],
   );

@@ -105,7 +105,10 @@ export const DividendTable: React.FC<Props> = ({ rows, hidden, showCoupons, curr
             <Text style={s.tableCell} numberOfLines={1}>
               {r.ticker || r.name}
             </Text>
-            <Text style={s.tableKind}>{r.kind === 'dividend' ? 'дивиденд' : 'купон'}</Text>
+            <Text style={s.tableKind}>
+              {r.kind === 'dividend' ? 'дивиденд' : 'купон'}
+              {r.isForecast ? ' · прогноз' : ''}
+            </Text>
           </View>
           <Text style={[s.tableCellDim, { flex: 1.1, textAlign: 'right' }]}>
             {hidden ? '•••' : money(r.perShare, 2, r.currency)}
@@ -133,7 +136,8 @@ export const DividendTable: React.FC<Props> = ({ rows, hidden, showCoupons, curr
         {showCoupons
           ? `Дивиденды ${money(divSum, 0, currency)} · купоны ${money(coupSum, 0, currency)}.`
           : `Только дивиденды: ${money(divSum, 0, currency)}.`}{' '}
-        Нажмите на заголовок, чтобы отсортировать. Суммы — до налога.
+        Нажмите на заголовок, чтобы отсортировать. Суммы — до налога, прогнозные
+        выплаты помечены «прогноз».
       </Text>
     </View>
   );

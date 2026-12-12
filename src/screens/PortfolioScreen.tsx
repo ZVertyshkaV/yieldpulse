@@ -1,6 +1,6 @@
 
 // Экран «Позиции»: стоимость, график, список бумаг и криптовалюты
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Pressable,
   RefreshControl,
@@ -13,6 +13,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { PERIOD_LIST, type ChartPeriod, type HistoryResult, type Portfolio, type Position, periodLabel, type Prefs } from '../types';
+import { fetchRubRates } from '../api/client';
 import { C } from '../theme';
 import { clock, fmt, money, signedPct } from '../utils/format';
 import { badgeText, displayName, instrumentLabel } from '../utils/instruments';
@@ -23,6 +24,12 @@ import { PositionDetail } from './PositionDetail';
 import { DISCLAIMER_SHORT } from '../legal';
 
 const PERIODS = PERIOD_LIST;
+
+// Валюты, в которых можно показать стоимость портфеля. Рубли — основная.
+const CURRENCIES = ['RUB', 'USD', 'EUR', 'CNY'] as const;
+type ViewCurrency = (typeof CURRENCIES)[number];
+
+const CURRENCY_SIGN: Record<ViewCurrency, string> = { RUB: '₽', USD: '$', EUR: '€', CNY: '¥' };
 
 // Строка позиции: тикер, название, цена, стоимость, прибыль и доля
 const PositionRow: React.FC<{
@@ -126,6 +133,43 @@ export const PortfolioScreen: React.FC<Props> = ({
   const [query, setQuery] = useState('');
   const showBlockedFilter = prefs.showBlocked;
 
+  // Валюта, в которой показана стоимость портфеля. По тапу по сумме
+  // переключается ₽ → $ → € → ¥ и обратно. Курсы — те же, что для пересчёта
+  // позиций (Мосбиржа), поэтому цифры сходятся с портфелем.
+  const [viewCurrency, setViewCurrency] = useState<ViewCurrency>('RUB');
+  const [rates, setRates] = useState<Record<string, number> | null>(null);
+
+  useEffect(() => {
+    if (viewCurrency === 'RUB' || rates || !token || demo) return;
+    let alive = true;
+    void fetchRubRates(token)
+      .then((r) => {
+        if (alive) setRates(r);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [viewCurrency, rates, token, demo]);
+
+  const cycleCurrency = useCallback(() => {
+    setViewCurrency((prev) => {
+      const i = CURRENCIES.indexOf(prev);
+      return CURRENCIES[(i + 1) % CURRENCIES.length];
+    });
+  }, []);
+
+  // Пересчёт в выбранную валюту: сумма в рублях / сколько рублей за единицу
+  const inView = useCallback(
+    (rub: number): number | null => {
+      if (viewCurrency === 'RUB') return rub;
+      const rate = rates?.[viewCurrency];
+      if (!rate || rate <= 0) return null;
+      return rub / rate;
+    },
+    [viewCurrency, rates],
+  );
+
   // Сортировка с учётом предпочтений пользователя
   const sorted = useMemo(() => {
     const arr = [...data.positions];
@@ -212,14 +256,28 @@ export const PortfolioScreen: React.FC<Props> = ({
       <Text style={s.footer}>{DISCLAIMER_SHORT}</Text>
 
       <Text style={s.label}>Стоимость портфеля</Text>
-      <Text
-        style={s.bigValue}
-        numberOfLines={1}
-        adjustsFontSizeToFit
-        minimumFontScale={0.6}
-        accessibilityRole="text"
-      >
-        {prefs.hideBalances ? '•••••' : money(data.totalValue, 2, data.currency)}
+      <Pressable onPress={cycleCurrency} accessibilityRole="button" accessibilityLabel="Сменить валюту стоимости">
+        <Text
+          style={s.bigValue}
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.6}
+          accessibilityRole="text"
+        >
+          {prefs.hideBalances
+            ? '•••••'
+            : (() => {
+                const v = inView(data.totalValue);
+                // Курс ещё не пришёл — показываем рубли, чтобы не было прочерка
+                if (v === null) return money(data.totalValue, 2, 'RUB');
+                return money(v, 2, viewCurrency);
+              })()}
+        </Text>
+      </Pressable>
+      <Text style={s.hint}>
+        {prefs.hideBalances
+          ? 'Нажмите на сумму, чтобы сменить валюту'
+          : `Валюта: ${CURRENCY_SIGN[viewCurrency]} · нажмите на сумму, чтобы сменить`}
       </Text>
 
       <View style={s.heroRow}>
@@ -370,5 +428,3 @@ export const PortfolioScreen: React.FC<Props> = ({
 // ==============================================================================
 
 // ==============================================================================
-
-

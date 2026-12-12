@@ -6,7 +6,7 @@
 // нативный модуль вернёт available=false, и приложение останется на
 // выбранном вручную акценте.
 import { useEffect, useState } from 'react';
-import { AppState, Appearance } from 'react-native';
+import { AppState, Appearance, Platform } from 'react-native';
 
 import { LiquidGlassModule, type MaterialYouPayload } from './native';
 
@@ -33,7 +33,8 @@ export const useMaterialYou = (enabled: boolean): MaterialYouColors | null => {
 
   useEffect(() => {
     const mod = LiquidGlassModule;
-    if (!enabled || !mod) {
+    // В Expo Go и веб-превью нативного модуля нет — сразу ручной акцент
+    if (Platform.OS !== 'android' || !enabled || !mod) {
       setColors(null);
       return;
     }

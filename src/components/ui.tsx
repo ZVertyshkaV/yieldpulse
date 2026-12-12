@@ -315,7 +315,6 @@ export const HistoryChart: React.FC<{
   // «Липкий» курсор: точка меняется, только когда палец ушёл достаточно далеко
   // от её центра. Дрожание пальца на ±2 px при удержании больше не мигает датой.
   const stickXRef = useRef<number | null>(null);
-  const STICK_PX = 10;
   const JITTER_PX = 3;
 
   // Смена периода меняет число точек: прежний курсор и диапазон могут указывать мимо данных
@@ -356,15 +355,13 @@ export const HistoryChart: React.FC<{
         const lastX = stickXRef.current;
         // Микродвижения пальца игнорируем совсем
         if (lastX !== null && Math.abs(x - lastX) < JITTER_PX) return;
-        // Новая точка — только если палец вышел из «липкой» зоны текущей
-        setActive((prev) => {
-          if (prev !== null && prev < n) {
-            const cx = (prev / (n - 1)) * width;
-            if (Math.abs(x - cx) < Math.max(STICK_PX, (width / n) * 0.5)) return prev;
-          }
-          stickXRef.current = x;
-          return Math.min(Math.max(Math.round((x / width) * (n - 1)), 0), n - 1);
-        });
+        // Фиксируем точку сразу — иначе дата «прыгала» на соседнюю, пока
+        // палец ведут вниз, и подпись успевала перерисоваться несколько раз
+        stickXRef.current = x;
+        const next = Math.min(Math.max(Math.round((x / width) * (n - 1)), 0), n - 1);
+        // setActive с функцией давал лишние перерисовки на каждом кадре:
+        // React успевал прогнать состояние дважды. Сравниваем сами.
+        setActive((prev) => (prev === next ? prev : next));
       }
     };
     return PanResponder.create({

@@ -3101,7 +3101,6 @@ export const HistoryChart: React.FC<{
   // «Липкий» курсор: точка меняется, только когда палец ушёл достаточно далеко
   // от её центра. Дрожание пальца на ±2 px при удержании больше не мигает датой.
   const stickXRef = useRef<number | null>(null);
-  const STICK_PX = 10;
   const JITTER_PX = 3;
 
   // Смена периода меняет число точек: прежний курсор и диапазон могут указывать мимо данных
@@ -3142,15 +3141,13 @@ export const HistoryChart: React.FC<{
         const lastX = stickXRef.current;
         // Микродвижения пальца игнорируем совсем
         if (lastX !== null && Math.abs(x - lastX) < JITTER_PX) return;
-        // Новая точка — только если палец вышел из «липкой» зоны текущей
-        setActive((prev) => {
-          if (prev !== null && prev < n) {
-            const cx = (prev / (n - 1)) * width;
-            if (Math.abs(x - cx) < Math.max(STICK_PX, (width / n) * 0.5)) return prev;
-          }
-          stickXRef.current = x;
-          return Math.min(Math.max(Math.round((x / width) * (n - 1)), 0), n - 1);
-        });
+        // Фиксируем точку сразу — иначе дата «прыгала» на соседнюю, пока
+        // палец ведут вниз, и подпись успевала перерисоваться несколько раз
+        stickXRef.current = x;
+        const next = Math.min(Math.max(Math.round((x / width) * (n - 1)), 0), n - 1);
+        // setActive с функцией давал лишние перерисовки на каждом кадре:
+        // React успевал прогнать состояние дважды. Сравниваем сами.
+        setActive((prev) => (prev === next ? prev : next));
       }
     };
     return PanResponder.create({
@@ -3286,7 +3283,7 @@ const s = StyleSheet.create({
 // ==============================================================================
 
 // Экран «Позиции»: стоимость, график, список бумаг и криптовалюты
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Pressable,
   RefreshControl,
@@ -3299,6 +3296,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { PERIOD_LIST, type ChartPeriod, type HistoryResult, type Portfolio, type Position, periodLabel, type Prefs } from '../types';
+import { fetchRubRates } from '../api/client';
 import { C } from '../theme';
 import { clock, fmt, money, signedPct } from '../utils/format';
 import { badgeText, displayName, instrumentLabel } from '../utils/instruments';
@@ -3309,6 +3307,12 @@ import { PositionDetail } from './PositionDetail';
 import { DISCLAIMER_SHORT } from '../legal';
 
 const PERIODS = PERIOD_LIST;
+
+// Валюты, в которых можно показать стоимость портфеля. Рубли — основная.
+const CURRENCIES = ['RUB', 'USD', 'EUR', 'CNY'] as const;
+type ViewCurrency = (typeof CURRENCIES)[number];
+
+const CURRENCY_SIGN: Record<ViewCurrency, string> = { RUB: '₽', USD: '$', EUR: '€', CNY: '¥' };
 
 // Строка позиции: тикер, название, цена, стоимость, прибыль и доля
 const PositionRow: React.FC<{
@@ -3412,6 +3416,43 @@ export const PortfolioScreen: React.FC<Props> = ({
   const [query, setQuery] = useState('');
   const showBlockedFilter = prefs.showBlocked;
 
+  // Валюта, в которой показана стоимость портфеля. По тапу по сумме
+  // переключается ₽ → $ → € → ¥ и обратно. Курсы — те же, что для пересчёта
+  // позиций (Мосбиржа), поэтому цифры сходятся с портфелем.
+  const [viewCurrency, setViewCurrency] = useState<ViewCurrency>('RUB');
+  const [rates, setRates] = useState<Record<string, number> | null>(null);
+
+  useEffect(() => {
+    if (viewCurrency === 'RUB' || rates || !token || demo) return;
+    let alive = true;
+    void fetchRubRates(token)
+      .then((r) => {
+        if (alive) setRates(r);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [viewCurrency, rates, token, demo]);
+
+  const cycleCurrency = useCallback(() => {
+    setViewCurrency((prev) => {
+      const i = CURRENCIES.indexOf(prev);
+      return CURRENCIES[(i + 1) % CURRENCIES.length];
+    });
+  }, []);
+
+  // Пересчёт в выбранную валюту: сумма в рублях / сколько рублей за единицу
+  const inView = useCallback(
+    (rub: number): number | null => {
+      if (viewCurrency === 'RUB') return rub;
+      const rate = rates?.[viewCurrency];
+      if (!rate || rate <= 0) return null;
+      return rub / rate;
+    },
+    [viewCurrency, rates],
+  );
+
   // Сортировка с учётом предпочтений пользователя
   const sorted = useMemo(() => {
     const arr = [...data.positions];
@@ -3498,14 +3539,28 @@ export const PortfolioScreen: React.FC<Props> = ({
       <Text style={s.footer}>{DISCLAIMER_SHORT}</Text>
 
       <Text style={s.label}>Стоимость портфеля</Text>
-      <Text
-        style={s.bigValue}
-        numberOfLines={1}
-        adjustsFontSizeToFit
-        minimumFontScale={0.6}
-        accessibilityRole="text"
-      >
-        {prefs.hideBalances ? '•••••' : money(data.totalValue, 2, data.currency)}
+      <Pressable onPress={cycleCurrency} accessibilityRole="button" accessibilityLabel="Сменить валюту стоимости">
+        <Text
+          style={s.bigValue}
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.6}
+          accessibilityRole="text"
+        >
+          {prefs.hideBalances
+            ? '•••••'
+            : (() => {
+                const v = inView(data.totalValue);
+                // Курс ещё не пришёл — показываем рубли, чтобы не было прочерка
+                if (v === null) return money(data.totalValue, 2, 'RUB');
+                return money(v, 2, viewCurrency);
+              })()}
+        </Text>
+      </Pressable>
+      <Text style={s.hint}>
+        {prefs.hideBalances
+          ? 'Нажмите на сумму, чтобы сменить валюту'
+          : `Валюта: ${CURRENCY_SIGN[viewCurrency]} · нажмите на сумму, чтобы сменить`}
       </Text>
 
       <View style={s.heroRow}>
@@ -4971,7 +5026,7 @@ import {
 } from './src/api/client';
 import { getMockPortfolio } from './src/api/mock';
 import { DEFAULT_PREFS, loadPrefs, loadSnapshot, loadToken, removeSnapshot, removeToken, savePrefs, saveSnapshot, saveToken } from './src/api/storage';
-import { hasVault, lockSession, openToken, sealToken, wipeVault } from './src/api/vault';
+import { hasVault, lockSession, openToken, sealToken, verifyPin, wipeVault } from './src/api/vault';
 import { OnboardingScreen, type OnboardingResult } from './src/screens/OnboardingScreen';
 import { LockScreen } from './src/screens/LockScreen';
 import { periodDays, type ChartPeriod, type HistoryResult, type Portfolio, type Prefs, type Tab } from './src/types';
@@ -5335,29 +5390,40 @@ const Root: React.FC = () => {
   }, []);
 
   // --- Замок: разблокировка кодом ---
+  // Код проверяется тегом на ключе устройства, токен достаётся из копии под тем
+  // же ключом — мгновенно, без PBKDF2. Старая схема (код = ключ шифрования)
+  // осталась запасной на случай, если копия не прочитается.
   const onUnlock = useCallback(
     async (pin: string): Promise<boolean> => {
+      let plain: string | null = null;
       try {
-        const plain = await openToken(pin);
-        tokenRef.current = plain;
-        setToken(plain);
-        setLocked(false);
-        setLockAttempts(0);
-        setDemo(false);
-        // Загружаем портфель уже с расшифрованным токеном. Экран загрузки
-        // включаем сами: без этого после кода висел старый пустой экран.
-        setLoading(true);
-        setError(null);
-        try {
-          await load(plain, { force: true });
-        } finally {
-          setLoading(false);
-        }
-        return true;
+        plain = await verifyPin(pin);
       } catch {
-        setLockAttempts((n) => n + 1);
-        return false;
+        plain = null;
       }
+      if (plain === null) {
+        try {
+          plain = await openToken(pin);
+        } catch {
+          setLockAttempts((n) => n + 1);
+          return false;
+        }
+      }
+      tokenRef.current = plain;
+      setToken(plain);
+      setLocked(false);
+      setLockAttempts(0);
+      setDemo(false);
+      // Загружаем портфель уже с расшифрованным токеном. Экран загрузки
+      // включаем сами: без этого после кода висел старый пустой экран.
+      setLoading(true);
+      setError(null);
+      try {
+        await load(plain, { force: true });
+      } finally {
+        setLoading(false);
+      }
+      return true;
     },
     [load],
   );

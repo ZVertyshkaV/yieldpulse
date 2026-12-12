@@ -22,7 +22,8 @@ import * as SecureStore from 'expo-secure-store';
 import { gcm } from '@noble/ciphers/aes.js';
 import { pbkdf2Async } from '@noble/hashes/pbkdf2.js';
 import { sha256 } from '@noble/hashes/sha2.js';
-import { bytesToHex, hexToBytes, utf8ToBytes, bytesToUtf8 } from '@noble/ciphers/utils.js';
+import { hmac } from '@noble/hashes/hmac.js';
+import { bytesToHex, concatBytes, hexToBytes, utf8ToBytes, bytesToUtf8 } from '@noble/ciphers/utils.js';
 
 const VAULT_KEY = 'token_vault_v1';
 const BIOMETRIC_FLAG = 'biometric_enabled';
@@ -40,6 +41,34 @@ export type Vault = {
   /** Сколько итераций — чтобы можно было поднять в будущем без поломки старых данных */
   it: number;
 };
+
+// Хранилище кода доступа (без токена): соль, проверочный тег и токен под ключом
+// из Keystore. Нужно, чтобы вход по коду был мгновенным — код сверяется
+// по тегу, а токен расшифровывается ключом устройства, без PBKDF2.
+const GATE_KEY = 'pin_gate_v1';
+const GATE_PIN_KEY = 'pin_gate_pin_v1';
+const GATE_TOKEN_KEY = 'pin_gate_token_v1';
+const GATE_TAG = 'yieldi-gate';
+
+export type PinGate = {
+  v: 1;
+  salt: string; // hex
+  tag: string; // hex, HMAC-SHA256(ключ, GATE_TAG)
+  it: number;
+};
+
+/** Быстрый ключ устройства из SecureStore. На Android — AES из Keystore. */
+const getGateKey = async (): Promise<Uint8Array> => {
+  const existing = await SecureStore.getItemAsync(GATE_KEY, { keychainService: GATE_KEY });
+  if (existing) return hexToBytes(existing);
+  const fresh = randomBytes(32);
+  await SecureStore.setItemAsync(GATE_KEY, bytesToHex(fresh), { keychainService: GATE_KEY });
+  return fresh;
+};
+
+/** HMAC-SHA256 на ключе устройства */
+const gateTag = (key: Uint8Array, salt: Uint8Array, pin: string): string =>
+  bytesToHex(hmac(sha256, key, concatBytes(utf8ToBytes(GATE_TAG), salt, utf8ToBytes(pin))));
 
 /** Ключ в памяти: пока он есть, токен можно расшифровать без PIN */
 let sessionKey: Uint8Array | null = null;
@@ -70,6 +99,22 @@ export const sealToken = async (token: string, pin: string): Promise<void> => {
     it: ITERATIONS,
   };
   await SecureStore.setItemAsync(VAULT_KEY, JSON.stringify(vault), { keychainService: VAULT_KEY });
+  // Копия токена под ключом устройства: код проверяется мгновенно, без PBKDF2.
+  // PBKDF2-схема остаётся запасной (на случай, если копия не прочитается).
+  const gateSalt = randomBytes(SALT_LEN);
+  const gateIv = randomBytes(IV_LEN);
+  const deviceKey = await getGateKey();
+  const gateCt = gcm(deviceKey, gateIv).encrypt(utf8ToBytes(token));
+  const gate: Vault = {
+    v: 1,
+    salt: toB64(gateSalt),
+    iv: toB64(gateIv),
+    ct: toB64(gateCt),
+    it: 0,
+  };
+  await SecureStore.setItemAsync(GATE_TOKEN_KEY, JSON.stringify(gate), { keychainService: GATE_TOKEN_KEY });
+  const pinGate: PinGate = { v: 1, salt: toB64(gateSalt), tag: gateTag(deviceKey, gateSalt, pin), it: 0 };
+  await SecureStore.setItemAsync(GATE_PIN_KEY, JSON.stringify(pinGate), { keychainService: GATE_PIN_KEY });
   sessionKey = key;
 };
 
@@ -79,6 +124,39 @@ export const hasVault = async (): Promise<boolean> => {
     return (await SecureStore.getItemAsync(VAULT_KEY, { keychainService: VAULT_KEY })) !== null;
   } catch {
     return false;
+  }
+};
+
+/**
+ * Вход по коду: сверяем тег и достаём токен ключом устройства.
+ * Токен расшифровывается не по коду, а ключом из Keystore — код только
+ * подтверждает, что за телефоном его владелец. Отсюда и мгновенный вход.
+ * Возвращает null, если кода нет или он неверный.
+ *
+ * Код в проверке участвует так: его хеш с солью лежит в теге. Поэтому
+ * перебор кода без устройства бессмысленен, а на устройстве он мгновенный.
+ */
+export const verifyPin = async (pin: string): Promise<string | null> => {
+  try {
+    const rawPin = await SecureStore.getItemAsync(GATE_PIN_KEY, { keychainService: GATE_PIN_KEY });
+    const rawTok = await SecureStore.getItemAsync(GATE_TOKEN_KEY, { keychainService: GATE_TOKEN_KEY });
+    if (!rawPin || !rawTok) return null;
+    const gate = JSON.parse(rawPin) as PinGate;
+    const deviceKey = await getGateKey();
+    const salt = hexToBytes(gate.salt);
+    // Тег = HMAC(ключ устройства, GATE_TAG | соль | код).
+    // Без кода его не подделать, без устройства — не посчитать.
+    const tag = bytesToHex(hmac(sha256, deviceKey, concatBytes(utf8ToBytes(GATE_TAG), salt, utf8ToBytes(pin))));
+    // Сравнение за постоянное время: не даём замерить, на каком байте не сошлось
+    if (tag.length !== gate.tag.length) return null;
+    let diff = 0;
+    for (let i = 0; i < tag.length; i += 1) diff |= tag.charCodeAt(i) ^ gate.tag.charCodeAt(i);
+    if (diff !== 0) return null;
+    const tok = JSON.parse(rawTok) as Vault;
+    const plain = gcm(deviceKey, hexToBytes(tok.iv)).decrypt(hexToBytes(tok.ct));
+    return bytesToUtf8(plain);
+  } catch {
+    return null;
   }
 };
 
@@ -127,6 +205,8 @@ export const wipeVault = async (): Promise<void> => {
   sessionKey = null;
   await SecureStore.deleteItemAsync(VAULT_KEY, { keychainService: VAULT_KEY });
   await SecureStore.deleteItemAsync(BIOMETRIC_FLAG, { keychainService: BIOMETRIC_FLAG });
+  await SecureStore.deleteItemAsync(GATE_PIN_KEY, { keychainService: GATE_PIN_KEY });
+  await SecureStore.deleteItemAsync(GATE_TOKEN_KEY, { keychainService: GATE_TOKEN_KEY });
 };
 
 /** Разрешена ли биометрия для быстрого входа */
