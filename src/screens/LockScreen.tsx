@@ -11,10 +11,8 @@ import * as LocalAuthentication from 'expo-local-authentication';
 
 import { C } from '../theme';
 import { s } from '../styles';
-import type { Lang } from '../i18n';
 
 type Props = {
-  lang: Lang;
   /** Открыть токен по PIN. true — разблокировано */
   onUnlock: (pin: string) => Promise<boolean>;
   /** Была ли включена биометрия */
@@ -27,7 +25,7 @@ type Props = {
 
 const PIN_LEN = 6;
 
-export const LockScreen: React.FC<Props> = ({ lang, onUnlock, biometricEnabled, attempts = 0, onForgot }) => {
+export const LockScreen: React.FC<Props> = ({ onUnlock, biometricEnabled, attempts = 0, onForgot }) => {
   const insets = useSafeAreaInsets();
   const [pin, setPin] = useState('');
   const [busy, setBusy] = useState(false);

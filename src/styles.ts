@@ -331,9 +331,11 @@ const build = () => StyleSheet.create({
   btnGhostText: { color: C.text, fontSize: 14, fontWeight: '600' },
   btnDisabled: { opacity: 0.45 },
 
-  infoRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 7 },
-  infoKey: { color: C.dim, fontSize: 13 },
-  infoVal: { color: C.text, fontSize: 13, fontWeight: '600', maxWidth: '62%' },
+  // Ключ и значение в строке не наезжают друг на друга: ключ занимает место,
+  // но может сжиматься, значение не переносится и прижимается вправо.
+  infoRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 7, gap: 12 },
+  infoKey: { color: C.dim, fontSize: 13, flex: 1, flexShrink: 1 },
+  infoVal: { color: C.text, fontSize: 13, fontWeight: '600', flexShrink: 0, textAlign: 'right' },
 
   footer: { color: C.dim, fontSize: 11, lineHeight: 16, marginTop: 14 },
 

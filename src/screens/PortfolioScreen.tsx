@@ -15,7 +15,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PERIOD_LIST, type ChartPeriod, type HistoryResult, type Portfolio, type Position, periodLabel, type Prefs } from '../types';
 import { C } from '../theme';
 import { clock, fmt, money, signedPct } from '../utils/format';
-import { badgeText, displayName, instrumentIcon, instrumentLabel } from '../utils/instruments';
+import { badgeText, displayName, instrumentLabel } from '../utils/instruments';
 import { HistoryChart, Pill, smoothPoints } from '../components/ui';
 import { CryptoSection } from '../components/Crypto';
 import { s } from '../styles';

@@ -551,7 +551,6 @@ const Root: React.FC = () => {
       <View style={s.root}>
         <StatusBar barStyle={dark ? 'light-content' : 'dark-content'} />
         <LockScreen
-          lang={prefs.lang}
           onUnlock={onUnlock}
           biometricEnabled={prefs.biometricEnabled}
           attempts={lockAttempts}

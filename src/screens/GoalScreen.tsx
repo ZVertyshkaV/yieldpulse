@@ -301,7 +301,9 @@ const ForecastChart: React.FC<{ plan: GoalPlan; target: number; width: number; h
 const Row: React.FC<{ k: string; v: string; color?: string }> = ({ k, v, color }) => (
   <View style={s.infoRow}>
     <Text style={s.infoKey}>{k}</Text>
-    <Text style={[s.infoVal, color ? { color } : null]}>{v}</Text>
+    <Text style={[s.infoVal, color ? { color } : null]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
+      {v}
+    </Text>
   </View>
 );
 

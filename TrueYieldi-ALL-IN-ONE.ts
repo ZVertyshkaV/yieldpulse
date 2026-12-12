@@ -2717,9 +2717,11 @@ const build = () => StyleSheet.create({
   btnGhostText: { color: C.text, fontSize: 14, fontWeight: '600' },
   btnDisabled: { opacity: 0.45 },
 
-  infoRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 7 },
-  infoKey: { color: C.dim, fontSize: 13 },
-  infoVal: { color: C.text, fontSize: 13, fontWeight: '600', maxWidth: '62%' },
+  // Ключ и значение в строке не наезжают друг на друга: ключ занимает место,
+  // но может сжиматься, значение не переносится и прижимается вправо.
+  infoRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 7, gap: 12 },
+  infoKey: { color: C.dim, fontSize: 13, flex: 1, flexShrink: 1 },
+  infoVal: { color: C.text, fontSize: 13, fontWeight: '600', flexShrink: 0, textAlign: 'right' },
 
   footer: { color: C.dim, fontSize: 11, lineHeight: 16, marginTop: 14 },
 
@@ -3299,7 +3301,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PERIOD_LIST, type ChartPeriod, type HistoryResult, type Portfolio, type Position, periodLabel, type Prefs } from '../types';
 import { C } from '../theme';
 import { clock, fmt, money, signedPct } from '../utils/format';
-import { badgeText, displayName, instrumentIcon, instrumentLabel } from '../utils/instruments';
+import { badgeText, displayName, instrumentLabel } from '../utils/instruments';
 import { HistoryChart, Pill, smoothPoints } from '../components/ui';
 import { CryptoSection } from '../components/Crypto';
 import { s } from '../styles';
@@ -5490,7 +5492,6 @@ const Root: React.FC = () => {
       <View style={s.root}>
         <StatusBar barStyle={dark ? 'light-content' : 'dark-content'} />
         <LockScreen
-          lang={prefs.lang}
           onUnlock={onUnlock}
           biometricEnabled={prefs.biometricEnabled}
           attempts={lockAttempts}
@@ -7845,7 +7846,9 @@ const ForecastChart: React.FC<{ plan: GoalPlan; target: number; width: number; h
 const Row: React.FC<{ k: string; v: string; color?: string }> = ({ k, v, color }) => (
   <View style={s.infoRow}>
     <Text style={s.infoKey}>{k}</Text>
-    <Text style={[s.infoVal, color ? { color } : null]}>{v}</Text>
+    <Text style={[s.infoVal, color ? { color } : null]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
+      {v}
+    </Text>
   </View>
 );
 
