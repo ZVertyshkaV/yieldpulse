@@ -117,8 +117,12 @@ export const LiquidGlass: React.FC<LiquidGlassProps> = ({
   }
 
   const useNative = enableNative && supportsAgsLiquidGlass();
-  const useAndroidBlur = !useNative && Platform.OS === 'android' && androidApi() >= 31 && Boolean(glass.target) && targetReady;
-  const useIosBlur = !useNative && Platform.OS === 'ios';
+  // Нативный AGSL-шейдер умеет «стекло» сам. Если он недоступен (старая
+  // Android, expo-go, сборка без модуля) — дорисовываем BlurView поверх.
+  // Раньше здесь стояло `!useNative`, и на Android 13+ карточки оставались
+  // просто полупрозрачной плашкой без размытия — «мутное стекло».
+  const useAndroidBlur = Platform.OS === 'android' && androidApi() >= 31 && Boolean(glass.target) && targetReady;
+  const useIosBlur = Platform.OS === 'ios' && !useNative;
 
   return (
     <View
@@ -135,15 +139,29 @@ export const LiquidGlass: React.FC<LiquidGlassProps> = ({
       ]}
     >
       {useNative && NativeLiquidGlassView ? (
-        <NativeLiquidGlassView
-          pointerEvents="none"
-          style={[StyleSheet.absoluteFill, { borderRadius: radius }]}
-          intensity={clamp01(intensity)}
-          radius={radius}
-          chromatic={clamp01(chromatic)}
-          tint={hexToRgb(tint)}
-          highlight={hexToRgb(highlight)}
-        />
+        <>
+          <NativeLiquidGlassView
+            pointerEvents="none"
+            style={[StyleSheet.absoluteFill, { borderRadius: radius }]}
+            intensity={clamp01(intensity)}
+            radius={radius}
+            chromatic={clamp01(chromatic)}
+            tint={hexToRgb(tint)}
+            highlight={hexToRgb(highlight)}
+          />
+          {/* Подложка нативного стекла тонкая: без BlurView фон просвечивает
+              ровным серым и выглядит мутно, а не как размытое стекло. */}
+          {useAndroidBlur && (
+            <BlurView
+              pointerEvents="none"
+              style={[StyleSheet.absoluteFill, { borderRadius: radius }]}
+              intensity={blurAmount}
+              tint={blurTint}
+              blurTarget={glass.target ?? undefined}
+              blurMethod="dimezisBlurView"
+            />
+          )}
+        </>
       ) : (
         <>
           {(useAndroidBlur || useIosBlur) && (

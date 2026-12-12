@@ -4213,7 +4213,7 @@ const ACCENT_OPTIONS: Array<{ v: AccentKey; label: string }> = [
   { v: 'lime', label: 'Лаймовый' },
   { v: 'indigo', label: 'Индиго' },
   { v: 'cyan', label: 'Голубой' },
-  { v: 'magenta', label: 'Маджента' },
+  { v: 'magenta', label: 'Черевика' },
   { v: 'brown', label: 'Коричневый' },
   { v: 'steel', label: 'Стальной' },
 ];
