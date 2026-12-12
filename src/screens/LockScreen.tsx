@@ -34,7 +34,8 @@ export const LockScreen: React.FC<Props> = ({ lang, onUnlock, biometricEnabled, 
   const [error, setError] = useState('');
   const [bioTried, setBioTried] = useState(false);
 
-  const ru = lang === 'ru';
+  // Меню и экраны — только на русском. Английский остаётся лишь на приветствии.
+  const ru = true;
 
   // Биометрию спрашиваем сразу при открытии экрана, но только один раз
   useEffect(() => {

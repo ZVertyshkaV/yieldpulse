@@ -43,7 +43,7 @@ export const OnboardingScreen: React.FC<Props> = ({ onCheckToken, onDone }) => {
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
 
-  const [step, setStep] = useState<Step>('lang');
+  const [step, setStep] = useState<Step>('welcome');
   const [lang, setLang] = useState<Lang>('ru');
   const [accepted, setAccepted] = useState(false);
   const [legal, setLegal] = useState<'privacy' | 'terms' | null>(null);
@@ -61,7 +61,7 @@ export const OnboardingScreen: React.FC<Props> = ({ onCheckToken, onDone }) => {
   const back = () => {
     setError('');
     if (step === 'lang') return;
-    if (step === 'welcome') setStep('lang');
+    if (step === 'welcome') return;
     else if (step === 'legal') setStep('welcome');
     else if (step === 'token') setStep('legal');
     else if (step === 'pin') setStep('token');
@@ -93,7 +93,7 @@ export const OnboardingScreen: React.FC<Props> = ({ onCheckToken, onDone }) => {
       return;
     }
     if (pin !== pin2) {
-      setError(lang === 'ru' ? 'PIN не совпал' : 'PIN does not match');
+      setError(true ? 'PIN не совпал' : 'PIN does not match');
       return;
     }
     setSaving(true);
@@ -319,15 +319,13 @@ export const OnboardingScreen: React.FC<Props> = ({ onCheckToken, onDone }) => {
         {step === 'pin' && (
           <>
             <Text style={{ color: C.text, fontSize: 26, fontWeight: '600', marginTop: 8 }}>
-              {lang === 'ru' ? 'Код доступа' : 'Access code'}
+              {true ? 'Код доступа' : 'Access code'}
             </Text>
             <Text style={{ color: C.dim, fontSize: 14, lineHeight: 21, marginTop: 10 }}>
-              {lang === 'ru'
-                ? `Придумайте код из ${PIN_LEN} цифр. Им шифруется токен: без кода файл настроек бесполезен. Дальше можно будет входить по отпечатку или лицу.`
-                : `Choose a ${PIN_LEN}-digit code. It encrypts your token, so the settings file is useless without it. You can use fingerprint or face later.`}
+              {`Придумайте код из ${PIN_LEN} цифр. Им шифруется токен: без кода файл настроек бесполезен.`}
             </Text>
 
-            <Text style={[s.inputLabel, { marginTop: 20 }]}>{lang === 'ru' ? 'Код' : 'Code'}</Text>
+            <Text style={[s.inputLabel, { marginTop: 20 }]}>{true ? 'Код' : 'Code'}</Text>
             <TextInput
               value={pin}
               onChangeText={(v) => {
@@ -340,7 +338,7 @@ export const OnboardingScreen: React.FC<Props> = ({ onCheckToken, onDone }) => {
               style={[s.input, { marginTop: 8 }]}
             />
 
-            <Text style={[s.inputLabel, { marginTop: 14 }]}>{lang === 'ru' ? 'Повторите' : 'Repeat'}</Text>
+            <Text style={[s.inputLabel, { marginTop: 14 }]}>{true ? 'Повторите' : 'Repeat'}</Text>
             <TextInput
               value={pin2}
               onChangeText={(v) => {
