@@ -663,27 +663,40 @@ ${DONATE_CARD}
         <Chips options={THEME_OPTIONS} value={prefs.themeMode} onChange={(v) => onPrefs({ themeMode: v })} />
 
         <View style={{ height: 12 }} />
-        <Text style={s.inputLabel}>Акцентный цвет</Text>
-        <Chips options={ACCENT_OPTIONS} value={prefs.accent} onChange={(v) => onPrefs({ accent: v })} />
+        {/* Одна шкала: слева темы, справа цвета. Отдельного блока «тема» нет —
+            тема и цвет это одно и то же действие, просто разные способы выбрать. */}
+        <View style={s.themeBar}>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.themeRow}>
+            {THEME_PRESETS.map((p) => {
+              const active = p.materialYou
+                ? prefs.materialYou
+                : !prefs.materialYou && prefs.accent === p.accent;
+              return (
+                <Pressable
+                  key={p.id}
+                  onPress={() => onPrefs({ accent: p.accent, materialYou: p.materialYou })}
+                  style={[s.themeChip, active && { borderColor: C.accent, backgroundColor: C.accentSoft }]}
+                >
+                  <Text style={[s.themeChipText, active && { color: C.accent }]}>{p.label}</Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        </View>
 
         <View style={{ height: 12 }} />
-        <Text style={s.inputLabel}>Готовая тема</Text>
-        <View style={s.presetGrid}>
-          {THEME_PRESETS.map((p) => {
-            const active = p.materialYou
-              ? prefs.materialYou
-              : !prefs.materialYou && prefs.accent === p.accent;
-            const hex = p.materialYou ? ACCENTS[prefs.accent] ?? ACCENTS.gold : ACCENTS[p.accent];
+        <Text style={s.inputLabel}>Акцентный цвет</Text>
+        <View style={s.swatchRow}>
+          {ACCENT_OPTIONS.map((a) => {
+            const active = !prefs.materialYou && prefs.accent === a.v;
             return (
               <Pressable
-                key={p.id}
-                onPress={() => onPrefs({ accent: p.accent, materialYou: p.materialYou })}
-                style={[s.preset, active && { borderColor: C.accent }]}
+                key={a.v}
+                onPress={() => onPrefs({ accent: a.v, materialYou: false })}
+                accessibilityLabel={a.label}
+                style={[s.swatchWrap, active && { borderColor: ACCENTS[a.v] }]}
               >
-                <View style={[s.presetDot, { backgroundColor: hex }]} />
-                <Text style={[s.presetLabel, active && { color: C.accent }]} numberOfLines={1}>
-                  {p.label}
-                </Text>
+                <View style={[s.swatch, { backgroundColor: ACCENTS[a.v] }]} />
               </Pressable>
             );
           })}

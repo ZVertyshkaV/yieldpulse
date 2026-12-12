@@ -268,6 +268,30 @@ const build = () => StyleSheet.create({
   presetDot: { width: 12, height: 12, borderRadius: 6 },
   presetLabel: { color: C.text, fontSize: 13, fontWeight: '600' },
 
+  // Оформление: темы слева лентой, цвета справа кружками
+  themeBar: { marginHorizontal: -16 },
+  themeRow: { paddingHorizontal: 16, gap: 8 },
+  themeChip: {
+    paddingVertical: 8,
+    paddingHorizontal: 13,
+    borderRadius: 11,
+    borderWidth: 1,
+    borderColor: C.line,
+    backgroundColor: C.card2,
+  },
+  themeChipText: { color: C.text, fontSize: 13, fontWeight: '600' },
+  swatchRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  swatchWrap: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    borderWidth: 2,
+    borderColor: 'transparent',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  swatch: { width: 30, height: 30, borderRadius: 15 },
+
   // Таблица доходов по годам
   tableHead: {
     flexDirection: 'row',
