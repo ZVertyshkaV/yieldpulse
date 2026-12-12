@@ -29,34 +29,11 @@ const PositionRow: React.FC<{
   item: Position;
   share: number;
   currency: string;
-  compact: boolean;
   hidden: boolean;
-}> = ({ item, share, currency, compact, hidden }) => {
+}> = ({ item, share, currency, hidden }) => {
   const up = item.yieldProfit >= 0;
   const digits = item.quantity % 1 === 0 ? 0 : 2;
   const cur = item.currency || currency;
-
-  if (compact) {
-    // Компактный режим: тикер + доля, без подписи и полоски
-    return (
-      <View style={[s.row, item.blocked && { opacity: 0.6 }]}>
-        <View style={s.rowTop}>
-          <Text style={s.tickerText} numberOfLines={1}>
-            {instrumentIcon(item.type)} {item.ticker}
-          </Text>
-          <Text style={s.rowSub} numberOfLines={1}>
-            {fmt(share * 100, 1)}%
-          </Text>
-          <View style={s.rowRight}>
-            <Text style={s.rowValue}>{hidden ? '•••••' : item.fxMissing ? '—' : money(item.totalValue, 0, currency)}</Text>
-            <Text style={[s.rowDelta, { color: up ? C.green : C.red }]} numberOfLines={1}>
-              {signedPct(item.yieldPercent)}
-            </Text>
-          </View>
-        </View>
-      </View>
-    );
-  }
 
   return (
     <View style={[s.row, item.blocked && { opacity: 0.6 }]}>
@@ -351,7 +328,6 @@ export const PortfolioScreen: React.FC<Props> = ({
               item={p}
               share={data.totalValue > 0 ? p.totalValue / data.totalValue : 0}
               currency={data.currency}
-              compact={prefs.compactMode}
               hidden={prefs.hideBalances}
             />
           </Pressable>
@@ -394,3 +370,5 @@ export const PortfolioScreen: React.FC<Props> = ({
 // ==============================================================================
 
 // ==============================================================================
+
+

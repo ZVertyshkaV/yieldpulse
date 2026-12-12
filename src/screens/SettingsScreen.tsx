@@ -627,13 +627,6 @@ ${DONATE_CARD}
         <Chips options={TEXT_OPTIONS} value={prefs.textSize} onChange={(v) => onPrefs({ textSize: v })} />
 
         <View style={{ height: 12 }} />
-        <SwitchRow
-          label="Компактный список позиций"
-          value={prefs.compactMode}
-          onChange={(v) => onPrefs({ compactMode: v })}
-        />
-
-        <View style={{ height: 12 }} />
         <Text style={s.inputLabel}>Сортировка позиций</Text>
         <Chips
           options={[
@@ -840,3 +833,4 @@ ${DONATE_CARD}
 // ==============================================================================
 
 // ==============================================================================
+

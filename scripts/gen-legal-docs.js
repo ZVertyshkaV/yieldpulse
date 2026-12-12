@@ -21,8 +21,11 @@ const outDir = path.join(root, 'docs');
 fs.mkdirSync(outDir, { recursive: true });
 
 const write = (file, title, paragraphs) => {
+  // Дата вступления в силу и номер редакции — из legal.ts, чтобы не разъезжались
+  const subtitle = L.DOC_SUBTITLE ? `**${L.DOC_SUBTITLE}**\n\n` : '';
   const text =
     `# ${title}\n\n` +
+    subtitle +
     paragraphs.join('\n\n') +
     '\n';
   fs.writeFileSync(path.join(outDir, file), text, 'utf8');

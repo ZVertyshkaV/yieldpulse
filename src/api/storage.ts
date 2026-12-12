@@ -43,7 +43,6 @@ export const DEFAULT_PREFS: Prefs = {
   sortBy: 'value',
   profitFilter: 'all',
   search: '',
-  compactMode: false,
   cryptoEnabled: true,
   refreshIntervalSec: 60,
   hideBalances: false,
@@ -113,7 +112,6 @@ export const loadPrefs = async (): Promise<Prefs> => {
     merged.sortBy = oneOf(merged.sortBy, VALID_SORT, 'value');
     merged.profitFilter = oneOf(merged.profitFilter, VALID_PROFIT_FILTER, 'all');
     merged.search = ''; // поиск по позициям между запусками не восстанавливаем
-    merged.compactMode = merged.compactMode === true;
     merged.cryptoEnabled = merged.cryptoEnabled !== false;
     merged.refreshIntervalSec = oneOf(merged.refreshIntervalSec, VALID_REFRESH, 60);
     merged.hideBalances = merged.hideBalances === true;
@@ -236,3 +234,4 @@ export const clearAll = async (): Promise<void> => {
 // ==============================================================================
 
 // ==============================================================================
+

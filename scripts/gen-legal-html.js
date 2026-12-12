@@ -50,7 +50,7 @@ const page = (title, paragraphs) => `<!DOCTYPE html>
 <body>
 <main>
   <h1>${esc(title)}</h1>
-  <div class="meta">True Yieldi · Дата вступления в силу: 6 декабря 2026 г.</div>
+  <div class="meta">True Yieldi · ${esc(L.DOC_SUBTITLE || 'Дата вступления в силу: 6 декабря 2026 г.')}</div>
 ${paragraphs.map((p) => '  <p>' + esc(p) + '</p>').join('\n')}
   <footer>
     True Yieldi не является инвестиционной рекомендацией и не связано с Т-Банком.
