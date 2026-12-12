@@ -64,6 +64,12 @@ export const DEFAULT_PREFS: Prefs = {
   goalMonthlyAdd: 0,
   goalInflation: null,
   goalYield: null,
+
+  // Первый запуск: свежая установка всегда проходит онбординг
+  onboarded: false,
+  lang: 'ru',
+  lockEnabled: true,
+  biometricEnabled: false,
 };
 
 // Валидаторы для полей нового формата — чтобы старые сохранения не ломали типы
@@ -165,6 +171,13 @@ export const loadPrefs = async (): Promise<Prefs> => {
     typeof merged.goalYield === 'number' && Number.isFinite(merged.goalYield) && merged.goalYield > 0 && merged.goalYield <= 100
       ? merged.goalYield
       : null;
+
+  // Первый запуск и защита. У старой установки флага нет — тогда считаем,
+  // что онбординг пройден: обновление не должно выкидывать на приветствие.
+  merged.onboarded = merged.onboarded === true;
+  merged.lang = merged.lang === 'en' ? 'en' : 'ru';
+  merged.lockEnabled = merged.lockEnabled === true;
+  merged.biometricEnabled = merged.biometricEnabled === true;
 
     // Порядок вкладок должен содержать все четыре известные вкладки без повторов
     if (

@@ -20,6 +20,7 @@ import { C } from '../theme';
 import { s } from '../styles';
 import { dateTime } from '../utils/format';
 import { Dialog, LegalModal, type DialogButton } from '../components/Dialog';
+import { LANGS } from '../i18n';
 import { FeedbackCard } from '../components/Feedback';
 import { isReviewAvailable, openInRuStore, requestReview, REVIEW_SILENT } from '../native/rustore';
 import { PRIVACY_TEXT, PRIVACY_TITLE, SUPPORT_EMAIL, TERMS_TEXT, TERMS_TITLE } from '../legal';
@@ -472,6 +473,45 @@ ${DONATE_CARD}
         </Pressable>
       </View>
 
+      {/* Язык и защита */}
+      <View style={[s.card, { marginTop: 16 }]}>
+        <Text style={s.sectionTitle}>Язык</Text>
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          {LANGS.map((l) => (
+            <Pressable
+              key={l.id}
+              onPress={() => onPrefs({ lang: l.id })}
+              style={[s.periodBtn, prefs.lang === l.id && s.periodBtnActive, { flex: 1 }]}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: prefs.lang === l.id }}
+            >
+              <Text style={[s.periodText, prefs.lang === l.id && s.periodTextActive]}>{l.native}</Text>
+            </Pressable>
+          ))}
+        </View>
+        <Text style={{ color: C.dim, fontSize: 12, marginTop: 10, lineHeight: 17 }}>
+          Переводится онбординг и главные подписи. Остальные экраны пока по-русски.
+        </Text>
+      </View>
+
+      <View style={[s.card, { marginTop: 12 }]}>
+        <Text style={s.sectionTitle}>Защита</Text>
+        <SwitchRow
+          label="Спрашивать код при запуске"
+          value={prefs.lockEnabled}
+          onChange={(v) => onPrefs({ lockEnabled: v })}
+        />
+        <SwitchRow
+          label="Вход по отпечатку или лицу"
+          value={prefs.biometricEnabled}
+          onChange={(v) => onPrefs({ biometricEnabled: v })}
+        />
+        <Text style={{ color: C.dim, fontSize: 12, marginTop: 8, lineHeight: 17 }}>
+          Токен шифруется кодом из 6 цифр. Без кода файл настроек не расшифровать — даже если его скопируют.
+          Отпечаток только ускоряет вход, сам по себе токен не открывает.
+        </Text>
+      </View>
+
       <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap', marginTop: 14, marginBottom: 2 }}>
         {SECTION_CHIPS.map((o) => {
           const on = section === o.v;
@@ -833,4 +873,5 @@ ${DONATE_CARD}
 // ==============================================================================
 
 // ==============================================================================
+
 

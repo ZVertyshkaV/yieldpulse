@@ -30,6 +30,9 @@ import {
 } from './src/api/client';
 import { getMockPortfolio } from './src/api/mock';
 import { DEFAULT_PREFS, loadPrefs, loadSnapshot, loadToken, removeSnapshot, removeToken, savePrefs, saveSnapshot, saveToken } from './src/api/storage';
+import { hasVault, lockSession, openToken, sealToken, wipeVault } from './src/api/vault';
+import { OnboardingScreen, type OnboardingResult } from './src/screens/OnboardingScreen';
+import { LockScreen } from './src/screens/LockScreen';
 import { periodDays, type ChartPeriod, type HistoryResult, type Portfolio, type Prefs, type Tab } from './src/types';
 import { instrumentLabel } from './src/utils/instruments';
 import { ACCENTS, C } from './src/theme';
@@ -90,6 +93,14 @@ const Root: React.FC = () => {
   const [upcoming, setUpcoming] = useState<UpcomingDividend[] | null>(null);
   const [forecast, setForecast] = useState<DividendForecast[] | null>(null);
   const [incomeLoading, setIncomeLoading] = useState(false);
+
+  // --- Защита: онбординг и замок ---
+  // locked — приложение закрыто экраном кода. Стартуем закрытыми, чтобы не
+  // мелькнуть портфелем до первого кадра.
+  const [locked, setLocked] = useState(false);
+  const [lockAttempts, setLockAttempts] = useState(0);
+  // Токен после расшифровки: держим в памяти, чтобы не пересчитывать PBKDF2
+  const tokenRef = useRef('');
 
   // Тема: тёмная/светлая/системная/стекло, акцент, размер текста — до отрисовки экранов
   const glass = prefs.themeMode === 'glass';
@@ -184,6 +195,14 @@ const Root: React.FC = () => {
       setPrefs(p);
       setTab(p.defaultTab);
       setPeriod(p.defaultPeriod);
+      // Токен теперь лежит в зашифрованном виде: пока не введён код,
+      // расшифровать нечего, поэтому сразу ставим замок.
+      const hasSealed = await hasVault();
+      if (hasSealed && p.lockEnabled) {
+        setLocked(true);
+        setLoading(false);
+        return;
+      }
       setToken(stored);
       if (stored && !p.refreshOnOpen) {
         setDemo(false);
@@ -348,6 +367,8 @@ const Root: React.FC = () => {
     } catch {
       // хранилище может быть недоступно — состояние всё равно сбрасываем
     }
+    // Шифрованная копия тоже уходит: иначе после сброса код всё ещё что-то открывает
+    await wipeVault();
     void removeSnapshot();
     requestId.current++;
     lastFetch.current = null;
@@ -372,6 +393,70 @@ const Root: React.FC = () => {
     setAccountName('');
   }, []);
 
+  // --- Замок: разблокировка кодом ---
+  const onUnlock = useCallback(
+    async (pin: string): Promise<boolean> => {
+      try {
+        const plain = await openToken(pin);
+        tokenRef.current = plain;
+        setToken(plain);
+        setLocked(false);
+        setLockAttempts(0);
+        setDemo(false);
+        // Загружаем портфель уже с расшифрованным токеном
+        void load(plain, { silent: true });
+        return true;
+      } catch {
+        setLockAttempts((n) => n + 1);
+        return false;
+      }
+    },
+    [load],
+  );
+
+  // Забыли код: стираем шифрованную копию и просим токен заново
+  const onForgotPin = useCallback(async () => {
+    await wipeVault();
+    lockSession();
+    setLocked(false);
+    setToken('');
+    setData(getMockPortfolio());
+    setDemo(true);
+    setNeedsLoad(false);
+    updatePrefsRef.current?.({ onboarded: false });
+  }, []);
+
+  // --- Онбординг: проверка токена и финиш ---
+  const onCheckTokenForOnboarding = useCallback(async (value: string): Promise<boolean> => {
+    const res = await checkToken(value);
+    return res.accounts > 0;
+  }, []);
+
+  const onOnboardingDone = useCallback(
+    async (r: OnboardingResult) => {
+      // Код шифрует токен: без него данные на диске бесполезны
+      if (r.token) {
+        await sealToken(r.token, r.pin);
+        tokenRef.current = r.token;
+        await saveToken(r.token);
+        setToken(r.token);
+        setDemo(false);
+      } else {
+        // Демо: хранилища нет, замок не нужен
+        await wipeVault();
+        setDemo(true);
+      }
+      updatePrefsRef.current?.({
+        onboarded: true,
+        lang: r.lang,
+        lockEnabled: r.token !== '',
+      });
+      setLocked(false);
+      if (r.token) await load(r.token, { force: true });
+    },
+    [load],
+  );
+
   const updatePrefs = useCallback((patch: Partial<Prefs>) => {
     setPrefs((prev) => {
       const next = { ...prev, ...patch };
@@ -379,6 +464,10 @@ const Root: React.FC = () => {
       return next;
     });
   }, []);
+
+  // Свежая ссылка на updatePrefs для обработчиков без зависимостей
+  const updatePrefsRef = useRef<((p: Partial<Prefs>) => void) | null>(null);
+  updatePrefsRef.current = updatePrefs;
 
   const resetPrefs = useCallback(() => {
     setPrefs(DEFAULT_PREFS);
@@ -431,6 +520,32 @@ const Root: React.FC = () => {
   const tabs = prefs.tabOrder
     .map((k) => TABS_DEF.find((t) => t.key === k))
     .filter((t): t is (typeof TABS_DEF)[number] => Boolean(t));
+
+  // Первый запуск: приветствие, язык, соглашение, токен, код
+  if (!prefs.onboarded) {
+    return (
+      <View style={s.root}>
+        <StatusBar barStyle={dark ? 'light-content' : 'dark-content'} />
+        <OnboardingScreen onCheckToken={onCheckTokenForOnboarding} onDone={onOnboardingDone} />
+      </View>
+    );
+  }
+
+  // Замок: портфель закрыт, пока не введён код
+  if (locked) {
+    return (
+      <View style={s.root}>
+        <StatusBar barStyle={dark ? 'light-content' : 'dark-content'} />
+        <LockScreen
+          lang={prefs.lang}
+          onUnlock={onUnlock}
+          biometricEnabled={prefs.biometricEnabled}
+          attempts={lockAttempts}
+          onForgot={onForgotPin}
+        />
+      </View>
+    );
+  }
 
   if (loading) {
     return (
@@ -608,4 +723,5 @@ export default function App(): React.ReactElement {
 // ==============================================================================
 
 // ==============================================================================
+
 

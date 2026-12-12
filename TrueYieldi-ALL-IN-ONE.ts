@@ -242,6 +242,16 @@ export interface Prefs {
   // Своя доходность портфеля для прогноза цели, % годовых нетто.
   // null — считать по факту (фактические выплаты за 12 месяцев).
   goalYield: number | null;
+
+  // --- Первый запуск и защита ---
+  /** Онбординг пройден: иначе показываем приветствие, язык, соглашение и токен */
+  onboarded: boolean;
+  /** Язык интерфейса */
+  lang: 'ru' | 'en';
+  /** Блокировка приложения кодом при запуске */
+  lockEnabled: boolean;
+  /** Разрешить быстрый вход по отпечатку/лицу (дополнительно к коду) */
+  biometricEnabled: boolean;
 }
 
 // Дни до выплаты (купон/дивиденд/погашение)
@@ -821,6 +831,12 @@ export const DEFAULT_PREFS: Prefs = {
   goalMonthlyAdd: 0,
   goalInflation: null,
   goalYield: null,
+
+  // Первый запуск: свежая установка всегда проходит онбординг
+  onboarded: false,
+  lang: 'ru',
+  lockEnabled: true,
+  biometricEnabled: false,
 };
 
 // Валидаторы для полей нового формата — чтобы старые сохранения не ломали типы
@@ -922,6 +938,13 @@ export const loadPrefs = async (): Promise<Prefs> => {
     typeof merged.goalYield === 'number' && Number.isFinite(merged.goalYield) && merged.goalYield > 0 && merged.goalYield <= 100
       ? merged.goalYield
       : null;
+
+  // Первый запуск и защита. У старой установки флага нет — тогда считаем,
+  // что онбординг пройден: обновление не должно выкидывать на приветствие.
+  merged.onboarded = merged.onboarded === true;
+  merged.lang = merged.lang === 'en' ? 'en' : 'ru';
+  merged.lockEnabled = merged.lockEnabled === true;
+  merged.biometricEnabled = merged.biometricEnabled === true;
 
     // Порядок вкладок должен содержать все четыре известные вкладки без повторов
     if (
@@ -3944,6 +3967,7 @@ import { C } from '../theme';
 import { s } from '../styles';
 import { dateTime } from '../utils/format';
 import { Dialog, LegalModal, type DialogButton } from '../components/Dialog';
+import { LANGS } from '../i18n';
 import { FeedbackCard } from '../components/Feedback';
 import { isReviewAvailable, openInRuStore, requestReview, REVIEW_SILENT } from '../native/rustore';
 import { PRIVACY_TEXT, PRIVACY_TITLE, SUPPORT_EMAIL, TERMS_TEXT, TERMS_TITLE } from '../legal';
@@ -4396,6 +4420,45 @@ ${DONATE_CARD}
         </Pressable>
       </View>
 
+      {/* Язык и защита */}
+      <View style={[s.card, { marginTop: 16 }]}>
+        <Text style={s.sectionTitle}>Язык</Text>
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          {LANGS.map((l) => (
+            <Pressable
+              key={l.id}
+              onPress={() => onPrefs({ lang: l.id })}
+              style={[s.periodBtn, prefs.lang === l.id && s.periodBtnActive, { flex: 1 }]}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: prefs.lang === l.id }}
+            >
+              <Text style={[s.periodText, prefs.lang === l.id && s.periodTextActive]}>{l.native}</Text>
+            </Pressable>
+          ))}
+        </View>
+        <Text style={{ color: C.dim, fontSize: 12, marginTop: 10, lineHeight: 17 }}>
+          Переводится онбординг и главные подписи. Остальные экраны пока по-русски.
+        </Text>
+      </View>
+
+      <View style={[s.card, { marginTop: 12 }]}>
+        <Text style={s.sectionTitle}>Защита</Text>
+        <SwitchRow
+          label="Спрашивать код при запуске"
+          value={prefs.lockEnabled}
+          onChange={(v) => onPrefs({ lockEnabled: v })}
+        />
+        <SwitchRow
+          label="Вход по отпечатку или лицу"
+          value={prefs.biometricEnabled}
+          onChange={(v) => onPrefs({ biometricEnabled: v })}
+        />
+        <Text style={{ color: C.dim, fontSize: 12, marginTop: 8, lineHeight: 17 }}>
+          Токен шифруется кодом из 6 цифр. Без кода файл настроек не расшифровать — даже если его скопируют.
+          Отпечаток только ускоряет вход, сам по себе токен не открывает.
+        </Text>
+      </View>
+
       <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap', marginTop: 14, marginBottom: 2 }}>
         {SECTION_CHIPS.map((o) => {
           const on = section === o.v;
@@ -4793,6 +4856,9 @@ import {
 } from './src/api/client';
 import { getMockPortfolio } from './src/api/mock';
 import { DEFAULT_PREFS, loadPrefs, loadSnapshot, loadToken, removeSnapshot, removeToken, savePrefs, saveSnapshot, saveToken } from './src/api/storage';
+import { hasVault, lockSession, openToken, sealToken, wipeVault } from './src/api/vault';
+import { OnboardingScreen, type OnboardingResult } from './src/screens/OnboardingScreen';
+import { LockScreen } from './src/screens/LockScreen';
 import { periodDays, type ChartPeriod, type HistoryResult, type Portfolio, type Prefs, type Tab } from './src/types';
 import { instrumentLabel } from './src/utils/instruments';
 import { ACCENTS, C } from './src/theme';
@@ -4853,6 +4919,14 @@ const Root: React.FC = () => {
   const [upcoming, setUpcoming] = useState<UpcomingDividend[] | null>(null);
   const [forecast, setForecast] = useState<DividendForecast[] | null>(null);
   const [incomeLoading, setIncomeLoading] = useState(false);
+
+  // --- Защита: онбординг и замок ---
+  // locked — приложение закрыто экраном кода. Стартуем закрытыми, чтобы не
+  // мелькнуть портфелем до первого кадра.
+  const [locked, setLocked] = useState(false);
+  const [lockAttempts, setLockAttempts] = useState(0);
+  // Токен после расшифровки: держим в памяти, чтобы не пересчитывать PBKDF2
+  const tokenRef = useRef('');
 
   // Тема: тёмная/светлая/системная/стекло, акцент, размер текста — до отрисовки экранов
   const glass = prefs.themeMode === 'glass';
@@ -4947,6 +5021,14 @@ const Root: React.FC = () => {
       setPrefs(p);
       setTab(p.defaultTab);
       setPeriod(p.defaultPeriod);
+      // Токен теперь лежит в зашифрованном виде: пока не введён код,
+      // расшифровать нечего, поэтому сразу ставим замок.
+      const hasSealed = await hasVault();
+      if (hasSealed && p.lockEnabled) {
+        setLocked(true);
+        setLoading(false);
+        return;
+      }
       setToken(stored);
       if (stored && !p.refreshOnOpen) {
         setDemo(false);
@@ -5111,6 +5193,8 @@ const Root: React.FC = () => {
     } catch {
       // хранилище может быть недоступно — состояние всё равно сбрасываем
     }
+    // Шифрованная копия тоже уходит: иначе после сброса код всё ещё что-то открывает
+    await wipeVault();
     void removeSnapshot();
     requestId.current++;
     lastFetch.current = null;
@@ -5135,6 +5219,70 @@ const Root: React.FC = () => {
     setAccountName('');
   }, []);
 
+  // --- Замок: разблокировка кодом ---
+  const onUnlock = useCallback(
+    async (pin: string): Promise<boolean> => {
+      try {
+        const plain = await openToken(pin);
+        tokenRef.current = plain;
+        setToken(plain);
+        setLocked(false);
+        setLockAttempts(0);
+        setDemo(false);
+        // Загружаем портфель уже с расшифрованным токеном
+        void load(plain, { silent: true });
+        return true;
+      } catch {
+        setLockAttempts((n) => n + 1);
+        return false;
+      }
+    },
+    [load],
+  );
+
+  // Забыли код: стираем шифрованную копию и просим токен заново
+  const onForgotPin = useCallback(async () => {
+    await wipeVault();
+    lockSession();
+    setLocked(false);
+    setToken('');
+    setData(getMockPortfolio());
+    setDemo(true);
+    setNeedsLoad(false);
+    updatePrefsRef.current?.({ onboarded: false });
+  }, []);
+
+  // --- Онбординг: проверка токена и финиш ---
+  const onCheckTokenForOnboarding = useCallback(async (value: string): Promise<boolean> => {
+    const res = await checkToken(value);
+    return res.accounts > 0;
+  }, []);
+
+  const onOnboardingDone = useCallback(
+    async (r: OnboardingResult) => {
+      // Код шифрует токен: без него данные на диске бесполезны
+      if (r.token) {
+        await sealToken(r.token, r.pin);
+        tokenRef.current = r.token;
+        await saveToken(r.token);
+        setToken(r.token);
+        setDemo(false);
+      } else {
+        // Демо: хранилища нет, замок не нужен
+        await wipeVault();
+        setDemo(true);
+      }
+      updatePrefsRef.current?.({
+        onboarded: true,
+        lang: r.lang,
+        lockEnabled: r.token !== '',
+      });
+      setLocked(false);
+      if (r.token) await load(r.token, { force: true });
+    },
+    [load],
+  );
+
   const updatePrefs = useCallback((patch: Partial<Prefs>) => {
     setPrefs((prev) => {
       const next = { ...prev, ...patch };
@@ -5142,6 +5290,10 @@ const Root: React.FC = () => {
       return next;
     });
   }, []);
+
+  // Свежая ссылка на updatePrefs для обработчиков без зависимостей
+  const updatePrefsRef = useRef<((p: Partial<Prefs>) => void) | null>(null);
+  updatePrefsRef.current = updatePrefs;
 
   const resetPrefs = useCallback(() => {
     setPrefs(DEFAULT_PREFS);
@@ -5194,6 +5346,32 @@ const Root: React.FC = () => {
   const tabs = prefs.tabOrder
     .map((k) => TABS_DEF.find((t) => t.key === k))
     .filter((t): t is (typeof TABS_DEF)[number] => Boolean(t));
+
+  // Первый запуск: приветствие, язык, соглашение, токен, код
+  if (!prefs.onboarded) {
+    return (
+      <View style={s.root}>
+        <StatusBar barStyle={dark ? 'light-content' : 'dark-content'} />
+        <OnboardingScreen onCheckToken={onCheckTokenForOnboarding} onDone={onOnboardingDone} />
+      </View>
+    );
+  }
+
+  // Замок: портфель закрыт, пока не введён код
+  if (locked) {
+    return (
+      <View style={s.root}>
+        <StatusBar barStyle={dark ? 'light-content' : 'dark-content'} />
+        <LockScreen
+          lang={prefs.lang}
+          onUnlock={onUnlock}
+          biometricEnabled={prefs.biometricEnabled}
+          attempts={lockAttempts}
+          onForgot={onForgotPin}
+        />
+      </View>
+    );
+  }
 
   if (loading) {
     return (
