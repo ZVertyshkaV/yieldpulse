@@ -70,7 +70,7 @@ class RustoreReviewModule(reactContext: ReactApplicationContext) :
       promise.reject("RuStoreReview", "RuStoreInvalidReviewInfo")
       return
     }
-    manager.launchReviewFlow(currentActivity ?: reactApplicationContext.currentActivity, info)
+    manager.launchReviewFlow(info)
       .addOnSuccessListener {
         pending = null
         promise.resolve(true)
