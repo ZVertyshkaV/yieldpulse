@@ -92,6 +92,11 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
   const insets = useSafeAreaInsets();
   const donutSize = Math.max(Math.min(width - 48, 220), 140);
   const [view, setView] = useState<View3>(prefs.defaultAnalyticsView);
+  // Стартовый вид применяем и при его смене в настройках: экран не перемонтируется,
+  // поэтому useState прочитал бы значение только при первом открытии
+  useEffect(() => {
+    setView(prefs.defaultAnalyticsView);
+  }, [prefs.defaultAnalyticsView]);
   const [picked, setPicked] = useState<number | null>(null);
   // «Глазик»: прятать денежные суммы, проценты и даты остаются видны
   const hidden = prefs.hideBalances;
@@ -130,7 +135,8 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
       perShare: f.perShare,
       currency: f.currency,
       quantity: f.quantity,
-      kind: (prefs.calendarShowCoupons ? 'coupon' : 'dividend') as 'dividend' | 'coupon',
+      // Прогноз строится только по дивидендам — купонного прогноза нет
+      kind: 'dividend' as const,
       isForecast: true,
     }));
     return [...declaredRows, ...forecastRows].sort((a, b) => a.t - b.t);

@@ -72,7 +72,9 @@ export const buildGoalPlan = (input: GoalInput): GoalPlan => {
   const { value, income, planned, target, currentYear, goalYear, monthlyAdd, inflationPct } = input;
   const safeValue = Number.isFinite(value) && value > 0 ? value : 0;
   const safeTarget = Number.isFinite(target) && target > 0 ? target : 0;
-  const infl = inflationPct !== null && Number.isFinite(inflationPct) ? inflationPct / 100 : 0;
+  // Коридор ±50 %: при меньшей базе степень уходила в отрицательные значения
+  const inflRaw = inflationPct !== null && Number.isFinite(inflationPct) ? inflationPct / 100 : 0;
+  const infl = Math.max(-0.5, Math.min(0.5, inflRaw));
   const add = Number.isFinite(monthlyAdd) && monthlyAdd > 0 ? monthlyAdd : 0;
 
   // Из выплаты вычитаем только налог с дивидендов/купонов. Налог с продажи бумаг

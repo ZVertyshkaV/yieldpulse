@@ -211,9 +211,9 @@ const ACCENT_OPTIONS: Array<{ v: AccentKey; label: string }> = [
 ];
 
 // Готовые палитры-наборы: применяются одним нажатием.
-// materialYou — «из обоев», остальные переключают и акцент, и стиль стекла.
+// materialYou оставлен в типе ради совместимости, но не используется:
+// Material You убран (на Samsung он не работал вовсе).
 const THEME_PRESETS: Array<{ id: string; label: string; accent: AccentKey; materialYou: boolean }> = [
-  { id: 'oboi', label: 'Из обоев', accent: 'gold', materialYou: true },
   { id: 'zoloto', label: 'Золото', accent: 'gold', materialYou: false },
   { id: 'grafit', label: 'Графит', accent: 'steel', materialYou: false },
   { id: 'more', label: 'Море', accent: 'teal', materialYou: false },
@@ -330,6 +330,7 @@ export const SettingsScreen: React.FC<Props> = ({
   const presetHide = HIDE_OPTIONS.some((o) => o.v === prefs.hideBelow && o.v !== CUSTOM);
   // Режим «Своя» хранится отдельно: иначе поле исчезало бы, как только введённое число совпало с пресетом
   const [customHide, setCustomHide] = useState(!presetHide);
+  const [hideDraft, setHideDraft] = useState(() => (presetHide ? '' : String(prefs.hideBelow || '')));
   const hideValue = customHide ? CUSTOM : prefs.hideBelow;
 
   const handleSave = () =>
@@ -454,7 +455,7 @@ ${DONATE_CARD}
           <Text style={[s.btnGhostText, !token && { color: C.dim }]}>Удалить токен</Text>
         </Pressable>
 
-        <Pressable style={[s.btn, s.btnGhost]} onPress={onDemo} disabled={demo}>
+        <Pressable style={[s.btn, s.btnGhost, demo && s.btnDisabled]} onPress={onDemo} disabled={demo}>
           <Text style={[s.btnGhostText, demo && { color: C.dim }]}>
             {demo ? 'Демо-режим включён' : 'Включить демо-режим'}
           </Text>
@@ -525,9 +526,12 @@ ${DONATE_CARD}
           onChange={(v) => {
             if (v === CUSTOM) {
               setCustomHide(true);
-              if (presetHide) onPrefs({ hideBelow: 2000 });
+              // Поле показывает текущую сумму, чтобы её можно было поправить, а не набрать заново
+              if (presetHide) setHideDraft(String(prefs.hideBelow || 2000));
+              if (presetHide) onPrefs({ hideBelow: prefs.hideBelow || 2000 });
             } else {
               setCustomHide(false);
+              setHideDraft('');
               onPrefs({ hideBelow: v });
             }
           }}
@@ -538,8 +542,14 @@ ${DONATE_CARD}
             <TextInput
               style={s.input}
               keyboardType="number-pad"
-              value={prefs.hideBelow ? String(prefs.hideBelow) : ''}
-              onChangeText={(t) => onPrefs({ hideBelow: Number(t.replace(/\D/g, '')) || 0 })}
+              value={hideDraft}
+              onChangeText={(t) => {
+                const digits = t.replace(/\D/g, '');
+                // Поле показывает ровно то, что набрал пользователь: иначе
+                // «0» и промежуточные нули схлопывались бы в пустую строку
+                setHideDraft(digits);
+                onPrefs({ hideBelow: Number(digits) || 0 });
+              }}
               placeholder="например, 3000"
               placeholderTextColor={C.grey}
             />

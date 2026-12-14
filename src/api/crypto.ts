@@ -91,6 +91,8 @@ export const fetchCoinSearch = async (query: string): Promise<CoinMeta[]> => {
 
 // Уплотнение длинного ряда до maxPoints точек (первая и последняя остаются).
 export const downsample = (pts: CoinChartPoint[], maxPoints: number): CoinChartPoint[] => {
+  // При maxPoints < 2 шаг делился на ноль, а пустое ведро роняло reduce
+  if (maxPoints < 2) return pts.length > 0 ? [pts[0], pts[pts.length - 1]].filter((p, i, arr) => arr.indexOf(p) === i) : [];
   if (pts.length <= maxPoints) return pts;
   const out: CoinChartPoint[] = [];
   const step = (pts.length - 1) / (maxPoints - 1);
@@ -99,11 +101,14 @@ export const downsample = (pts: CoinChartPoint[], maxPoints: number): CoinChartP
     const from = Math.round(i * step);
     const to = Math.min(Math.round((i + 1) * step), pts.length - 1);
     const bucket = pts.slice(from, to + 1);
+    if (bucket.length === 0) continue;
     const lo = bucket.reduce((a, p) => (p.price < a.price ? p : a));
     const hi = bucket.reduce((a, p) => (p.price > a.price ? p : a));
     out.push(...[lo, hi].sort((a, b) => a.t - b.t));
   }
-  out.push(pts[pts.length - 1]);
+  // Последняя точка уже могла попасть в последнее ведро — не дублируем
+  const last = pts[pts.length - 1];
+  if (out.length === 0 || out[out.length - 1].t !== last.t) out.push(last);
   return out;
 };
 

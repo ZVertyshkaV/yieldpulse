@@ -168,7 +168,12 @@ export const loadPrefs = async (): Promise<Prefs> => {
     }
     merged.goalDate = goalDateOk ? merged.goalDate : null;
     merged.goalMonthlyAdd = Number.isFinite(merged.goalMonthlyAdd) ? merged.goalMonthlyAdd : 0;
-    merged.goalInflation = typeof merged.goalInflation === 'number' && Number.isFinite(merged.goalInflation) ? merged.goalInflation : null;
+    // Инфляция ограничена разумным коридором: при значениях ниже -100 % рост
+  // пополнений уходил в отрицательные степени и прогноз становился NaN
+  merged.goalInflation =
+    typeof merged.goalInflation === 'number' && Number.isFinite(merged.goalInflation) && merged.goalInflation >= -50 && merged.goalInflation <= 50
+      ? merged.goalInflation
+      : null;
   // Своя доходность цели: 0–100 % нетто, иначе считаем по факту (null)
   merged.goalYield =
     typeof merged.goalYield === 'number' && Number.isFinite(merged.goalYield) && merged.goalYield > 0 && merged.goalYield <= 100

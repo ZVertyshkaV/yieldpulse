@@ -358,7 +358,10 @@ export const fetchRubRates = async (token: string): Promise<Record<string, numbe
   // нужен для пересчёта стоимости в $ / € / ¥. ЦБ отдаёт «сколько рублей за
   // единицу» — то же, что нам нужно. Если и он недоступен, остаются рубли.
   const cbrFallback = async (): Promise<void> => {
-    if (Object.keys(rates).length > 1) return;
+    // Дозапрашиваем ЦБ, если хотя бы одной из трёх валют не хватает: раньше
+    // проверка «больше одного курса» пропускала фолбэк, когда приходил только USD,
+    // и EUR/CNY-позиции помечались как «курс неизвестен» на все 10 минут кэша
+    if (FX_PAIRS.every((p) => rates[p.code])) return;
     try {
       const res = await fetch('https://www.cbr-xml-daily.ru/daily_json.js');
       const json = (await res.json()) as { Valute?: Record<string, { Value?: number; Nominal?: number }> };
@@ -404,7 +407,9 @@ export const fetchRubRates = async (token: string): Promise<Record<string, numbe
     // Rates not received: only rubles remain, foreign-currency positions are flagged fxMissing
   }
   await cbrFallback();
-  if (Object.keys(rates).length > 1) fxCache = { at: Date.now(), rates };
+  // В кэш — только полный набор курсов. Неполный держим в памяти на один запрос:
+  // иначе EUR/CNY-позиции «теряли» стоимость на все 10 минут
+  if (FX_PAIRS.every((p) => rates[p.code])) fxCache = { at: Date.now(), rates };
   return rates;
 };
 

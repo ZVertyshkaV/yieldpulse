@@ -80,7 +80,10 @@ export const PayoutCalendar: React.FC<PayoutCalendarProps> = ({
   soonDays,
 }) => {
   const { width } = useWindowDimensions();
-  const now = Date.now();
+  // «Сейчас» фиксируем на монтировании: иначе каждое перерисовывание давало
+  // новое значение, useMemo ниже никогда не кэшировались, а на границе суток
+  // строки переезжали из «ожидает» в «объявлено» прямо во время просмотра.
+  const [now] = useState(() => Date.now());
   const currentYear = new Date(now).getFullYear();
 
   // Период: «На год вперёд» — 12 месяцев от сегодня, либо календарный год
@@ -282,7 +285,7 @@ export const PayoutCalendar: React.FC<PayoutCalendarProps> = ({
               <View style={s.infoRow}>
                 <Text style={s.infoKey}>Доходность</Text>
                 <Text style={s.infoVal}>
-                  {yieldPct === null ? '—' : pct(yieldPct, 2)}
+                  {hidden ? '•••••' : yieldPct === null ? '—' : pct(yieldPct, 2)}
                 </Text>
               </View>
             </View>

@@ -207,6 +207,9 @@ export const wipeVault = async (): Promise<void> => {
   await SecureStore.deleteItemAsync(BIOMETRIC_FLAG, { keychainService: BIOMETRIC_FLAG });
   await SecureStore.deleteItemAsync(GATE_PIN_KEY, { keychainService: GATE_PIN_KEY });
   await SecureStore.deleteItemAsync(GATE_TOKEN_KEY, { keychainService: GATE_TOKEN_KEY });
+  // Ключ устройства тоже уходит: иначе он остаётся на диске навсегда и
+  // после сброса может открыть случайно восстановленную копию
+  await SecureStore.deleteItemAsync(GATE_KEY, { keychainService: GATE_KEY });
 };
 
 /** Разрешена ли биометрия для быстрого входа */

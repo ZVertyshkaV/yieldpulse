@@ -80,7 +80,7 @@ const PositionRow: React.FC<{
           <Text style={s.rowValue}>{hidden ? '•••••' : item.fxMissing ? '—' : conv(item.totalValue, 0)}</Text>
           <Text style={[s.rowDelta, { color: up ? C.green : C.red }]} numberOfLines={1}>
             {up ? '+' : ''}
-            {hidden ? '•••••' : item.fxMissing ? 'курс?' : conv(item.yieldProfit, 0)} · {signedPct(item.yieldPercent)}
+            {hidden ? '•••••' : item.fxMissing ? 'курс?' : conv(item.yieldProfit, 0)} · {hidden ? '•••' : signedPct(item.yieldPercent)}
           </Text>
         </View>
       </View>
@@ -97,7 +97,7 @@ const PositionRow: React.FC<{
           ]}
         />
       </View>
-      <Text style={s.shareLabel}>{fmt(share * 100, 1)}% портфеля</Text>
+      <Text style={s.shareLabel}>{hidden ? '•••' : `${fmt(share * 100, 1)}%`} портфеля</Text>
     </View>
   );
 };
@@ -166,6 +166,7 @@ export const PortfolioScreen: React.FC<Props> = ({
   // позиций (Мосбиржа), поэтому цифры сходятся с портфелем.
   const [viewCurrency, setViewCurrency] = useState<ViewCurrency>('RUB');
   const [rates, setRates] = useState<Record<string, number> | null>(null);
+  const [ratesTry, setRatesTry] = useState(0);
 
   useEffect(() => {
     if (viewCurrency === 'RUB' || rates || !token || demo) return;
@@ -174,11 +175,14 @@ export const PortfolioScreen: React.FC<Props> = ({
       .then((r) => {
         if (alive) setRates(r);
       })
-      .catch(() => undefined);
+      .catch(() => {
+        // Курс не пришёл — повторим через минуту, иначе сумма останется рублёвой
+        if (alive) setTimeout(() => setRatesTry((n) => n + 1), 60_000);
+      });
     return () => {
       alive = false;
     };
-  }, [viewCurrency, rates, token, demo]);
+  }, [viewCurrency, rates, token, demo, ratesTry]);
 
   const cycleCurrency = useCallback(() => {
     setViewCurrency((prev) => {
@@ -303,7 +307,9 @@ export const PortfolioScreen: React.FC<Props> = ({
       <Text style={s.hint}>
         {prefs.hideBalances
           ? 'Нажмите на сумму, чтобы сменить валюту'
-          : `Валюта: ${CURRENCY_SIGN[viewCurrency]} · нажмите на сумму, чтобы сменить`}
+          : inView(data.totalValue) === null
+            ? 'Курс не получен — показываем в рублях'
+            : `Валюта: ${CURRENCY_SIGN[viewCurrency]} · нажмите на сумму, чтобы сменить`}
       </Text>
 
       <View style={s.heroRow}>

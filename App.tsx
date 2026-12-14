@@ -439,6 +439,14 @@ const Root: React.FC = () => {
   // Забыли код: стираем шифрованную копию и просим токен заново
   const onForgotPin = useCallback(async () => {
     await wipeVault();
+    // Открытая копия в обычном хранилище тоже должна уйти, иначе код
+    // не защищает токен: он читается из loadToken() при следующем запуске
+    try {
+      await removeToken();
+    } catch {
+      // хранилище недоступно — vault уже стёрт, этого достаточно
+    }
+    void removeSnapshot();
     lockSession();
     setLocked(false);
     setToken('');
@@ -466,6 +474,11 @@ const Root: React.FC = () => {
       } else {
         // Демо: хранилища нет, замок не нужен
         await wipeVault();
+        try {
+          await removeToken();
+        } catch {
+          // нечего удалять — продолжаем
+        }
         setDemo(true);
       }
       updatePrefsRef.current?.({
@@ -498,9 +511,14 @@ const Root: React.FC = () => {
   const updatePrefsRef = useRef<((p: Partial<Prefs>) => void) | null>(null);
   updatePrefsRef.current = updatePrefs;
 
+  // Сброс настроек не должен выбрасывать в онбординг: пользователь уже настроил
+  // приложение и токен на месте. Сохраняем статус прохождения и язык.
   const resetPrefs = useCallback(() => {
-    setPrefs(DEFAULT_PREFS);
-    void savePrefs(DEFAULT_PREFS);
+    setPrefs((prev) => {
+      const next = { ...DEFAULT_PREFS, onboarded: prev.onboarded, lang: prev.lang };
+      void savePrefs(next);
+      return next;
+    });
   }, []);
 
   // Portfolio export: CSV through the system share sheet, everything stays on the device
