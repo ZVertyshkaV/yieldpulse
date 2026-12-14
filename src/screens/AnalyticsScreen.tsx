@@ -266,20 +266,24 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
                   return;
                 }
                 setPicked(i);
-                // На вкладке «Позиции» сегмент — это бумага: сразу открываем её карточку
-                if (view === 'positions' && onOpenPosition) {
-                  const p = slicePositions[i];
-                  if (p) onOpenPosition(p);
-                }
               }}
             />
             <View style={{ position: 'absolute', alignItems: 'center', paddingHorizontal: 30 }}>
-              {/* Тап в центр кольца снимает выбор */}
+              {/* Тап в центр: выбран сегмент — открываем его бумагу, иначе снимаем выбор */}
               <Pressable
-                onPress={() => setPicked(null)}
+                onPress={() => {
+                  if (picked !== null && view === 'positions' && onOpenPosition) {
+                    const p = slicePositions[picked];
+                    if (p) {
+                      onOpenPosition(p);
+                      return;
+                    }
+                  }
+                  setPicked(null);
+                }}
                 style={{ alignItems: 'center' }}
                 accessibilityRole="button"
-                accessibilityLabel={sel ? 'Снять выбор' : 'Распределение портфеля'}
+                accessibilityLabel={sel ? 'Открыть позицию' : 'Распределение портфеля'}
               >
                 <Text style={{ color: C.dim, fontSize: 12 }} numberOfLines={1}>
                   {sel ? sel.label : view === 'income' ? 'До налога' : 'Всего'}
@@ -289,6 +293,9 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
                 </Text>
                 {sel && sliceTotal > 0 && (
                   <Text style={{ color: C.dim, fontSize: 12 }}>{fmt((sel.value / sliceTotal) * 100, 1)}%</Text>
+                )}
+                {sel && view === 'positions' && onOpenPosition && (
+                  <Text style={{ color: C.accent, fontSize: 11, marginTop: 4 }}>нажмите ещё раз</Text>
                 )}
               </Pressable>
             </View>
@@ -305,11 +312,9 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
                     setPicked(null);
                     return;
                   }
+                  // Строка, как и сегмент, сначала показывает бумагу — и только
+                  // повторный тап по ней открывает карточку
                   setPicked(i);
-                  if (view === 'positions' && onOpenPosition) {
-                    const p = slicePositions[i];
-                    if (p) onOpenPosition(p);
-                  }
                 }}
               >
                 <View style={[s.dot, { backgroundColor: sl.color }]} />
