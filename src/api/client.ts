@@ -694,11 +694,14 @@ const firstOperationDay = (ops: RawOperation[], now: number): number => {
 };
 
 // Day candles with OHLC for a long range, requested year by year.
+  // Произвольный интервал и ограничение количества свечей: на коротких периодах
+// нужен часовой график, а не одна свеча в день
 const fetchCandlesRange = async (
   token: string,
   figi: string,
   from: number,
   to: number,
+  interval: 'CANDLE_INTERVAL_DAY' | 'CANDLE_INTERVAL_HOUR' | 'CANDLE_INTERVAL_15_MIN' = 'CANDLE_INTERVAL_DAY',
 ): Promise<{ candles?: Array<{ time?: string; open?: Quotation; high?: Quotation; low?: Quotation; close?: Quotation }> }> => {
   type RawCandle = { time?: string; open?: Quotation; high?: Quotation; low?: Quotation; close?: Quotation };
   const candles: RawCandle[] = [];
@@ -710,7 +713,7 @@ const fetchCandlesRange = async (
         'MarketDataService',
         'GetCandles',
         token,
-        { instrumentId: figi, from: isoDate(a), to: isoDate(b), interval: 'CANDLE_INTERVAL_DAY' },
+        { instrumentId: figi, from: isoDate(a), to: isoDate(b), interval },
       );
       candles.push(...(data.candles ?? []));
     } catch {
@@ -900,6 +903,8 @@ export interface PositionDetailData {
   closes: Array<{ t: number; price: number }>;
   candles: Array<{ t: number; open: number; high: number; low: number; close: number }>;
   operations: PositionOperation[];
+  /** Интервал свечей: 'day' или 'hour' — от него зависят подписи времени */
+  interval: 'day' | 'hour';
 }
 
 const OPS_LOOKBACK_DAYS = 365;
@@ -915,9 +920,11 @@ export const fetchPositionDetail = async (
   // days <= 0 means "all time": the whole candle history of the instrument
   const from = days > 0 ? now - days * DAY_MS : ALL_TIME_START;
   const opsFrom = now - OPS_LOOKBACK_DAYS * DAY_MS;
+  // На коротких периодах дневных свечей слишком мало — берём часовые
+  const interval: 'day' | 'hour' = days > 0 && days <= 14 ? 'hour' : 'day';
 
   const [candleData, opsData] = await Promise.all([
-    fetchCandlesRange(token, figi, from, now),
+    fetchCandlesRange(token, figi, from, now, interval === 'hour' ? 'CANDLE_INTERVAL_HOUR' : 'CANDLE_INTERVAL_DAY'),
     post<{ operations?: RawOperation[] }>('OperationsService', 'GetOperations', token, {
       accountId,
       figi,
@@ -966,7 +973,7 @@ export const fetchPositionDetail = async (
     .filter((o) => Number.isFinite(o.t))
     .sort((a, b) => b.t - a.t);
 
-  return { closes, candles, operations };
+  return { closes, candles, operations, interval };
 };
 
 // ---------- Income, dividends, coupons, calendar ----------
@@ -1008,6 +1015,8 @@ export interface UpcomingDividend {
   quantity: number;
   total: number; // total, in rubles
   currency: string; // currency of the per-security payout
+  // Дата реестра владельцев (последний день покупки), мс; нет — не известна
+  recordDate?: number;
 }
 
 const YEAR_MS = 365 * DAY_MS;

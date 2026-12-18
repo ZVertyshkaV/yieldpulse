@@ -3,7 +3,10 @@
 import type { IncomeSummary } from './client';
 
 export const NDFL = 0.13; // ставка по умолчанию; в расчёте используется ставка из настроек
+// Базовый горизонт: меньше 12 лет прогноз бессмысленно длинный, а год цели
+// может быть и 2040 — тогда считаем ровно до него (но не больше 50 лет).
 export const HORIZON_YEARS = 12;
+export const MAX_HORIZON_YEARS = 50;
 // Фолбэк, если ни фактических, ни плановых выплат нет: условная доходность 6% годовых до налога
 export const FALLBACK_GROSS_YIELD = 0.06;
 
@@ -38,6 +41,8 @@ export interface YearPoint {
 
 export interface GoalPlan {
   points: YearPoint[];
+  /** Сколько лет от текущего года покрывает прогноз (12…50) */
+  horizon: number;
   basis: Basis;
   factNet: number | null; // факт за 12 месяцев, нетто (null — операций нет)
   plannedNet: number | null; // план на 12 месяцев, нетто (null — выплат нет)
@@ -112,10 +117,14 @@ export const buildGoalPlan = (input: GoalInput): GoalPlan => {
   const useYield = manual ?? netYield;
   const manualIncome = manual !== null ? safeValue * manual : null;
 
-  const incomes = simulate(safeValue, useYield, add, infl, HORIZON_YEARS);
+  // Горизонт: минимум 12 лет, но если цель далёкая (например, 2045) — считаем
+  // до неё, чтобы график не обрывался раньше нужной точки.
+  const horizon = Math.max(HORIZON_YEARS, Math.min(Math.max(goalYear - currentYear, 0), MAX_HORIZON_YEARS));
+
+  const incomes = simulate(safeValue, useYield, add, infl, horizon);
   const points: YearPoint[] = [];
   let portfolio = safeValue;
-  for (let i = 0; i <= HORIZON_YEARS; i++) {
+  for (let i = 0; i <= horizon; i++) {
     points.push({ year: currentYear + i, income: incomes[i], portfolio });
     portfolio = portfolio + incomes[i] + add * 12 * Math.pow(1 + infl, i);
   }
@@ -131,7 +140,7 @@ export const buildGoalPlan = (input: GoalInput): GoalPlan => {
 
   // Минимальное пополнение в месяц, чтобы к году цели доход достиг цели (бисекция)
   let requiredMonthly: number | null = null;
-  if (safeTarget > 0 && yearsLeft >= 1 && yearsLeft <= HORIZON_YEARS && useYield > 0) {
+  if (safeTarget > 0 && yearsLeft >= 1 && yearsLeft <= horizon && useYield > 0) {
     const enough = (m: number) => simulate(safeValue, useYield, m, infl, yearsLeft)[yearsLeft] >= safeTarget;
     if (enough(0)) {
       requiredMonthly = 0;
@@ -149,6 +158,7 @@ export const buildGoalPlan = (input: GoalInput): GoalPlan => {
 
   return {
     points,
+    horizon,
     basis,
     factNet,
     plannedNet,

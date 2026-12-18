@@ -22,12 +22,12 @@ export type CalendarRow = {
   currency: string;
   quantity: number;
   isForecast: boolean;
+  /** 'dividend' — акция, 'coupon' — облигация: подписи и разбивка зависят от типа */
+  kind?: 'dividend' | 'coupon';
 };
 
 export type PayoutCalendarProps = {
   rows: CalendarRow[] | null;
-  /** Итоги по годам — считает родитель, чтобы не дублировать логику */
-  yearTotals: Map<number, number>;
   /** Месяцы фактических выплат за 24 месяца — для доходности и графика */
   months: IncomeSummary['months'] | null;
   /** Сколько сейчас в портфеле — база для процента доходности */
@@ -46,18 +46,10 @@ const MONTHS_FULL = [
   'январь', 'февраль', 'март', 'апрель', 'май', 'июнь',
   'июль', 'август', 'сентябрь', 'октябрь', 'ноябрь', 'декабрь',
 ];
-const WEEKDAYS_SHORT = ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'];
-
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 const monthKey = (d: Date): string =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-
-/** «7 дек., пн» — как в списке выплат */
-const dayLabel = (t: number): string => {
-  const d = new Date(t);
-  return `${d.getDate()} ${MONTHS_SHORT[d.getMonth()]}, ${WEEKDAYS_SHORT[d.getDay()]}`;
-};
 
 type Bar = {
   month: string; // YYYY-MM
@@ -70,7 +62,6 @@ type Bar = {
 
 export const PayoutCalendar: React.FC<PayoutCalendarProps> = ({
   rows,
-  yearTotals,
   months,
   portfolioValue,
   currency = 'RUB',
@@ -151,24 +142,32 @@ export const PayoutCalendar: React.FC<PayoutCalendarProps> = ({
   const perMonth = totalYear / monthCount;
   const perDay = totalYear / 365;
 
-  // Доходность: выплаты за 12 месяцев к текущей стоимости портфеля
-  const yieldPct = useMemo(() => {
+  // Доходность: выплаты за 12 месяцев к текущей стоимости портфеля.
+  // Показываем два числа: факт (что реально пришло) и с прогнозом (куда идём).
+  const yieldInfo = useMemo(() => {
     if (!months || portfolioValue <= 0) return null;
     const last12 = months.slice(-12);
     if (last12.length === 0) return null;
-    const sum = last12.reduce((a, m) => a + m.dividends + m.coupons, 0);
-    if (sum <= 0) return null;
-    return (sum / portfolioValue) * 100;
+    const factSum = last12.reduce((a, m) => a + m.dividends + m.coupons, 0);
+    const recent = last12.slice(-3);
+    const recentAvg = recent.length ? recent.reduce((a, m) => a + m.dividends + m.coupons, 0) / recent.length : 0;
+    if (factSum <= 0 && recentAvg <= 0) return null;
+    const fact = factSum > 0 ? (factSum / portfolioValue) * 100 : null;
+    const withForecast = ((factSum || recentAvg * 12) / portfolioValue) * 100;
+    return { fact, withForecast, factSum: factSum || recentAvg * 12 };
   }, [months, portfolioValue]);
 
-  // Ближайшие поступления — объявленные и прогнозные вместе, но прогноз
-  // помечен отдельно, чтобы не выдавать оценку за факт.
+  // Ближайшие поступления — только реальные (объявленные) даты, без «примерных»
+  // прогнозов: прогноз живёт на графике и в итогах по месяцам.
   const upcomingRows = useMemo(
-    () => inPeriod.filter((r) => r.t >= now).sort((a, b) => a.t - b.t),
+    () => inPeriod.filter((r) => r.t >= now && !r.isForecast).sort((a, b) => a.t - b.t),
     [inPeriod, now],
   );
 
-  // Группировка ближайших по месяцу
+  // Группировка ближайших по месяцу, а внутри — по бумагам.
+  // В карточке месяца показываем, сколько всего придёт и из чего складывается:
+  // «Сбербанк — 40 000 ₽ · 5 шт × 12 ₽ + …». Без дат по дням — они не нужны,
+  // точную дату всё равно выставляет эмитент.
   const upcomingByMonth = useMemo(() => {
     const out: { month: string; label: string; total: number; items: CalendarRow[] }[] = [];
     for (const r of upcomingRows) {
@@ -196,7 +195,14 @@ export const PayoutCalendar: React.FC<PayoutCalendarProps> = ({
   const padB = 22;
   const barSlot = chartW / monthCount;
   const barW = Math.max(Math.min(barSlot * 0.62, 22), 4);
-  const maxVal = Math.max(...bars.map((b) => b.total), 1);
+  const rawMax = Math.max(...bars.map((b) => b.total), 1);
+  // Один очень высокий столбец не должен сплющивать остальные: если разрыв
+  // между максимумом и вторым значением больше трёх раз, ограничиваем высоту
+  // такого столбца и помечаем его «↑». Иначе все остальные превращаются в полоску.
+  const sorted = bars.map((b) => b.total).sort((a, b) => b - a);
+  const second = sorted[1] ?? 0;
+  const capOn = second > 0 && rawMax > second * 3;
+  const maxVal = capOn ? second * 3 : rawMax;
 
   const legendItem = (color: string, label: string) => (
     <View style={{ flexDirection: 'row', alignItems: 'center', marginRight: 12, marginTop: 6 }}>
@@ -283,15 +289,26 @@ export const PayoutCalendar: React.FC<PayoutCalendarProps> = ({
                 </View>
               )}
               <View style={s.infoRow}>
-                <Text style={s.infoKey}>Доходность</Text>
+                <Text style={s.infoKey}>Доходность (факт)</Text>
                 <Text style={s.infoVal}>
-                  {hidden ? '•••••' : yieldPct === null ? '—' : pct(yieldPct, 2)}
+                  {hidden
+                    ? '•••••'
+                    : yieldInfo === null || yieldInfo.fact === null
+                      ? '—'
+                      : pct(yieldInfo.fact, 2)}
+                </Text>
+              </View>
+              <View style={s.infoRow}>
+                <Text style={s.infoKey}>Доходность с прогнозом</Text>
+                <Text style={s.infoVal}>
+                  {hidden ? '•••••' : yieldInfo === null ? '—' : pct(yieldInfo.withForecast, 2)}
                 </Text>
               </View>
             </View>
             <Text style={{ color: C.dim, fontSize: 11, lineHeight: 16, marginTop: 8 }}>
-              Доходность — выплаты за последние 12 месяцев к текущей стоимости портфеля. Это не обещание
-              повторения: размер и факт выплаты решает эмитент.
+              «Факт» — что реально пришло за последние 12 месяцев. «С прогнозом» — те же выплаты плюс
+              ожидаемые в ближайшие 12 месяцев, по текущей стоимости портфеля. Это не обещание повторения:
+              размер и факт выплаты решает эмитент.
             </Text>
           </View>
 
@@ -322,11 +339,14 @@ export const PayoutCalendar: React.FC<PayoutCalendarProps> = ({
               ))}
               {bars.map((b, i) => {
                 const x = i * barSlot + (barSlot - barW) / 2;
-                const hTotal = (b.total / maxVal) * chartH;
+                // Срезанный столбец: не выше chartH, остальные пересчитаны от second*3
+                const capped = b.total > maxVal;
+                const scale = chartH / maxVal;
+                const hTotal = capped ? chartH : b.total * scale;
                 // Слои снизу вверх: получено → ожидает → прогноз
-                const hAnn = (b.announced / maxVal) * chartH;
-                const hPend = (b.pending / maxVal) * chartH;
-                const hFc = (b.forecast / maxVal) * chartH;
+                const hAnn = Math.min(b.announced * scale, chartH);
+                const hPend = Math.min(b.pending * scale, Math.max(chartH - hAnn, 0));
+                const hFc = Math.min(b.forecast * scale, Math.max(chartH - hAnn - hPend, 0));
                 let y = chartH;
                 const parts: { h: number; fill: string }[] = [
                   { h: hAnn, fill: C.green },
@@ -351,8 +371,14 @@ export const PayoutCalendar: React.FC<PayoutCalendarProps> = ({
                         />
                       );
                     })}
+                    {/* Знак «↑» у срезанного столбца — сумма больше, чем влезает в шкалу */}
+                    {capped && (
+                      <SvgText x={x + barW / 2} y={Math.max(y - 4, 9)} fill={C.dim} fontSize={10} textAnchor="middle">
+                        {'↑'}
+                      </SvgText>
+                    )}
                     {/* Сумма над высоким столбиком, чтобы не мельчить подписи под всеми */}
-                    {hTotal > chartH * 0.35 && !hidden && (
+                    {hTotal > chartH * 0.35 && !hidden && !capped && (
                       <SvgText
                         x={x + barW / 2}
                         y={y - 4}
@@ -384,7 +410,7 @@ export const PayoutCalendar: React.FC<PayoutCalendarProps> = ({
             </View>
           </View>
 
-          {/* Ближайшие поступления */}
+          {/* Ближайшие поступления: месяц → бумаги, без разбивки по дням */}
           {upcomingByMonth.length > 0 && (
             <View style={{ marginTop: 16 }}>
               <Text style={s.sectionTitle}>Ближайшие поступления</Text>
@@ -396,54 +422,36 @@ export const PayoutCalendar: React.FC<PayoutCalendarProps> = ({
                       +{hidden ? '•••••' : money(m.total, 2, currency)}
                     </Text>
                   </View>
-                  {m.items.map((r) => {
-                    const days = Math.max(0, Math.round((r.t - now) / DAY_MS));
-                    return (
-                      <View key={r.key} style={[s.card, { marginTop: 8 }]}>
-                        <View style={s.bestRow}>
-                          <Text style={s.bestName} numberOfLines={1}>
-                            {displayName({ name: r.name, ticker: r.ticker })}
-                          </Text>
-                          {r.isForecast ? (
-                            <Text style={{ color: C.dim, fontSize: 12, fontWeight: '600' }}>прогноз</Text>
-                          ) : days <= soonDays ? (
-                            <Text style={{ color: C.accent, fontSize: 12, fontWeight: '600' }}>скоро</Text>
-                          ) : null}
-                        </View>
-                        <View style={s.infoRow}>
-                          <Text style={s.infoKey}>
-                            {dayLabel(r.t)} · {daysPhrase(days)}
-                          </Text>
+                  <View style={[s.card, { marginTop: 8 }]}>
+                    {m.items.map((r, i) => {
+                      const days = Math.max(0, Math.round((r.t - now) / DAY_MS));
+                      const isCoupon = r.kind === 'coupon';
+                      return (
+                        <View
+                          key={r.key}
+                          style={[s.infoRow, i === 0 && { paddingTop: 0 }, i === m.items.length - 1 && { paddingBottom: 0, borderBottomWidth: 0 }]}
+                        >
+                          <View style={{ flex: 1, flexShrink: 1 }}>
+                            <Text style={{ color: C.text, fontSize: 13.5, fontWeight: '500' }} numberOfLines={1}>
+                              {displayName({ name: r.name, ticker: r.ticker })}
+                            </Text>
+                            <Text style={{ color: C.dim, fontSize: 11, marginTop: 1 }}>
+                              {isCoupon ? 'купон' : 'дивиденд'} · {fmt(r.quantity, 0)} шт × {money(r.perShare, 2, r.currency)}
+                              {days <= soonDays ? ' · скоро' : ` · ${daysPhrase(days)}`}
+                            </Text>
+                          </View>
                           <Text style={[s.infoVal, { color: C.green }]}>
                             +{hidden ? '•••••' : money(r.total, 2, currency)}
                           </Text>
                         </View>
-                        <Text style={{ color: C.dim, fontSize: 11.5, marginTop: 2 }}>
-                          {fmt(r.quantity, 0)} шт × {money(r.perShare, 2, r.currency)}
-                        </Text>
-                      </View>
-                    );
-                  })}
+                      );
+                    })}
+                  </View>
                 </View>
               ))}
             </View>
           )}
         </>
-      )}
-
-      {/* Итоги по годам, когда есть данные хотя бы за один */}
-      {yearTotals.size > 0 && (
-        <View style={[s.card, { marginTop: 16 }]}>
-          <Text style={{ color: C.text, fontSize: 14, fontWeight: '600', marginBottom: 6 }}>По годам</Text>
-          {[...yearTotals.entries()]
-            .sort((a, b) => a[0] - b[0])
-            .map(([y, v]) => (
-              <View key={y} style={s.infoRow}>
-                <Text style={s.infoKey}>{y}</Text>
-                <Text style={s.infoVal}>{hidden ? '•••••' : money(v, 2, currency)}</Text>
-              </View>
-            ))}
-        </View>
       )}
 
       {onToggleCoupons && (
@@ -460,9 +468,8 @@ export const PayoutCalendar: React.FC<PayoutCalendarProps> = ({
       )}
 
       <Text style={s.footer}>
-        Объявленные выплаты — по данным API Т-Инвестиций. «Прогноз» — ожидаемая выплата: та же дата, что и год
-        назад, сумма растёт не быстрее 10% в год. Это не обещание выплаты. Налог на дивиденды удерживает брокер,
-        суммы здесь — до налога.
+        Выплаты — по данным API Т-Инвестиций. Это не обещание выплаты: размер и дату решает эмитент.
+        Суммы и проценты здесь — до налога.
       </Text>
     </View>
   );

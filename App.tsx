@@ -34,16 +34,19 @@ import { hasVault, lockSession, openToken, sealToken, verifyPin, wipeVault } fro
 import { OnboardingScreen, type OnboardingResult } from './src/screens/OnboardingScreen';
 import { LockScreen } from './src/screens/LockScreen';
 import { periodDays, type ChartPeriod, type HistoryResult, type Portfolio, type Position, type Prefs, type Tab } from './src/types';
-import { instrumentLabel } from './src/utils/instruments';
+import { buildPortfolioCsv } from './src/utils/csv';
 import { ACCENTS, C } from './src/theme';
 import { applyTheme, s } from './src/styles';
 import { GlassBackdrop, GlassProvider } from './src/components/glass/GlassContext';
+import { Wallpaper } from './src/components/Wallpaper';
+import { cancelPayoutNotifications, schedulePayoutNotifications } from './src/native/notifications';
 import { Icon, type IconName } from './src/components/Icon';
 import { useMaterialYou } from './src/components/glass/useMaterialYou';
 import { PortfolioScreen } from './src/screens/PortfolioScreen';
 import { AnalyticsScreen } from './src/screens/AnalyticsScreen';
 import { GoalScreen } from './src/screens/GoalScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
+import { useBackHandler } from './src/components/useBackHandler';
 import { currentVersion } from './src/api/updater';
 
 const APP_VERSION = currentVersion();
@@ -73,6 +76,10 @@ const TEXT_SCALE: Record<string, number> = { small: 0.88, normal: 1, large: 1.2 
 const Root: React.FC = () => {
   const scheme = useColorScheme();
   const [tab, setTab] = useState<Tab>(DEFAULT_PREFS.defaultTab);
+
+  // «Назад» на Android: если открыта не главная вкладка — вернуться на «Портфель»;
+  // когда вкладка уже первая, перехват выключен и система сворачивает приложение.
+  useBackHandler(tab !== 'portfolio', () => setTab('portfolio'));
   // Бумага, которую надо открыть на вкладке «Портфель»: сюда приходит тап
   // по сегменту кольца в аналитике. App только передаёт заказ, экран сам
   // показывает карточку и просит сбросить.
@@ -306,6 +313,9 @@ const Root: React.FC = () => {
       .then((r) => {
         if (cancelled) return undefined;
         setUpcoming(r);
+        // Напоминания за 3 дня до выплаты — только когда список обновлён
+        if (prefs.payoutNotify) void schedulePayoutNotifications(r);
+        else void cancelPayoutNotifications();
         return fetchDividendForecast(token, data.positions, r).catch(() => [] as DividendForecast[]);
       })
       .then((f) => {
@@ -320,6 +330,11 @@ const Root: React.FC = () => {
   useEffect(() => {
     setPeriod(prefs.defaultPeriod);
   }, [prefs.defaultPeriod]);
+
+  // Переключатель напоминаний в настройках: выключили — снимаем запланированные
+  useEffect(() => {
+    if (!prefs.payoutNotify) void cancelPayoutNotifications();
+  }, [prefs.payoutNotify]);
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -523,17 +538,9 @@ const Root: React.FC = () => {
 
   // Portfolio export: CSV through the system share sheet, everything stays on the device
   const onExportCsv = useCallback(() => {
-    const head = ['Тикер', 'Название', 'Тип', 'Количество', 'Цена', 'Валюта', 'Стоимость, RUB', 'Вложено, RUB', 'Прибыль, RUB', 'Доходность, %'];
-    const cell = (x: string | number) => `"${String(x).replace(/"/g, '""')}"`;
-    const rows = data.positions.map((p) =>
-      [p.ticker, p.name, instrumentLabel(p.type), p.quantity, p.currentPrice, p.currency, p.totalValue.toFixed(2), p.invested.toFixed(2), p.yieldProfit.toFixed(2), p.yieldPercent.toFixed(2)]
-        .map(cell)
-        .join(';'),
-    );
-    // BOM so Excel opens Cyrillic correctly
-    const csv = '\ufeff' + [head.map(cell).join(';'), ...rows].join('\n');
+    const csv = buildPortfolioCsv(data, accountName || undefined);
     void Share.share({ message: csv, title: 'True Yieldi — портфель.csv' });
-  }, [data.positions]);
+  }, [data, accountName]);
 
   const onClearCache = useCallback(async () => {
     await clearDictionaries();
@@ -606,6 +613,7 @@ const Root: React.FC = () => {
   return (
     <View style={s.root}>
       {glass && <GlassBackdrop target={glassTarget} accent={effectiveAccent} />}
+      {!glass && prefs.wallpaper !== 'none' && <Wallpaper id={prefs.wallpaper} accent={effectiveAccent} />}
       <GlassProvider
         enabled={glass}
         target={glassTarget}

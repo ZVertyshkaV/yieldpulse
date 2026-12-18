@@ -99,16 +99,26 @@ export type CandleHover = {
   x: number;
 };
 
+// Подпись оси X для свечей: на дневном интервале — дата, на часовом — день и время
+const axisLabel = (t: number, interval: 'day' | 'hour'): string => {
+  const d = new Date(t);
+  const p = (x: number) => String(x).padStart(2, '0');
+  if (interval === 'hour') return `${p(d.getDate())}.${p(d.getMonth() + 1)} ${p(d.getHours())}:00`;
+  return `${p(d.getDate())}.${p(d.getMonth() + 1)}`;
+};
+
 export const CandleChart: React.FC<{
   candles: Candle[];
   width: number;
   height: number;
+  /** 'hour' — короткий период: подписи «день чч:мм», 'day' — обычная дата */
+  interval?: 'day' | 'hour';
   onHover: (h: CandleHover) => void;
-}> = ({ candles, width, height, onHover }) => {
+}> = ({ candles, width, height, interval = 'day', onHover }) => {
   if (candles.length < 2 || width <= 0 || height <= 0) return null;
 
   const n = candles.length;
-  const pad = { l: 6, r: 6, t: 12, b: 16 };
+  const pad = { l: 6, r: 6, t: 12, b: interval === 'hour' ? 18 : 16 };
   const w = Math.max(width - pad.l - pad.r, 1);
   const h = Math.max(height - pad.t - pad.b, 1);
 
@@ -123,9 +133,23 @@ export const CandleChart: React.FC<{
   const yOf = (v: number) => pad.t + h - ((v - min) / priceRange) * h;
   const candleWidth = Math.max(w / n * 0.6, 1.5);
 
-  // Скользящее среднее для сглаживания hover
+  // Скользящее среднее для сглаживания hover остаётся только как буфер
+  // последних координат: решает липкий курсор (см. ниже), а не среднее.
   const smoothXRef = useRef<number[]>([]);
   const SMOOTH_WINDOW = 3;
+  // Липкий курсор: свеча меняется, только когда палец ушёл от неё дальше порога.
+  // Раньше точка бралась по среднему из 3 последних координат — на быстром свайпе
+  // она «запаздывала» и показывала соседнюю дату.
+  const stickIdxRef = useRef<number | null>(null);
+  const stickXRef = useRef<number | null>(null);
+  const JITTER_PX = 3;
+
+  // Смена периода/бумаги меняет число свечей — прибиваем курсор в начало
+  React.useEffect(() => {
+    stickIdxRef.current = null;
+    stickXRef.current = null;
+    onHover({ candle: null, x: 0 });
+  }, [candles, onHover]);
 
   const pan = useMemo(() => {
     // Палец ушёл за пределы графика по вертикали — это прокрутка страницы,
@@ -133,6 +157,8 @@ export const CandleChart: React.FC<{
     const MARGIN_PX = 24;
     const clear = () => {
       smoothXRef.current = [];
+      stickIdxRef.current = null;
+      stickXRef.current = null;
       onHover({ candle: null, x: 0 });
     };
     const handle = (e: GestureResponderEvent) => {
@@ -144,18 +170,23 @@ export const CandleChart: React.FC<{
           return;
         }
         const x = t.locationX;
-        smoothXRef.current.push(x);
-        if (smoothXRef.current.length > SMOOTH_WINDOW) smoothXRef.current.shift();
-        const smoothX = smoothXRef.current.reduce((a, v) => a + v, 0) / smoothXRef.current.length;
-        const idx = Math.min(Math.max(Math.round(((smoothX - pad.l) / w) * (n - 1)), 0), n - 1);
-        const candle = candles[idx];
-        onHover({ candle, x: xOf(idx) });
+        const lastX = stickXRef.current;
+        // Микродрожание пальца игнорируем совсем — свеча не мигает
+        if (lastX !== null && Math.abs(x - lastX) < JITTER_PX) return;
+        stickXRef.current = x;
+        const idx = Math.min(Math.max(Math.round(((x - pad.l) / w) * (n - 1)), 0), n - 1);
+        // Одна и та же свеча — не перерисовываем
+        if (stickIdxRef.current === idx) return;
+        stickIdxRef.current = idx;
+        smoothXRef.current = [x];
+        onHover({ candle: candles[idx], x: xOf(idx) });
       }
     };
     return PanResponder.create({
       onStartShouldSetPanResponder: () => false,
       onMoveShouldSetPanResponder: (e, g) =>
         Math.abs(g.dx) > 8 && Math.abs(g.dx) > Math.abs(g.dy),
+      onPanResponderTerminationRequest: () => false,
       onPanResponderGrant: handle,
       onPanResponderMove: handle,
       onPanResponderRelease: clear,
@@ -219,10 +250,10 @@ export const CandleChart: React.FC<{
         })}
         {/* X-axis dates: start / end */}
         <SvgText x={pad.l} y={height - 2} fill={C.dim} fontSize={10} textAnchor="start">
-          {new Date(t0).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' })}
+          {axisLabel(t0, interval)}
         </SvgText>
         <SvgText x={width - pad.r} y={height - 2} fill={C.dim} fontSize={10} textAnchor="end">
-          {new Date(t1).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' })}
+          {axisLabel(t1, interval)}
         </SvgText>
       </Svg>
     </View>

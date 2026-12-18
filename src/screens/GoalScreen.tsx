@@ -7,7 +7,7 @@ import Svg, { Circle, Defs, LinearGradient, Line, Path, Rect, Stop, Text as SvgT
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { IncomeSummary } from '../api/client';
-import { buildGoalPlan, HORIZON_YEARS, type GoalPlan, type PlannedIncome } from '../api/goal';
+import { buildGoalPlan, type GoalPlan, type PlannedIncome } from '../api/goal';
 import type { Portfolio, Prefs } from '../types';
 import { C } from '../theme';
 import { s } from '../styles';
@@ -163,7 +163,10 @@ const ForecastChart: React.FC<{ plan: GoalPlan; target: number; width: number; h
   const step = Math.max(1, Math.round((pts.length - 1) / 4));
   const labelIdx: number[] = [];
   for (let i = 0; i < pts.length - 1; i += step) labelIdx.push(i);
-  labelIdx.push(pts.length - 1);
+  // Последний год подписываем, если он не налезает на предыдущую подпись
+  if (labelIdx.length === 0 || pts.length - 1 - labelIdx[labelIdx.length - 1] >= step * 0.6) {
+    labelIdx.push(pts.length - 1);
+  }
 
   // Money labels of the Y axis: top, middle, bottom and the target line
   const yLabels = yTicks.map((v) => ({ v, y: yOf(v) + 4 }));
@@ -221,6 +224,10 @@ const ForecastChart: React.FC<{ plan: GoalPlan; target: number; width: number; h
         const ly = yOf(last.income);
         const label = `${fmtAxis(last.income)}/год`;
         const textW = label.length * 6.2;
+        // Если выбран какой-то год, подпись конца не показываем — она бы налезала на плашку
+        if (sel !== null) {
+          return <Circle cx={lx} cy={ly} r={3.5} fill={C.accent} />;
+        }
         return (
           <>
             <SvgText
@@ -401,7 +408,7 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
 
   const cur = data.currency || 'RUB';
   const chartWidth = Math.max(width - 64, 0);
-  const tenYear = plan.points[Math.min(10, HORIZON_YEARS)];
+  const tenYear = plan.points[Math.min(10, plan.horizon)];
   const skipped = income?.skippedFx ?? 0;
 
   const basisText =
@@ -421,7 +428,7 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
   } else if (prefs.goalIncome <= 0) {
     banner = { text: 'Укажите желаемый доход в год', color: C.dim };
   } else if (plan.reachIndex === null) {
-    banner = { text: `В горизонте ${years(HORIZON_YEARS)} цель не достигается`, color: C.red };
+    banner = { text: `В горизонте ${years(plan.horizon)} цель не достигается`, color: C.red };
   } else if (plan.reachIndex === 0) {
     banner = { text: 'Цель уже достигнута', color: C.green };
   } else if (plan.goalYearPast) {

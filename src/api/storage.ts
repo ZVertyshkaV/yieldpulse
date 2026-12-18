@@ -37,6 +37,8 @@ export const DEFAULT_PREFS: Prefs = {
   autoRefresh: true,
   themeMode: 'dark',
   accent: 'gold',
+  wallpaper: 'none',
+  payoutNotify: true,
   materialYou: false,
   textSize: 'normal',
   tabOrder: ['portfolio', 'goal', 'analytics', 'settings'],
@@ -79,6 +81,9 @@ const VALID_ACCENTS = [
   'lime', 'indigo', 'cyan', 'magenta', 'brown', 'steel',
 ] as const;
 const VALID_TEXT_SIZES = ['small', 'normal', 'large'] as const;
+const VALID_WALLPAPERS = [
+  'none', 'live', 'circles', 'stripes', 'triangles', 'grid', 'waves', 'orbit', 'rhombus', 'chaos', 'mosaic',
+] as const;
 const VALID_SORT = ['value', 'yield', 'name', 'type'] as const;
 const VALID_PROFIT_FILTER = ['all', 'profit', 'loss'] as const;
 const VALID_PERIODS = [7, 30, 90, 180, 365, 'all'] as const;
@@ -116,6 +121,8 @@ export const loadPrefs = async (): Promise<Prefs> => {
     merged.defaultPeriod = oneOf(merged.defaultPeriod, VALID_PERIODS, 30);
     merged.themeMode = oneOf(merged.themeMode, VALID_THEMES, 'dark');
     merged.accent = oneOf(merged.accent, VALID_ACCENTS, 'gold');
+    merged.wallpaper = oneOf(merged.wallpaper, VALID_WALLPAPERS, 'none');
+    merged.payoutNotify = merged.payoutNotify !== false;
     merged.materialYou = merged.materialYou === true;
     merged.textSize = oneOf(merged.textSize, VALID_TEXT_SIZES, 'normal');
     merged.sortBy = oneOf(merged.sortBy, VALID_SORT, 'value');

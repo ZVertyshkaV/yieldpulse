@@ -14,6 +14,7 @@ import { PayoutCalendar } from '../components/PayoutCalendar';
 import { IncomeChart } from '../components/IncomeChart';
 import { LiquidGlass } from '../components/glass/LiquidGlass';
 import { displayName, isCashPosition } from '../utils/instruments';
+import { useBackHandler } from '../components/useBackHandler';
 import { s } from '../styles';
 import { DISCLAIMER_SHORT } from '../legal';
 
@@ -98,6 +99,11 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
     setView(prefs.defaultAnalyticsView);
   }, [prefs.defaultAnalyticsView]);
   const [picked, setPicked] = useState<number | null>(null);
+  // «Назад» на Android: из секторов, дохода и календаря — на вид «Позиции»
+  useBackHandler(view !== 'positions', () => {
+    setPicked(null);
+    setView('positions');
+  });
   // «Глазик»: прятать денежные суммы, проценты и даты остаются видны
   const hidden = prefs.hideBalances;
 
@@ -106,9 +112,7 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
     [data.positions],
   );
 
-  // Календарь — только дивиденды по акциям; купоны видны на вкладке «Цель»
-
-  // Объявленные выплаты и прогноз в одном списке по дате
+  // Календарь — только дивиденды по акциям; купоны видны на вкладке «Цель»  // Объявленные выплаты и прогноз в одном списке по дате
   const calendarRows = useMemo(() => {
     if (upcoming === null || forecast === null) return null;
     const declaredSource = upcoming.filter(
@@ -142,15 +146,8 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
     return [...declaredRows, ...forecastRows].sort((a, b) => a.t - b.t);
   }, [upcoming, forecast, prefs.calendarShowCoupons, prefs.forecastEnabled]);
 
-  // Сумма выплат по каждому году календаря (в рублях, до налога)
-  const yearTotals = useMemo(() => {
-    const m = new Map<number, number>();
-    for (const r of calendarRows ?? []) {
-      const y = new Date(r.t).getFullYear();
-      m.set(y, (m.get(y) ?? 0) + r.total);
-    }
-    return m;
-  }, [calendarRows]);
+  // Сумма выплат по каждому году календаря (в рублях, до налога) — не показываем
+  // отдельной таблицей, но итог по месяцам в календаре считается из этих же строк
 
   const positionSlices: Slice[] = useMemo(() => {
     const head = sorted.slice(0, 6);
@@ -294,6 +291,25 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
                 {sel && sliceTotal > 0 && (
                   <Text style={{ color: C.dim, fontSize: 12 }}>{fmt((sel.value / sliceTotal) * 100, 1)}%</Text>
                 )}
+                {/* Доходность выбранной бумаги к её стоимости: (прибыль / вложено) */}
+                {sel && view === 'positions' && slicePositions[picked ?? -1] && slicePositions[picked ?? -1]!.invested > 0 && (
+                  <Text
+                    style={{
+                      color: slicePositions[picked ?? -1]!.yieldProfit >= 0 ? C.green : C.red,
+                      fontSize: 11,
+                      fontWeight: '600',
+                      marginTop: 2,
+                    }}
+                    numberOfLines={1}
+                  >
+                    {hidden
+                      ? '•••%'
+                      : `${slicePositions[picked ?? -1]!.yieldProfit >= 0 ? '+' : ''}${fmt(
+                          (slicePositions[picked ?? -1]!.yieldProfit / slicePositions[picked ?? -1]!.invested) * 100,
+                          1,
+                        )}%`}
+                  </Text>
+                )}
                 {sel && view === 'positions' && onOpenPosition && (
                   <Text style={{ color: C.accent, fontSize: 11, marginTop: 4 }}>нажмите ещё раз</Text>
                 )}
@@ -384,7 +400,6 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
             <>
               <PayoutCalendar
                 rows={calendarRows}
-                yearTotals={yearTotals}
                 months={income?.months ?? null}
                 portfolioValue={data.totalValue}
                 currency="RUB"

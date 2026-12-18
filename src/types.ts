@@ -142,6 +142,20 @@ export type AccentKey =
   | 'steel';
 export type TextSize = 'small' | 'normal' | 'large';
 
+// Фоновый рисунок приложения (см. src/components/Wallpaper.tsx)
+export type WallpaperId =
+  | 'none'
+  | 'live'
+  | 'circles'
+  | 'stripes'
+  | 'triangles'
+  | 'grid'
+  | 'waves'
+  | 'orbit'
+  | 'rhombus'
+  | 'chaos'
+  | 'mosaic';
+
 // Сортировка списка позиций
 export type SortBy = 'value' | 'yield' | 'name' | 'type';
 
@@ -155,6 +169,10 @@ export interface Prefs {
   autoRefresh: boolean;
   themeMode: ThemeMode;
   accent: AccentKey;
+  // Фоновый рисунок: 'none' — однотонный фон, 'live' — живые обои
+  wallpaper: WallpaperId;
+  // Напоминания о выплатах (купоны/дивиденды) за 3 дня до даты
+  payoutNotify: boolean;
   // Брать акцент и оттенки стекла из системных цветов Material You (Android 12+).
   // На старых версиях автоматически используется accent.
   materialYou: boolean;

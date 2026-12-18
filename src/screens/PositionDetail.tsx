@@ -18,6 +18,7 @@ import { C } from '../theme';
 import { daysUntil, dateRu, fmt, money, signedPct } from '../utils/format';
 import { badgeText, displayName, instrumentLabel } from '../utils/instruments';
 import { Pill, Sparkline, CandleChart, type CandleHover } from '../components/ui';
+import { useBackHandler } from '../components/useBackHandler';
 import { s } from '../styles';
 import { DISCLAIMER_SHORT } from '../legal';
 
@@ -71,6 +72,11 @@ export const PositionDetail: React.FC<Props> = ({ token, accountId, position, de
   const insets = useSafeAreaInsets();
   const [tab, setTab] = useState<Tab>('price');
   const [period, setPeriod] = useState<ChartPeriod>(30);
+  // «Назад» на Android: с вкладок «Доход» и «Операции» — на «Цену», из карточки — в портфель
+  useBackHandler(true, () => {
+    if (tab !== 'price') setTab('price');
+    else onBack();
+  });
   const [detail, setDetail] = useState<PositionDetailData | null>(null);
   const [payouts, setPayouts] = useState<PayoutItem[] | null>(null);
   const [loading, setLoading] = useState(false);
@@ -242,7 +248,11 @@ export const PositionDetail: React.FC<Props> = ({ token, accountId, position, de
             {candleHover.candle && (
               <View style={{ marginTop: 8, padding: 8, backgroundColor: C.card2, borderRadius: 8 }}>
                 <Text style={{ color: C.text, fontSize: 13, fontWeight: '500' }}>
-                  {new Date(candleHover.candle.t).toLocaleDateString('ru-RU', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' })}
+                  {candleHover.candle.t
+                    ? detail?.interval === 'hour'
+                      ? new Date(candleHover.candle.t).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+                      : new Date(candleHover.candle.t).toLocaleDateString('ru-RU', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' })
+                    : ''}
                 </Text>
                 <Text style={{ color: C.dim, fontSize: 12, marginTop: 2 }}>
                   O {money(candleHover.candle.open, 2, cur)}  H {money(candleHover.candle.high, 2, cur)}  L {money(candleHover.candle.low, 2, cur)}  C {money(candleHover.candle.close, 2, cur)}
@@ -261,6 +271,7 @@ export const PositionDetail: React.FC<Props> = ({ token, accountId, position, de
                   candles={detail.candles}
                   width={Math.max(width - 64, 100)}
                   height={150}
+                  interval={detail.interval}
                   onHover={setCandleHover}
                 />
               ) : detail.closes.length > 1 ? (

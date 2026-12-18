@@ -291,6 +291,16 @@ const build = () => StyleSheet.create({
     justifyContent: 'center',
   },
   swatch: { width: 30, height: 30, borderRadius: 15 },
+  // Плитки выбора фонового рисунка
+  wallpaperTile: {
+    paddingVertical: 8,
+    paddingHorizontal: 11,
+    borderRadius: 11,
+    borderWidth: 1,
+    borderColor: C.line,
+    backgroundColor: C.card2,
+  },
+  wallpaperTileText: { color: C.text, fontSize: 12.5, fontWeight: '600' },
 
   // Таблица доходов по годам
   tableHead: {

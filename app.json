@@ -2,7 +2,7 @@
   "expo": {
     "name": "True Yieldi",
     "slug": "true-yieldi",
-    "version": "2.0.2",
+    "version": "2.1.0",
     "orientation": "portrait",
     "backgroundColor": "#0B0E11",
     "userInterfaceStyle": "dark",
@@ -14,7 +14,7 @@
     },
     "android": {
       "package": "com.vertyshka.trueyieldi",
-      "versionCode": 33,
+      "versionCode": 34,
       "minSdkVersion": 24,
       "targetSdkVersion": 35,
       "adaptiveIcon": {
@@ -38,6 +38,7 @@
       "expo-secure-store",
       "expo-status-bar",
       "expo-file-system",
+      "expo-notifications",
       "./plugins/with-russian-trusted-ca.js",
       "./plugins/with-rustore-review.js"
     ],

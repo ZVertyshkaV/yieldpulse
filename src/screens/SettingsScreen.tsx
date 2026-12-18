@@ -19,6 +19,7 @@ import { ACCENTS, C } from '../theme';
 import { s } from '../styles';
 import { dateTime } from '../utils/format';
 import { Dialog, LegalModal, type DialogButton } from '../components/Dialog';
+import { WALLPAPERS } from '../components/Wallpaper';
 import { PRIVACY_TEXT, PRIVACY_TITLE, SUPPORT_EMAIL, TERMS_TEXT, TERMS_TITLE } from '../legal';
 import { openInRuStore } from '../native/rustore';
 import {
@@ -210,18 +211,7 @@ const ACCENT_OPTIONS: Array<{ v: AccentKey; label: string }> = [
   { v: 'steel', label: 'Стальной' },
 ];
 
-// Готовые палитры-наборы: применяются одним нажатием.
-// materialYou оставлен в типе ради совместимости, но не используется:
-// Material You убран (на Samsung он не работал вовсе).
-const THEME_PRESETS: Array<{ id: string; label: string; accent: AccentKey; materialYou: boolean }> = [
-  { id: 'zoloto', label: 'Золото', accent: 'gold', materialYou: false },
-  { id: 'grafit', label: 'Графит', accent: 'steel', materialYou: false },
-  { id: 'more', label: 'Море', accent: 'teal', materialYou: false },
-  { id: 'noch', label: 'Ночь', accent: 'indigo', materialYou: false },
-  { id: 'yagoda', label: 'Ягода', accent: 'magenta', materialYou: false },
-  { id: 'les', label: 'Лес', accent: 'green', materialYou: false },
-  { id: 'zakat', label: 'Закат', accent: 'orange', materialYou: false },
-];
+// Готовые палитры-наборы (пресеты) убраны: тема и акцент выбираются отдельно
 
 const TEXT_OPTIONS: Array<{ v: TextSize; label: string }> = [
   { v: 'small', label: 'Мелкий' },
@@ -596,26 +586,6 @@ ${DONATE_CARD}
         <Chips options={THEME_OPTIONS} value={prefs.themeMode} onChange={(v) => onPrefs({ themeMode: v })} />
 
         <View style={{ height: 12 }} />
-        {/* Одна шкала: слева темы, справа цвета. Отдельного блока «тема» нет —
-            тема и цвет это одно и то же действие, просто разные способы выбрать. */}
-        <View style={s.themeBar}>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.themeRow}>
-            {THEME_PRESETS.map((p) => {
-              const active = prefs.accent === p.accent;
-              return (
-                <Pressable
-                  key={p.id}
-                  onPress={() => onPrefs({ accent: p.accent })}
-                  style={[s.themeChip, active && { borderColor: C.accent, backgroundColor: C.accentSoft }]}
-                >
-                  <Text style={[s.themeChipText, active && { color: C.accent }]}>{p.label}</Text>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
-        </View>
-
-        <View style={{ height: 12 }} />
         <Text style={s.inputLabel}>Акцентный цвет</Text>
         <View style={s.swatchRow}>
           {ACCENT_OPTIONS.map((a) => {
@@ -632,6 +602,40 @@ ${DONATE_CARD}
             );
           })}
         </View>
+
+        <View style={{ height: 12 }} />
+        <Text style={s.inputLabel}>Фон приложения</Text>
+        <View style={s.swatchRow}>
+          {WALLPAPERS.map((w) => {
+            const active = prefs.wallpaper === w.id;
+            return (
+              <Pressable
+                key={w.id}
+                onPress={() => onPrefs({ wallpaper: w.id })}
+                accessibilityLabel={w.label}
+                style={[s.wallpaperTile, active && { borderColor: C.accent }]}
+              >
+                <Text style={[s.wallpaperTileText, active && { color: C.accent }]} numberOfLines={1}>
+                  {w.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+        {prefs.wallpaper !== 'none' && (
+          <Text style={s.hint}>
+            Фон виден в тёмной и светлой теме. В теме «Стекло» вместо него — размытая подложка.
+          </Text>
+        )}
+
+        <View style={{ height: 12 }} />
+        <Text style={s.inputLabel}>Уведомления</Text>
+        <SwitchRow
+          label="Напоминать за 3 дня до выплаты"
+          value={prefs.payoutNotify}
+          onChange={(v) => onPrefs({ payoutNotify: v })}
+        />
+        <Text style={s.hint}>Дивиденды и купоны. Разрешение на уведомления спросит система.</Text>
 
         <View style={{ height: 12 }} />
         <Text style={s.inputLabel}>Размер текста</Text>
