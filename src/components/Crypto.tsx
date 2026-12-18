@@ -21,6 +21,7 @@ import { C } from '../theme';
 import { s } from '../styles';
 import { money, moneyShort, signedPct } from '../utils/format';
 import { Pill } from './ui';
+import { CryptoDetailScreen } from './CryptoDetail';
 
 /**
  * Цена монеты без округления до нуля. Обычные деньги режут копейки,
@@ -338,6 +339,8 @@ export const CryptoSection: React.FC<{
   const [found, setFound] = useState<CoinMeta[] | null>(null);
   const [searchBusy, setSearchBusy] = useState(false);
   const [searchError, setSearchError] = useState(false);
+  // Открытая полноэкранная карточка монеты (клик по карточке котировки)
+  const [openId, setOpenId] = useState<string | null>(null);
 
   // Видимые монеты: базовые минус скрытые + выбранные пользователем
   const visibleBase = BASE_COINS.filter((b) => !hiddenBase.includes(b.id));
@@ -507,7 +510,7 @@ export const CryptoSection: React.FC<{
               return (
                 <Pressable
                   key={q.id}
-                  onPress={() => setCoin(q.id)}
+                  onPress={() => setOpenId(q.id)}
                   style={[s.card, s.statCard, on && { borderColor: C.accent }]}
                   accessibilityRole="button"
                 >
@@ -665,6 +668,16 @@ export const CryptoSection: React.FC<{
           возможна полная потеря вложенных средств. Это не индивидуальная инвестиционная рекомендация.
         </Text>
       </View>
+
+      {openId !== null && (
+        <CryptoDetailScreen
+          coinId={openId}
+          metas={metas}
+          currency={currency}
+          initialDays={range}
+          onClose={() => setOpenId(null)}
+        />
+      )}
     </>
   );
 };

@@ -180,6 +180,20 @@ export type AccentKey =
   | 'steel';
 export type TextSize = 'small' | 'normal' | 'large';
 
+// Фоновый рисунок приложения (см. src/components/Wallpaper.tsx)
+export type WallpaperId =
+  | 'none'
+  | 'live'
+  | 'circles'
+  | 'stripes'
+  | 'triangles'
+  | 'grid'
+  | 'waves'
+  | 'orbit'
+  | 'rhombus'
+  | 'chaos'
+  | 'mosaic';
+
 // Сортировка списка позиций
 export type SortBy = 'value' | 'yield' | 'name' | 'type';
 
@@ -193,6 +207,10 @@ export interface Prefs {
   autoRefresh: boolean;
   themeMode: ThemeMode;
   accent: AccentKey;
+  // Фоновый рисунок: 'none' — однотонный фон, 'live' — живые обои
+  wallpaper: WallpaperId;
+  // Напоминания о выплатах (купоны/дивиденды) за 3 дня до даты
+  payoutNotify: boolean;
   // Брать акцент и оттенки стекла из системных цветов Material You (Android 12+).
   // На старых версиях автоматически используется accent.
   materialYou: boolean;
@@ -362,7 +380,9 @@ export const buildPalette = (dark: boolean, accent: string, glass = false): Pale
     card2: glass ? 'rgba(235,225,205,0.11)' : dark ? '#212125' : '#EFECE5',
     line: glass ? 'rgba(237,234,228,0.16)' : dark ? 'rgba(237,234,228,0.09)' : 'rgba(23,21,15,0.10)',
     text,
-    dim: glass ? '#9A958B' : dark ? '#9C978C' : '#6B665C',
+    // Тёплый серый убран: на графитовой подложке он читался как «грязный».
+    // Теперь нейтральный серый с чуть большим контрастом.
+    dim: glass ? '#A5A7AC' : dark ? '#A6A8AD' : '#63666C',
     green: dark ? '#4CC38A' : '#16A34A',
     red: dark ? '#E5484D' : '#DC2626',
     accent,
@@ -816,6 +836,8 @@ export const DEFAULT_PREFS: Prefs = {
   autoRefresh: true,
   themeMode: 'dark',
   accent: 'gold',
+  wallpaper: 'none',
+  payoutNotify: true,
   materialYou: false,
   textSize: 'normal',
   tabOrder: ['portfolio', 'goal', 'analytics', 'settings'],
@@ -858,6 +880,9 @@ const VALID_ACCENTS = [
   'lime', 'indigo', 'cyan', 'magenta', 'brown', 'steel',
 ] as const;
 const VALID_TEXT_SIZES = ['small', 'normal', 'large'] as const;
+const VALID_WALLPAPERS = [
+  'none', 'live', 'circles', 'stripes', 'triangles', 'grid', 'waves', 'orbit', 'rhombus', 'chaos', 'mosaic',
+] as const;
 const VALID_SORT = ['value', 'yield', 'name', 'type'] as const;
 const VALID_PROFIT_FILTER = ['all', 'profit', 'loss'] as const;
 const VALID_PERIODS = [7, 30, 90, 180, 365, 'all'] as const;
@@ -895,6 +920,8 @@ export const loadPrefs = async (): Promise<Prefs> => {
     merged.defaultPeriod = oneOf(merged.defaultPeriod, VALID_PERIODS, 30);
     merged.themeMode = oneOf(merged.themeMode, VALID_THEMES, 'dark');
     merged.accent = oneOf(merged.accent, VALID_ACCENTS, 'gold');
+    merged.wallpaper = oneOf(merged.wallpaper, VALID_WALLPAPERS, 'none');
+    merged.payoutNotify = merged.payoutNotify !== false;
     merged.materialYou = merged.materialYou === true;
     merged.textSize = oneOf(merged.textSize, VALID_TEXT_SIZES, 'normal');
     merged.sortBy = oneOf(merged.sortBy, VALID_SORT, 'value');
@@ -947,7 +974,12 @@ export const loadPrefs = async (): Promise<Prefs> => {
     }
     merged.goalDate = goalDateOk ? merged.goalDate : null;
     merged.goalMonthlyAdd = Number.isFinite(merged.goalMonthlyAdd) ? merged.goalMonthlyAdd : 0;
-    merged.goalInflation = typeof merged.goalInflation === 'number' && Number.isFinite(merged.goalInflation) ? merged.goalInflation : null;
+    // Инфляция ограничена разумным коридором: при значениях ниже -100 % рост
+  // пополнений уходил в отрицательные степени и прогноз становился NaN
+  merged.goalInflation =
+    typeof merged.goalInflation === 'number' && Number.isFinite(merged.goalInflation) && merged.goalInflation >= -50 && merged.goalInflation <= 50
+      ? merged.goalInflation
+      : null;
   // Своя доходность цели: 0–100 % нетто, иначе считаем по факту (null)
   merged.goalYield =
     typeof merged.goalYield === 'number' && Number.isFinite(merged.goalYield) && merged.goalYield > 0 && merged.goalYield <= 100
@@ -1388,6 +1420,29 @@ let fxCache: { at: number; rates: Record<string, number> } | null = null;
 export const fetchRubRates = async (token: string): Promise<Record<string, number>> => {
   if (fxCache && Date.now() - fxCache.at < FX_TTL_MS) return fxCache.rates;
   const rates: Record<string, number> = { RUB: 1 };
+
+  // Фолбэк на ЦБ РФ: не у всех токенов есть доступ к FindInstrument, а курс
+  // нужен для пересчёта стоимости в $ / € / ¥. ЦБ отдаёт «сколько рублей за
+  // единицу» — то же, что нам нужно. Если и он недоступен, остаются рубли.
+  const cbrFallback = async (): Promise<void> => {
+    // Дозапрашиваем ЦБ, если хотя бы одной из трёх валют не хватает: раньше
+    // проверка «больше одного курса» пропускала фолбэк, когда приходил только USD,
+    // и EUR/CNY-позиции помечались как «курс неизвестен» на все 10 минут кэша
+    if (FX_PAIRS.every((p) => rates[p.code])) return;
+    try {
+      const res = await fetch('https://www.cbr-xml-daily.ru/daily_json.js');
+      const json = (await res.json()) as { Valute?: Record<string, { Value?: number; Nominal?: number }> };
+      for (const code of ['USD', 'EUR', 'CNY']) {
+        const v = json.Valute?.[code];
+        if (!v || !v.Value || !v.Nominal) continue;
+        const perUnit = v.Value / v.Nominal;
+        if (perUnit > 0) rates[code] = perUnit;
+      }
+    } catch {
+      // сети нет — считаем только в рублях
+    }
+  };
+
   try {
     const found = await Promise.all(
       FX_PAIRS.map(async (pair) => {
@@ -1418,7 +1473,10 @@ export const fetchRubRates = async (token: string): Promise<Record<string, numbe
   } catch {
     // Rates not received: only rubles remain, foreign-currency positions are flagged fxMissing
   }
-  if (Object.keys(rates).length > 1) fxCache = { at: Date.now(), rates };
+  await cbrFallback();
+  // В кэш — только полный набор курсов. Неполный держим в памяти на один запрос:
+  // иначе EUR/CNY-позиции «теряли» стоимость на все 10 минут
+  if (FX_PAIRS.every((p) => rates[p.code])) fxCache = { at: Date.now(), rates };
   return rates;
 };
 
@@ -1703,11 +1761,14 @@ const firstOperationDay = (ops: RawOperation[], now: number): number => {
 };
 
 // Day candles with OHLC for a long range, requested year by year.
+  // Произвольный интервал и ограничение количества свечей: на коротких периодах
+// нужен часовой график, а не одна свеча в день
 const fetchCandlesRange = async (
   token: string,
   figi: string,
   from: number,
   to: number,
+  interval: 'CANDLE_INTERVAL_DAY' | 'CANDLE_INTERVAL_HOUR' | 'CANDLE_INTERVAL_15_MIN' = 'CANDLE_INTERVAL_DAY',
 ): Promise<{ candles?: Array<{ time?: string; open?: Quotation; high?: Quotation; low?: Quotation; close?: Quotation }> }> => {
   type RawCandle = { time?: string; open?: Quotation; high?: Quotation; low?: Quotation; close?: Quotation };
   const candles: RawCandle[] = [];
@@ -1719,7 +1780,7 @@ const fetchCandlesRange = async (
         'MarketDataService',
         'GetCandles',
         token,
-        { instrumentId: figi, from: isoDate(a), to: isoDate(b), interval: 'CANDLE_INTERVAL_DAY' },
+        { instrumentId: figi, from: isoDate(a), to: isoDate(b), interval },
       );
       candles.push(...(data.candles ?? []));
     } catch {
@@ -1909,6 +1970,8 @@ export interface PositionDetailData {
   closes: Array<{ t: number; price: number }>;
   candles: Array<{ t: number; open: number; high: number; low: number; close: number }>;
   operations: PositionOperation[];
+  /** Интервал свечей: 'day' или 'hour' — от него зависят подписи времени */
+  interval: 'day' | 'hour';
 }
 
 const OPS_LOOKBACK_DAYS = 365;
@@ -1924,9 +1987,11 @@ export const fetchPositionDetail = async (
   // days <= 0 means "all time": the whole candle history of the instrument
   const from = days > 0 ? now - days * DAY_MS : ALL_TIME_START;
   const opsFrom = now - OPS_LOOKBACK_DAYS * DAY_MS;
+  // На коротких периодах дневных свечей слишком мало — берём часовые
+  const interval: 'day' | 'hour' = days > 0 && days <= 14 ? 'hour' : 'day';
 
   const [candleData, opsData] = await Promise.all([
-    fetchCandlesRange(token, figi, from, now),
+    fetchCandlesRange(token, figi, from, now, interval === 'hour' ? 'CANDLE_INTERVAL_HOUR' : 'CANDLE_INTERVAL_DAY'),
     post<{ operations?: RawOperation[] }>('OperationsService', 'GetOperations', token, {
       accountId,
       figi,
@@ -1975,7 +2040,7 @@ export const fetchPositionDetail = async (
     .filter((o) => Number.isFinite(o.t))
     .sort((a, b) => b.t - a.t);
 
-  return { closes, candles, operations };
+  return { closes, candles, operations, interval };
 };
 
 // ---------- Income, dividends, coupons, calendar ----------
@@ -2017,6 +2082,8 @@ export interface UpcomingDividend {
   quantity: number;
   total: number; // total, in rubles
   currency: string; // currency of the per-security payout
+  // Дата реестра владельцев (последний день покупки), мс; нет — не известна
+  recordDate?: number;
 }
 
 const YEAR_MS = 365 * DAY_MS;
@@ -2677,6 +2744,16 @@ const build = () => StyleSheet.create({
     justifyContent: 'center',
   },
   swatch: { width: 30, height: 30, borderRadius: 15 },
+  // Плитки выбора фонового рисунка
+  wallpaperTile: {
+    paddingVertical: 8,
+    paddingHorizontal: 11,
+    borderRadius: 11,
+    borderWidth: 1,
+    borderColor: C.line,
+    backgroundColor: C.card2,
+  },
+  wallpaperTileText: { color: C.text, fontSize: 12.5, fontWeight: '600' },
 
   // Таблица доходов по годам
   tableHead: {
@@ -2744,14 +2821,19 @@ const build = () => StyleSheet.create({
   },
 
   tabSafe: { backgroundColor: C.card, borderTopWidth: 1, borderTopColor: C.line },
-  tabBar: { flexDirection: 'row', paddingTop: 6, paddingBottom: 4 },
+  // Ряд из четырёх равных колонок: flex:1 у каждого пункта делит ширину поровну,
+  // поэтому подписи не съезжают относительно своих иконок.
+  tabBar: { flexDirection: 'row', paddingTop: 6, paddingBottom: 4, alignItems: 'stretch' },
   // Кнопка нижней навигации должна быть не меньше 44×44 в высоту.
-  tabItem: { flex: 1, height: 58, alignItems: 'center', justifyContent: 'center' },
+  // Одинаковый зазор «иконка → подпись» у всех вкладок и строгая вертикальная ось
+  tabItem: { flex: 1, height: 58, alignItems: 'center', justifyContent: 'center', gap: 4 },
   // Иконка в одной и той же коробке, чтобы разные глифы не меняли размер кнопки
   tabIcon: { width: 28, height: 24, lineHeight: 24, fontSize: 18, textAlign: 'center', textAlignVertical: 'center', color: C.dim },
   // Иконка вкладки: та же коробка 28×24, что и у глифа, чтобы ряд не сдвигался
-  tabIconBox: { width: 28, height: 24, alignItems: 'center', justifyContent: 'center' },
-  tabLabel: { fontSize: 12, color: C.dim, fontWeight: '600' },
+  // Жёсткий квадратный бокс 24×24 под каждую иконку: глифы разной формы
+  // (мишень круглее, шестерёнка крупнее) больше не меняют высоту пункта
+  tabIconBox: { width: 24, height: 24, alignItems: 'center', justifyContent: 'center' },
+  tabLabel: { fontSize: 11, color: C.dim, fontWeight: '600', textAlign: 'center' },
 });
 
 const base = build();
@@ -2885,16 +2967,26 @@ export type CandleHover = {
   x: number;
 };
 
+// Подпись оси X для свечей: на дневном интервале — дата, на часовом — день и время
+const axisLabel = (t: number, interval: 'day' | 'hour'): string => {
+  const d = new Date(t);
+  const p = (x: number) => String(x).padStart(2, '0');
+  if (interval === 'hour') return `${p(d.getDate())}.${p(d.getMonth() + 1)} ${p(d.getHours())}:00`;
+  return `${p(d.getDate())}.${p(d.getMonth() + 1)}`;
+};
+
 export const CandleChart: React.FC<{
   candles: Candle[];
   width: number;
   height: number;
+  /** 'hour' — короткий период: подписи «день чч:мм», 'day' — обычная дата */
+  interval?: 'day' | 'hour';
   onHover: (h: CandleHover) => void;
-}> = ({ candles, width, height, onHover }) => {
+}> = ({ candles, width, height, interval = 'day', onHover }) => {
   if (candles.length < 2 || width <= 0 || height <= 0) return null;
 
   const n = candles.length;
-  const pad = { l: 6, r: 6, t: 12, b: 16 };
+  const pad = { l: 6, r: 6, t: 12, b: interval === 'hour' ? 18 : 16 };
   const w = Math.max(width - pad.l - pad.r, 1);
   const h = Math.max(height - pad.t - pad.b, 1);
 
@@ -2909,9 +3001,23 @@ export const CandleChart: React.FC<{
   const yOf = (v: number) => pad.t + h - ((v - min) / priceRange) * h;
   const candleWidth = Math.max(w / n * 0.6, 1.5);
 
-  // Скользящее среднее для сглаживания hover
+  // Скользящее среднее для сглаживания hover остаётся только как буфер
+  // последних координат: решает липкий курсор (см. ниже), а не среднее.
   const smoothXRef = useRef<number[]>([]);
   const SMOOTH_WINDOW = 3;
+  // Липкий курсор: свеча меняется, только когда палец ушёл от неё дальше порога.
+  // Раньше точка бралась по среднему из 3 последних координат — на быстром свайпе
+  // она «запаздывала» и показывала соседнюю дату.
+  const stickIdxRef = useRef<number | null>(null);
+  const stickXRef = useRef<number | null>(null);
+  const JITTER_PX = 3;
+
+  // Смена периода/бумаги меняет число свечей — прибиваем курсор в начало
+  React.useEffect(() => {
+    stickIdxRef.current = null;
+    stickXRef.current = null;
+    onHover({ candle: null, x: 0 });
+  }, [candles, onHover]);
 
   const pan = useMemo(() => {
     // Палец ушёл за пределы графика по вертикали — это прокрутка страницы,
@@ -2919,6 +3025,8 @@ export const CandleChart: React.FC<{
     const MARGIN_PX = 24;
     const clear = () => {
       smoothXRef.current = [];
+      stickIdxRef.current = null;
+      stickXRef.current = null;
       onHover({ candle: null, x: 0 });
     };
     const handle = (e: GestureResponderEvent) => {
@@ -2930,18 +3038,23 @@ export const CandleChart: React.FC<{
           return;
         }
         const x = t.locationX;
-        smoothXRef.current.push(x);
-        if (smoothXRef.current.length > SMOOTH_WINDOW) smoothXRef.current.shift();
-        const smoothX = smoothXRef.current.reduce((a, v) => a + v, 0) / smoothXRef.current.length;
-        const idx = Math.min(Math.max(Math.round(((smoothX - pad.l) / w) * (n - 1)), 0), n - 1);
-        const candle = candles[idx];
-        onHover({ candle, x: xOf(idx) });
+        const lastX = stickXRef.current;
+        // Микродрожание пальца игнорируем совсем — свеча не мигает
+        if (lastX !== null && Math.abs(x - lastX) < JITTER_PX) return;
+        stickXRef.current = x;
+        const idx = Math.min(Math.max(Math.round(((x - pad.l) / w) * (n - 1)), 0), n - 1);
+        // Одна и та же свеча — не перерисовываем
+        if (stickIdxRef.current === idx) return;
+        stickIdxRef.current = idx;
+        smoothXRef.current = [x];
+        onHover({ candle: candles[idx], x: xOf(idx) });
       }
     };
     return PanResponder.create({
       onStartShouldSetPanResponder: () => false,
       onMoveShouldSetPanResponder: (e, g) =>
         Math.abs(g.dx) > 8 && Math.abs(g.dx) > Math.abs(g.dy),
+      onPanResponderTerminationRequest: () => false,
       onPanResponderGrant: handle,
       onPanResponderMove: handle,
       onPanResponderRelease: clear,
@@ -3005,48 +3118,87 @@ export const CandleChart: React.FC<{
         })}
         {/* X-axis dates: start / end */}
         <SvgText x={pad.l} y={height - 2} fill={C.dim} fontSize={10} textAnchor="start">
-          {new Date(t0).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' })}
+          {axisLabel(t0, interval)}
         </SvgText>
         <SvgText x={width - pad.r} y={height - 2} fill={C.dim} fontSize={10} textAnchor="end">
-          {new Date(t1).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' })}
+          {axisLabel(t1, interval)}
         </SvgText>
       </Svg>
     </View>
   );
 };
 
-// Кольцевая диаграмма распределения
-export const Donut: React.FC<{ data: Slice[]; size: number }> = ({ data, size }) => {
+// Кольцевая диаграмма распределения.
+// selected — индекс выбранного сегмента (или null): он выдвигается наружу и
+// становится толще, остальные тускнеют до 40%. Тап по кольцу отдаёт индекс
+// сегмента в onPress, тап в центр — null (снять выбор).
+export const Donut: React.FC<{
+  data: Slice[];
+  size: number;
+  selected?: number | null;
+  onPress?: (index: number | null) => void;
+}> = ({ data, size, selected = null, onPress }) => {
   const stroke = 18;
-  const r = Math.max((size - stroke) / 2, 1);
+  const strokeSel = 24;
+  const r = Math.max((size - strokeSel - 6) / 2, 1);
   const circumference = 2 * Math.PI * r;
   const visible = data.filter((d) => d.value > 0);
   const total = visible.reduce((acc, d) => acc + d.value, 0);
+  // Тот же индекс, что и в data: фильтр value>0 сдвигал бы позиции
+  const withIndex = data.map((d, i) => ({ d, i })).filter((x) => x.d.value > 0);
 
   let offset = 0;
+  const spans = withIndex.map(({ d, i }) => {
+    const dash = (d.value / total) * circumference;
+    const span = { d, i, dash, start: offset };
+    offset += dash;
+    return span;
+  });
+
+  // Тап по кольцу → ближайший сегмент. Центр кольца снимает выбор.
+  const handlePress = (e: { nativeEvent: { locationX: number; locationY: number } }) => {
+    if (!onPress) return;
+    const x = e.nativeEvent.locationX - size / 2;
+    const y = e.nativeEvent.locationY - size / 2;
+    const dist = Math.sqrt(x * x + y * y);
+    // Внутри полости кольца — сброс выбора
+    if (dist < r - strokeSel / 2 - 2) {
+      onPress(null);
+      return;
+    }
+    if (total <= 0) return;
+    // Угол от верхней точки по часовой стрелке, как рисуются дуги
+    let ang = Math.atan2(x, -y);
+    if (ang < 0) ang += 2 * Math.PI;
+    const pos = (ang / (2 * Math.PI)) * circumference;
+    const hit = spans.find((s) => pos >= s.start && pos < s.start + s.dash) ?? spans[spans.length - 1];
+    if (hit) onPress(hit.i);
+  };
 
   return (
-    <Svg width={size} height={size}>
+    <Svg width={size} height={size} onPress={onPress ? handlePress : undefined}>
       <Circle cx={size / 2} cy={size / 2} r={r} stroke={C.card2} strokeWidth={stroke} fill="none" />
       {total > 0 &&
-        visible.map((d, i) => {
-          const dash = (d.value / total) * circumference;
-          const el = (
+        spans.map(({ d, i, dash }) => {
+          const isSel = selected === i;
+          const dimmed = selected !== null && !isSel;
+          return (
             <Circle
               key={`${d.label}-${i}`}
               cx={size / 2}
               cy={size / 2}
-              r={r}
+              // Выбранный сегмент чуть выдвигается наружу и толще остальных
+              r={isSel ? r + 3 : r}
               stroke={d.color}
-              strokeWidth={stroke}
+              strokeWidth={isSel ? strokeSel : stroke}
               fill="none"
               strokeDasharray={`${Math.max(dash - 2, 0.5)} ${circumference}`}
-              strokeDashoffset={-offset}
+              strokeDashoffset={-spans.find((s) => s.i === i)!.start}
+              opacity={dimmed ? 0.4 : 1}
+              strokeLinecap="butt"
               transform={`rotate(-90 ${size / 2} ${size / 2})`}
             />
           );
-          offset += dash;
-          return el;
         })}
     </Svg>
   );
@@ -3309,6 +3461,8 @@ import { DISCLAIMER_SHORT } from '../legal';
 const PERIODS = PERIOD_LIST;
 
 // Валюты, в которых можно показать стоимость портфеля. Рубли — основная.
+// Порядок ровно такой: ₽ → $ → € → ¥ → снова ₽. Раньше было ₽ → $ → ₽ → ¥:
+// нажатие два раза подряд «возвращало» рубль и выглядело как поломка.
 const CURRENCIES = ['RUB', 'USD', 'EUR', 'CNY'] as const;
 type ViewCurrency = (typeof CURRENCIES)[number];
 
@@ -3320,10 +3474,22 @@ const PositionRow: React.FC<{
   share: number;
   currency: string;
   hidden: boolean;
-}> = ({ item, share, currency, hidden }) => {
+  /** Пересчёт суммы из рублей в валюту просмотра; null — курс не пришёл */
+  convert?: (rub: number) => number | null;
+  /** Валюта просмотра: нужна, чтобы подписи в строке были в той же валюте */
+  viewCurrency?: string;
+}> = ({ item, share, currency, hidden, convert, viewCurrency }) => {
   const up = item.yieldProfit >= 0;
   const digits = item.quantity % 1 === 0 ? 0 : 2;
   const cur = item.currency || currency;
+  const out = viewCurrency || currency;
+  // Стоимость и прибыль позиции переводим в валюту просмотра.
+  // Цену за штуку оставляем в валюте бумаги: $150 за акцию — так её и продают.
+  const conv = (rub: number, d: number): string => {
+    if (!convert || out === 'RUB') return money(rub, d, out);
+    const v = convert(rub);
+    return v === null ? money(rub, d, 'RUB') : money(v, d, out);
+  };
 
   return (
     <View style={[s.row, item.blocked && { opacity: 0.6 }]}>
@@ -3346,10 +3512,10 @@ const PositionRow: React.FC<{
         </View>
 
         <View style={s.rowRight}>
-          <Text style={s.rowValue}>{hidden ? '•••••' : item.fxMissing ? '—' : money(item.totalValue, 0, currency)}</Text>
+          <Text style={s.rowValue}>{hidden ? '•••••' : item.fxMissing ? '—' : conv(item.totalValue, 0)}</Text>
           <Text style={[s.rowDelta, { color: up ? C.green : C.red }]} numberOfLines={1}>
             {up ? '+' : ''}
-            {hidden ? '•••••' : item.fxMissing ? 'курс?' : money(item.yieldProfit, 0, currency)} · {signedPct(item.yieldPercent)}
+            {hidden ? '•••••' : item.fxMissing ? 'курс?' : conv(item.yieldProfit, 0)} · {hidden ? '•••' : signedPct(item.yieldPercent)}
           </Text>
         </View>
       </View>
@@ -3366,7 +3532,7 @@ const PositionRow: React.FC<{
           ]}
         />
       </View>
-      <Text style={s.shareLabel}>{fmt(share * 100, 1)}% портфеля</Text>
+      <Text style={s.shareLabel}>{hidden ? '•••' : `${fmt(share * 100, 1)}%`} портфеля</Text>
     </View>
   );
 };
@@ -3388,6 +3554,10 @@ type Props = {
   needsLoad: boolean;
   onRefresh: () => void;
   onReconnect: () => void;
+  /** Позиция, которую надо открыть сразу (переход из аналитики по кольцу) */
+  openPosition?: Position | null;
+  /** Вызывается, когда переход выполнен и App может его сбросить */
+  onOpenPositionHandled?: () => void;
 };
 
 export const PortfolioScreen: React.FC<Props> = ({
@@ -3407,11 +3577,21 @@ export const PortfolioScreen: React.FC<Props> = ({
   needsLoad,
   onRefresh,
   onReconnect,
+  openPosition = null,
+  onOpenPositionHandled,
 }) => {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const chartWidth = Math.max(width - 64, 100);
   const [selected, setSelected] = useState<Position | null>(null);
+
+  // Переход из аналитики: открываем карточку выбранной бумаги и просим App
+  // сбросить «заказ», чтобы он не сработал повторно при возврате на вкладку
+  useEffect(() => {
+    if (!openPosition) return;
+    setSelected(openPosition);
+    onOpenPositionHandled?.();
+  }, [openPosition, onOpenPositionHandled]);
   // Поиск хранится только на экране: не сохраняется в настройках и не пишет на диск при каждой букве
   const [query, setQuery] = useState('');
   const showBlockedFilter = prefs.showBlocked;
@@ -3421,6 +3601,7 @@ export const PortfolioScreen: React.FC<Props> = ({
   // позиций (Мосбиржа), поэтому цифры сходятся с портфелем.
   const [viewCurrency, setViewCurrency] = useState<ViewCurrency>('RUB');
   const [rates, setRates] = useState<Record<string, number> | null>(null);
+  const [ratesTry, setRatesTry] = useState(0);
 
   useEffect(() => {
     if (viewCurrency === 'RUB' || rates || !token || demo) return;
@@ -3429,11 +3610,14 @@ export const PortfolioScreen: React.FC<Props> = ({
       .then((r) => {
         if (alive) setRates(r);
       })
-      .catch(() => undefined);
+      .catch(() => {
+        // Курс не пришёл — повторим через минуту, иначе сумма останется рублёвой
+        if (alive) setTimeout(() => setRatesTry((n) => n + 1), 60_000);
+      });
     return () => {
       alive = false;
     };
-  }, [viewCurrency, rates, token, demo]);
+  }, [viewCurrency, rates, token, demo, ratesTry]);
 
   const cycleCurrency = useCallback(() => {
     setViewCurrency((prev) => {
@@ -3536,8 +3720,6 @@ export const PortfolioScreen: React.FC<Props> = ({
           <Text style={s.demoText}>Нет сети · показан последний сохранённый портфель</Text>
         </View>
       )}
-      <Text style={s.footer}>{DISCLAIMER_SHORT}</Text>
-
       <Text style={s.label}>Стоимость портфеля</Text>
       <Pressable onPress={cycleCurrency} accessibilityRole="button" accessibilityLabel="Сменить валюту стоимости">
         <Text
@@ -3560,14 +3742,23 @@ export const PortfolioScreen: React.FC<Props> = ({
       <Text style={s.hint}>
         {prefs.hideBalances
           ? 'Нажмите на сумму, чтобы сменить валюту'
-          : `Валюта: ${CURRENCY_SIGN[viewCurrency]} · нажмите на сумму, чтобы сменить`}
+          : inView(data.totalValue) === null
+            ? 'Курс не получен — показываем в рублях'
+            : `Валюта: ${CURRENCY_SIGN[viewCurrency]} · нажмите на сумму, чтобы сменить`}
       </Text>
 
       <View style={s.heroRow}>
         <Pill value={data.yieldPercent} />
         <Text style={[s.heroProfit, { color: up ? C.green : C.red }]} numberOfLines={1}>
           {up ? '+' : ''}
-          {prefs.hideBalances ? '•••••' : money(data.totalYield, 2, data.currency)} · всего, с покупки
+          {prefs.hideBalances
+            ? '•••••'
+            : (() => {
+                const v = inView(data.totalYield);
+                if (v === null) return money(data.totalYield, 2, 'RUB');
+                return money(v, 2, viewCurrency);
+              })()}{' '}
+          · всего, с покупки
         </Text>
       </View>
 
@@ -3670,6 +3861,8 @@ export const PortfolioScreen: React.FC<Props> = ({
               share={data.totalValue > 0 ? p.totalValue / data.totalValue : 0}
               currency={data.currency}
               hidden={prefs.hideBalances}
+              convert={inView}
+              viewCurrency={viewCurrency}
             />
           </Pressable>
         ))}
@@ -3702,6 +3895,10 @@ export const PortfolioScreen: React.FC<Props> = ({
           onHiddenBaseChange={(ids) => onPrefs({ cryptoHiddenBase: ids })}
         />
       )}
+
+      {/* Справочные данные — внизу экрана, как на вкладке «Цель»:
+          вверху эта подпись мешала смотреть на цифры */}
+      <Text style={s.footer}>{DISCLAIMER_SHORT}</Text>
     </ScrollView>
   );
 };
@@ -3731,6 +3928,7 @@ import { PayoutCalendar } from '../components/PayoutCalendar';
 import { IncomeChart } from '../components/IncomeChart';
 import { LiquidGlass } from '../components/glass/LiquidGlass';
 import { displayName, isCashPosition } from '../utils/instruments';
+import { useBackHandler } from '../components/useBackHandler';
 import { s } from '../styles';
 import { DISCLAIMER_SHORT } from '../legal';
 
@@ -3800,14 +3998,26 @@ type Props = {
   prefs: Prefs;
   /** Смена настроек прямо из аналитики — например, переключатель купонов в календаре */
   onPrefs?: (p: Prefs) => void;
+  /** Открыть карточку бумаги: сюда переходим, если выбрали её на кольце */
+  onOpenPosition?: (p: Position) => void;
 };
 
-export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoading, upcoming, forecast, prefs, onPrefs }) => {
+export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoading, upcoming, forecast, prefs, onPrefs, onOpenPosition }) => {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const donutSize = Math.max(Math.min(width - 48, 220), 140);
   const [view, setView] = useState<View3>(prefs.defaultAnalyticsView);
+  // Стартовый вид применяем и при его смене в настройках: экран не перемонтируется,
+  // поэтому useState прочитал бы значение только при первом открытии
+  useEffect(() => {
+    setView(prefs.defaultAnalyticsView);
+  }, [prefs.defaultAnalyticsView]);
   const [picked, setPicked] = useState<number | null>(null);
+  // «Назад» на Android: из секторов, дохода и календаря — на вид «Позиции»
+  useBackHandler(view !== 'positions', () => {
+    setPicked(null);
+    setView('positions');
+  });
   // «Глазик»: прятать денежные суммы, проценты и даты остаются видны
   const hidden = prefs.hideBalances;
 
@@ -3816,9 +4026,7 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
     [data.positions],
   );
 
-  // Календарь — только дивиденды по акциям; купоны видны на вкладке «Цель»
-
-  // Объявленные выплаты и прогноз в одном списке по дате
+  // Календарь — только дивиденды по акциям; купоны видны на вкладке «Цель»  // Объявленные выплаты и прогноз в одном списке по дате
   const calendarRows = useMemo(() => {
     if (upcoming === null || forecast === null) return null;
     const declaredSource = upcoming.filter(
@@ -3845,21 +4053,15 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
       perShare: f.perShare,
       currency: f.currency,
       quantity: f.quantity,
-      kind: (prefs.calendarShowCoupons ? 'coupon' : 'dividend') as 'dividend' | 'coupon',
+      // Прогноз строится только по дивидендам — купонного прогноза нет
+      kind: 'dividend' as const,
       isForecast: true,
     }));
     return [...declaredRows, ...forecastRows].sort((a, b) => a.t - b.t);
   }, [upcoming, forecast, prefs.calendarShowCoupons, prefs.forecastEnabled]);
 
-  // Сумма выплат по каждому году календаря (в рублях, до налога)
-  const yearTotals = useMemo(() => {
-    const m = new Map<number, number>();
-    for (const r of calendarRows ?? []) {
-      const y = new Date(r.t).getFullYear();
-      m.set(y, (m.get(y) ?? 0) + r.total);
-    }
-    return m;
-  }, [calendarRows]);
+  // Сумма выплат по каждому году календаря (в рублях, до налога) — не показываем
+  // отдельной таблицей, но итог по месяцам в календаре считается из этих же строк
 
   const positionSlices: Slice[] = useMemo(() => {
     const head = sorted.slice(0, 6);
@@ -3899,6 +4101,15 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
   const slices = view === 'positions' ? positionSlices : view === 'sectors' ? sectorSlices : incomeSlices;
   const sliceTotal = slices.reduce((acc, x) => acc + x.value, 0);
   const sel = picked !== null && picked < slices.length ? slices[picked] : null;
+
+  // Какая бумага стоит за сегментом «Позиции»: сегмент — это позиция,
+  // а последний «Прочее» — пачка мелких бумаг, для него карточку не открываем.
+  const slicePositions = useMemo<Array<Position | null>>(() => {
+    if (view !== 'positions') return [];
+    const head = sorted.slice(0, 6);
+    // «Прочее» — не одна бумага, карточку для него не открываем
+    return sorted.length > 6 ? [...head, null] : head;
+  }, [sorted, view]);
 
   // Данные обновились и выбранный сектор исчез — сбрасываем выбор
   useEffect(() => {
@@ -3951,28 +4162,96 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
       {(view === 'positions' || view === 'sectors' || (view === 'income' && income && slices.length > 0)) && (
         <View style={[s.card, s.donutCard, { marginTop: 12 }]}>
           <View style={{ width: donutSize, height: donutSize, alignItems: 'center', justifyContent: 'center' }}>
-            <Donut data={slices} size={donutSize} />
+            <Donut
+              data={slices}
+              size={donutSize}
+              selected={picked}
+              onPress={(i) => {
+                if (i === null) {
+                  setPicked(null);
+                  return;
+                }
+                // Повторный тап по тому же сегменту снимает выбор
+                if (picked === i) {
+                  setPicked(null);
+                  return;
+                }
+                setPicked(i);
+              }}
+            />
             <View style={{ position: 'absolute', alignItems: 'center', paddingHorizontal: 30 }}>
-              <Text style={{ color: C.dim, fontSize: 12 }} numberOfLines={1}>
-                {sel ? sel.label : view === 'income' ? 'До налога' : 'Всего'}
-              </Text>
-              <Text style={{ color: C.text, fontSize: 16, fontWeight: '600' }} numberOfLines={1} adjustsFontSizeToFit>
-                {hidden ? '•••••' : sel ? money(sel.value, 0, data.currency) : money(sliceTotal, 0, data.currency)}
-              </Text>
-              {sel && sliceTotal > 0 && (
-                <Text style={{ color: C.dim, fontSize: 12 }}>{fmt((sel.value / sliceTotal) * 100, 1)}%</Text>
-              )}
+              {/* Тап в центр: выбран сегмент — открываем его бумагу, иначе снимаем выбор */}
+              <Pressable
+                onPress={() => {
+                  if (picked !== null && view === 'positions' && onOpenPosition) {
+                    const p = slicePositions[picked];
+                    if (p) {
+                      onOpenPosition(p);
+                      return;
+                    }
+                  }
+                  setPicked(null);
+                }}
+                style={{ alignItems: 'center' }}
+                accessibilityRole="button"
+                accessibilityLabel={sel ? 'Открыть позицию' : 'Распределение портфеля'}
+              >
+                <Text style={{ color: C.dim, fontSize: 12 }} numberOfLines={1}>
+                  {sel ? sel.label : view === 'income' ? 'До налога' : 'Всего'}
+                </Text>
+                <Text style={{ color: C.text, fontSize: 16, fontWeight: '600' }} numberOfLines={1} adjustsFontSizeToFit>
+                  {hidden ? '•••••' : sel ? money(sel.value, 0, data.currency) : money(sliceTotal, 0, data.currency)}
+                </Text>
+                {sel && sliceTotal > 0 && (
+                  <Text style={{ color: C.dim, fontSize: 12 }}>{fmt((sel.value / sliceTotal) * 100, 1)}%</Text>
+                )}
+                {/* Доходность выбранной бумаги к её стоимости: (прибыль / вложено) */}
+                {sel && view === 'positions' && slicePositions[picked ?? -1] && slicePositions[picked ?? -1]!.invested > 0 && (
+                  <Text
+                    style={{
+                      color: slicePositions[picked ?? -1]!.yieldProfit >= 0 ? C.green : C.red,
+                      fontSize: 11,
+                      fontWeight: '600',
+                      marginTop: 2,
+                    }}
+                    numberOfLines={1}
+                  >
+                    {hidden
+                      ? '•••%'
+                      : `${slicePositions[picked ?? -1]!.yieldProfit >= 0 ? '+' : ''}${fmt(
+                          (slicePositions[picked ?? -1]!.yieldProfit / slicePositions[picked ?? -1]!.invested) * 100,
+                          1,
+                        )}%`}
+                  </Text>
+                )}
+                {sel && view === 'positions' && onOpenPosition && (
+                  <Text style={{ color: C.accent, fontSize: 11, marginTop: 4 }}>нажмите ещё раз</Text>
+                )}
+              </Pressable>
             </View>
           </View>
 
           <View style={s.legend}>
             {slices.map((sl, i) => (
-              <Pressable key={`${sl.label}-${i}`} style={s.legendRow} onPress={() => setPicked(picked === i ? null : i)}>
+              <Pressable
+                key={`${sl.label}-${i}`}
+                // Выбранная строка подсвечивается фоном, а не только цветом текста
+                style={[s.legendRow, picked === i && { backgroundColor: C.accentSoft, borderRadius: 10 }]}
+                onPress={() => {
+                  if (picked === i) {
+                    setPicked(null);
+                    return;
+                  }
+                  // Строка, как и сегмент, сначала показывает бумагу — и только
+                  // повторный тап по ней открывает карточку
+                  setPicked(i);
+                }}
+              >
                 <View style={[s.dot, { backgroundColor: sl.color }]} />
                 <Text style={[s.legendLabel, picked === i && { color: C.accent }]} numberOfLines={1}>
                   {sl.label}
                 </Text>
-                <Text style={s.legendValue}>
+                <Text style={[s.legendValue, picked === i && { color: C.text }]}>
                   {hidden ? '•••••' : money(sl.value, 0, data.currency)} · {sliceTotal > 0 ? fmt((sl.value / sliceTotal) * 100, 1) : '0'}%
                 </Text>
               </Pressable>
@@ -4035,7 +4314,6 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
             <>
               <PayoutCalendar
                 rows={calendarRows}
-                yearTotals={yearTotals}
                 months={income?.months ?? null}
                 portfolioValue={data.totalValue}
                 currency="RUB"
@@ -4096,7 +4374,6 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Linking,
-  Platform,
   Pressable,
   ScrollView,
   Share,
@@ -4112,7 +4389,7 @@ import { ACCENTS, C } from '../theme';
 import { s } from '../styles';
 import { dateTime } from '../utils/format';
 import { Dialog, LegalModal, type DialogButton } from '../components/Dialog';
-import { LANGS } from '../i18n';
+import { WALLPAPERS } from '../components/Wallpaper';
 import { PRIVACY_TEXT, PRIVACY_TITLE, SUPPORT_EMAIL, TERMS_TEXT, TERMS_TITLE } from '../legal';
 import { openInRuStore } from '../native/rustore';
 import {
@@ -4247,15 +4524,6 @@ const CHART_HEIGHT_OPTIONS: Array<{ v: Prefs['chartHeight']; label: string }> = 
   { v: 'big', label: 'Крупные' },
 ];
 
-// Chart sections shown as filter chips above the cards
-type SectionKey = 'data' | 'look' | 'update' | 'about';
-const SECTION_CHIPS: Array<{ v: SectionKey | 'all'; label: string }> = [
-  { v: 'all', label: 'Все' },
-  { v: 'data', label: 'Данные' },
-  { v: 'look', label: 'Вид' },
-  { v: 'update', label: 'Обновление' },
-  { v: 'about', label: 'О приложении' },
-];
 
 // Official T-Invest site, opened from "Help"
 export const INVEST_URL = 'https://www.tbank.ru/invest/';
@@ -4313,18 +4581,7 @@ const ACCENT_OPTIONS: Array<{ v: AccentKey; label: string }> = [
   { v: 'steel', label: 'Стальной' },
 ];
 
-// Готовые палитры-наборы: применяются одним нажатием.
-// materialYou — «из обоев», остальные переключают и акцент, и стиль стекла.
-const THEME_PRESETS: Array<{ id: string; label: string; accent: AccentKey; materialYou: boolean }> = [
-  { id: 'oboi', label: 'Из обоев', accent: 'gold', materialYou: true },
-  { id: 'zoloto', label: 'Золото', accent: 'gold', materialYou: false },
-  { id: 'grafit', label: 'Графит', accent: 'steel', materialYou: false },
-  { id: 'more', label: 'Море', accent: 'teal', materialYou: false },
-  { id: 'noch', label: 'Ночь', accent: 'indigo', materialYou: false },
-  { id: 'yagoda', label: 'Ягода', accent: 'magenta', materialYou: false },
-  { id: 'les', label: 'Лес', accent: 'green', materialYou: false },
-  { id: 'zakat', label: 'Закат', accent: 'orange', materialYou: false },
-];
+// Готовые палитры-наборы (пресеты) убраны: тема и акцент выбираются отдельно
 
 const TEXT_OPTIONS: Array<{ v: TextSize; label: string }> = [
   { v: 'small', label: 'Мелкий' },
@@ -4433,6 +4690,7 @@ export const SettingsScreen: React.FC<Props> = ({
   const presetHide = HIDE_OPTIONS.some((o) => o.v === prefs.hideBelow && o.v !== CUSTOM);
   // Режим «Своя» хранится отдельно: иначе поле исчезало бы, как только введённое число совпало с пресетом
   const [customHide, setCustomHide] = useState(!presetHide);
+  const [hideDraft, setHideDraft] = useState(() => (presetHide ? '' : String(prefs.hideBelow || '')));
   const hideValue = customHide ? CUSTOM : prefs.hideBelow;
 
   const handleSave = () =>
@@ -4483,9 +4741,6 @@ export const SettingsScreen: React.FC<Props> = ({
       buttons: [{ text: 'Отмена' }, { text: 'Сбросить', destructive: true, onPress: onResetPrefs }],
     });
 
-  // Filter of the cards below: "all" shows every section
-  const [section, setSection] = useState<SectionKey | 'all'>('all');
-  const show = (k: SectionKey) => section === 'all' || section === k;
 
   const handleDonate = () =>
     setDlg({
@@ -4560,34 +4815,16 @@ ${DONATE_CARD}
           <Text style={[s.btnGhostText, !token && { color: C.dim }]}>Удалить токен</Text>
         </Pressable>
 
-        <Pressable style={[s.btn, s.btnGhost]} onPress={onDemo} disabled={demo}>
+        <Pressable style={[s.btn, s.btnGhost, demo && s.btnDisabled]} onPress={onDemo} disabled={demo}>
           <Text style={[s.btnGhostText, demo && { color: C.dim }]}>
             {demo ? 'Демо-режим включён' : 'Включить демо-режим'}
           </Text>
         </Pressable>
       </View>
 
-      {/* Язык и защита */}
-      <View style={[s.card, { marginTop: 16 }]}>
-        <Text style={s.sectionTitle}>Язык</Text>
-        <View style={{ flexDirection: 'row', gap: 8 }}>
-          {LANGS.map((l) => (
-            <Pressable
-              key={l.id}
-              onPress={() => onPrefs({ lang: l.id })}
-              style={[s.periodBtn, prefs.lang === l.id && s.periodBtnActive, { flex: 1 }]}
-              accessibilityRole="radio"
-              accessibilityState={{ checked: prefs.lang === l.id }}
-            >
-              <Text style={[s.periodText, prefs.lang === l.id && s.periodTextActive]}>{l.native}</Text>
-            </Pressable>
-          ))}
-        </View>
-        <Text style={{ color: C.dim, fontSize: 12, marginTop: 10, lineHeight: 17 }}>
-          Переводится онбординг и главные подписи. Остальные экраны пока по-русски.
-        </Text>
-      </View>
-
+      {/* Защита. Языка нет — приложение только на русском.
+          Биометрии нет: отпечаток сам по себе токен не открывает, только
+          мешал. Код из 6 цифр — единственный вход. */}
       <View style={[s.card, { marginTop: 12 }]}>
         <Text style={s.sectionTitle}>Защита</Text>
         <SwitchRow
@@ -4595,35 +4832,11 @@ ${DONATE_CARD}
           value={prefs.lockEnabled}
           onChange={(v) => onPrefs({ lockEnabled: v })}
         />
-        <SwitchRow
-          label="Вход по отпечатку или лицу"
-          value={prefs.biometricEnabled}
-          onChange={(v) => onPrefs({ biometricEnabled: v })}
-        />
         <Text style={{ color: C.dim, fontSize: 12, marginTop: 8, lineHeight: 17 }}>
-          Токен шифруется кодом из 6 цифр. Без кода файл настроек не расшифровать — даже если его скопируют.
-          Отпечаток только ускоряет вход, сам по себе токен не открывает.
+          Токен лежит под ключом телефона, код из 6 цифр — это вход в приложение.
+          Без кода портфель не открыть, даже если скопировать файл настроек.
         </Text>
       </View>
-
-      <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap', marginTop: 14, marginBottom: 2 }}>
-        {SECTION_CHIPS.map((o) => {
-          const on = section === o.v;
-          return (
-            <Pressable
-              key={String(o.v)}
-              onPress={() => setSection(o.v)}
-              style={[s.periodBtn, on && s.periodBtnActive]}
-              accessibilityRole="button"
-            >
-              <Text style={[s.periodText, on && s.periodTextActive]}>{o.label}</Text>
-            </Pressable>
-          );
-        })}
-      </View>
-
-      {show('data') && (
-      <>
       <Text style={s.sectionTitle}>Данные</Text>
       <View style={s.card}>
         <Text style={s.inputLabel}>Период графика по умолчанию</Text>
@@ -4673,9 +4886,12 @@ ${DONATE_CARD}
           onChange={(v) => {
             if (v === CUSTOM) {
               setCustomHide(true);
-              if (presetHide) onPrefs({ hideBelow: 2000 });
+              // Поле показывает текущую сумму, чтобы её можно было поправить, а не набрать заново
+              if (presetHide) setHideDraft(String(prefs.hideBelow || 2000));
+              if (presetHide) onPrefs({ hideBelow: prefs.hideBelow || 2000 });
             } else {
               setCustomHide(false);
+              setHideDraft('');
               onPrefs({ hideBelow: v });
             }
           }}
@@ -4686,8 +4902,14 @@ ${DONATE_CARD}
             <TextInput
               style={s.input}
               keyboardType="number-pad"
-              value={prefs.hideBelow ? String(prefs.hideBelow) : ''}
-              onChangeText={(t) => onPrefs({ hideBelow: Number(t.replace(/\D/g, '')) || 0 })}
+              value={hideDraft}
+              onChangeText={(t) => {
+                const digits = t.replace(/\D/g, '');
+                // Поле показывает ровно то, что набрал пользователь: иначе
+                // «0» и промежуточные нули схлопывались бы в пустую строку
+                setHideDraft(digits);
+                onPrefs({ hideBelow: Number(digits) || 0 });
+              }}
               placeholder="например, 3000"
               placeholderTextColor={C.grey}
             />
@@ -4727,47 +4949,21 @@ ${DONATE_CARD}
           <Text style={s.btnGhostText}>Экспорт портфеля в CSV</Text>
         </Pressable>
       </View>
-      </>
-      )}
 
-      {show('look') && (
-      <>
       <Text style={s.sectionTitle}>Внешний вид</Text>
       <View style={s.card}>
         <Text style={s.inputLabel}>Тема</Text>
         <Chips options={THEME_OPTIONS} value={prefs.themeMode} onChange={(v) => onPrefs({ themeMode: v })} />
 
         <View style={{ height: 12 }} />
-        {/* Одна шкала: слева темы, справа цвета. Отдельного блока «тема» нет —
-            тема и цвет это одно и то же действие, просто разные способы выбрать. */}
-        <View style={s.themeBar}>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.themeRow}>
-            {THEME_PRESETS.map((p) => {
-              const active = p.materialYou
-                ? prefs.materialYou
-                : !prefs.materialYou && prefs.accent === p.accent;
-              return (
-                <Pressable
-                  key={p.id}
-                  onPress={() => onPrefs({ accent: p.accent, materialYou: p.materialYou })}
-                  style={[s.themeChip, active && { borderColor: C.accent, backgroundColor: C.accentSoft }]}
-                >
-                  <Text style={[s.themeChipText, active && { color: C.accent }]}>{p.label}</Text>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
-        </View>
-
-        <View style={{ height: 12 }} />
         <Text style={s.inputLabel}>Акцентный цвет</Text>
         <View style={s.swatchRow}>
           {ACCENT_OPTIONS.map((a) => {
-            const active = !prefs.materialYou && prefs.accent === a.v;
+            const active = prefs.accent === a.v;
             return (
               <Pressable
                 key={a.v}
-                onPress={() => onPrefs({ accent: a.v, materialYou: false })}
+                onPress={() => onPrefs({ accent: a.v })}
                 accessibilityLabel={a.label}
                 style={[s.swatchWrap, active && { borderColor: ACCENTS[a.v] }]}
               >
@@ -4777,21 +4973,39 @@ ${DONATE_CARD}
           })}
         </View>
 
-        {Platform.OS === 'android' && (
-          <>
-            <View style={{ height: 12 }} />
-            <SwitchRow
-              label="Material You: акцент из обоев"
-              value={prefs.materialYou}
-              onChange={(v) => onPrefs({ materialYou: v })}
-            />
-            <Text style={s.hint}>
-              Android 12+. Цвет стекла и акцент берутся из системной палитры и меняются
-              вместе с обоями. Выключи — и будет работать акцент, выбранный выше, на любом
-              телефоне.
-            </Text>
-          </>
+        <View style={{ height: 12 }} />
+        <Text style={s.inputLabel}>Фон приложения</Text>
+        <View style={s.swatchRow}>
+          {WALLPAPERS.map((w) => {
+            const active = prefs.wallpaper === w.id;
+            return (
+              <Pressable
+                key={w.id}
+                onPress={() => onPrefs({ wallpaper: w.id })}
+                accessibilityLabel={w.label}
+                style={[s.wallpaperTile, active && { borderColor: C.accent }]}
+              >
+                <Text style={[s.wallpaperTileText, active && { color: C.accent }]} numberOfLines={1}>
+                  {w.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+        {prefs.wallpaper !== 'none' && (
+          <Text style={s.hint}>
+            Фон виден в тёмной и светлой теме. В теме «Стекло» вместо него — размытая подложка.
+          </Text>
         )}
+
+        <View style={{ height: 12 }} />
+        <Text style={s.inputLabel}>Уведомления</Text>
+        <SwitchRow
+          label="Напоминать за 3 дня до выплаты"
+          value={prefs.payoutNotify}
+          onChange={(v) => onPrefs({ payoutNotify: v })}
+        />
+        <Text style={s.hint}>Дивиденды и купоны. Разрешение на уведомления спросит система.</Text>
 
         <View style={{ height: 12 }} />
         <Text style={s.inputLabel}>Размер текста</Text>
@@ -4836,11 +5050,6 @@ ${DONATE_CARD}
           </View>
         ))}
       </View>
-      </>
-      )}
-
-      {show('update') && (
-      <>
       <Text style={s.sectionTitle}>Обновление</Text>
       <View style={s.card}>
         <View style={s.infoRow}>
@@ -4891,11 +5100,7 @@ ${DONATE_CARD}
           <Text style={s.btnGhostText}>Открыть в RuStore</Text>
         </Pressable>
       </View>
-      </>
-      )}
 
-      {show('about') && (
-      <>
       {/* Помощь: инструкция по токену, ссылка на брокера и донат */}
       <Text style={s.sectionTitle}>Помощь</Text>
       <View style={s.card}>
@@ -4958,8 +5163,6 @@ ${DONATE_CARD}
           <Text style={s.btnGhostText}>Связаться с разработчиком</Text>
         </Pressable>
       </View>
-      </>
-      )}
 
       <Text style={s.footer}>
         Данные предоставляются Т-Инвестициями. Не является инвестиционной рекомендацией.
@@ -5029,17 +5232,20 @@ import { DEFAULT_PREFS, loadPrefs, loadSnapshot, loadToken, removeSnapshot, remo
 import { hasVault, lockSession, openToken, sealToken, verifyPin, wipeVault } from './src/api/vault';
 import { OnboardingScreen, type OnboardingResult } from './src/screens/OnboardingScreen';
 import { LockScreen } from './src/screens/LockScreen';
-import { periodDays, type ChartPeriod, type HistoryResult, type Portfolio, type Prefs, type Tab } from './src/types';
-import { instrumentLabel } from './src/utils/instruments';
+import { periodDays, type ChartPeriod, type HistoryResult, type Portfolio, type Position, type Prefs, type Tab } from './src/types';
+import { buildPortfolioCsv } from './src/utils/csv';
 import { ACCENTS, C } from './src/theme';
 import { applyTheme, s } from './src/styles';
 import { GlassBackdrop, GlassProvider } from './src/components/glass/GlassContext';
+import { Wallpaper } from './src/components/Wallpaper';
+import { cancelPayoutNotifications, schedulePayoutNotifications } from './src/native/notifications';
 import { Icon, type IconName } from './src/components/Icon';
 import { useMaterialYou } from './src/components/glass/useMaterialYou';
 import { PortfolioScreen } from './src/screens/PortfolioScreen';
 import { AnalyticsScreen } from './src/screens/AnalyticsScreen';
 import { GoalScreen } from './src/screens/GoalScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
+import { useBackHandler } from './src/components/useBackHandler';
 import { currentVersion } from './src/api/updater';
 
 const APP_VERSION = currentVersion();
@@ -5069,6 +5275,14 @@ const TEXT_SCALE: Record<string, number> = { small: 0.88, normal: 1, large: 1.2 
 const Root: React.FC = () => {
   const scheme = useColorScheme();
   const [tab, setTab] = useState<Tab>(DEFAULT_PREFS.defaultTab);
+
+  // «Назад» на Android: если открыта не главная вкладка — вернуться на «Портфель»;
+  // когда вкладка уже первая, перехват выключен и система сворачивает приложение.
+  useBackHandler(tab !== 'portfolio', () => setTab('portfolio'));
+  // Бумага, которую надо открыть на вкладке «Портфель»: сюда приходит тап
+  // по сегменту кольца в аналитике. App только передаёт заказ, экран сам
+  // показывает карточку и просит сбросить.
+  const [pendingPosition, setPendingPosition] = useState<Position | null>(null);
   const [prefs, setPrefs] = useState<Prefs>(DEFAULT_PREFS);
   const [data, setData] = useState<Portfolio>(getMockPortfolio);
   const [demo, setDemo] = useState(true);
@@ -5298,6 +5512,9 @@ const Root: React.FC = () => {
       .then((r) => {
         if (cancelled) return undefined;
         setUpcoming(r);
+        // Напоминания за 3 дня до выплаты — только когда список обновлён
+        if (prefs.payoutNotify) void schedulePayoutNotifications(r);
+        else void cancelPayoutNotifications();
         return fetchDividendForecast(token, data.positions, r).catch(() => [] as DividendForecast[]);
       })
       .then((f) => {
@@ -5312,6 +5529,11 @@ const Root: React.FC = () => {
   useEffect(() => {
     setPeriod(prefs.defaultPeriod);
   }, [prefs.defaultPeriod]);
+
+  // Переключатель напоминаний в настройках: выключили — снимаем запланированные
+  useEffect(() => {
+    if (!prefs.payoutNotify) void cancelPayoutNotifications();
+  }, [prefs.payoutNotify]);
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -5431,6 +5653,14 @@ const Root: React.FC = () => {
   // Забыли код: стираем шифрованную копию и просим токен заново
   const onForgotPin = useCallback(async () => {
     await wipeVault();
+    // Открытая копия в обычном хранилище тоже должна уйти, иначе код
+    // не защищает токен: он читается из loadToken() при следующем запуске
+    try {
+      await removeToken();
+    } catch {
+      // хранилище недоступно — vault уже стёрт, этого достаточно
+    }
+    void removeSnapshot();
     lockSession();
     setLocked(false);
     setToken('');
@@ -5458,6 +5688,11 @@ const Root: React.FC = () => {
       } else {
         // Демо: хранилища нет, замок не нужен
         await wipeVault();
+        try {
+          await removeToken();
+        } catch {
+          // нечего удалять — продолжаем
+        }
         setDemo(true);
       }
       updatePrefsRef.current?.({
@@ -5490,24 +5725,21 @@ const Root: React.FC = () => {
   const updatePrefsRef = useRef<((p: Partial<Prefs>) => void) | null>(null);
   updatePrefsRef.current = updatePrefs;
 
+  // Сброс настроек не должен выбрасывать в онбординг: пользователь уже настроил
+  // приложение и токен на месте. Сохраняем статус прохождения и язык.
   const resetPrefs = useCallback(() => {
-    setPrefs(DEFAULT_PREFS);
-    void savePrefs(DEFAULT_PREFS);
+    setPrefs((prev) => {
+      const next = { ...DEFAULT_PREFS, onboarded: prev.onboarded, lang: prev.lang };
+      void savePrefs(next);
+      return next;
+    });
   }, []);
 
   // Portfolio export: CSV through the system share sheet, everything stays on the device
   const onExportCsv = useCallback(() => {
-    const head = ['Тикер', 'Название', 'Тип', 'Количество', 'Цена', 'Валюта', 'Стоимость, RUB', 'Вложено, RUB', 'Прибыль, RUB', 'Доходность, %'];
-    const cell = (x: string | number) => `"${String(x).replace(/"/g, '""')}"`;
-    const rows = data.positions.map((p) =>
-      [p.ticker, p.name, instrumentLabel(p.type), p.quantity, p.currentPrice, p.currency, p.totalValue.toFixed(2), p.invested.toFixed(2), p.yieldProfit.toFixed(2), p.yieldPercent.toFixed(2)]
-        .map(cell)
-        .join(';'),
-    );
-    // BOM so Excel opens Cyrillic correctly
-    const csv = '\ufeff' + [head.map(cell).join(';'), ...rows].join('\n');
+    const csv = buildPortfolioCsv(data, accountName || undefined);
     void Share.share({ message: csv, title: 'True Yieldi — портфель.csv' });
-  }, [data.positions]);
+  }, [data, accountName]);
 
   const onClearCache = useCallback(async () => {
     await clearDictionaries();
@@ -5580,6 +5812,7 @@ const Root: React.FC = () => {
   return (
     <View style={s.root}>
       {glass && <GlassBackdrop target={glassTarget} accent={effectiveAccent} />}
+      {!glass && prefs.wallpaper !== 'none' && <Wallpaper id={prefs.wallpaper} accent={effectiveAccent} />}
       <GlassProvider
         enabled={glass}
         target={glassTarget}
@@ -5648,6 +5881,8 @@ const Root: React.FC = () => {
             needsLoad={needsLoad}
             onRefresh={onRefresh}
             onReconnect={() => setTab('settings')}
+            openPosition={pendingPosition}
+            onOpenPositionHandled={() => setPendingPosition(null)}
           />
         )}
         {tab === 'goal' && (
@@ -5671,6 +5906,11 @@ const Root: React.FC = () => {
             forecast={forecast}
             prefs={prefs}
             onPrefs={updatePrefs}
+            onOpenPosition={(p) => {
+              // Тап по бумаге в кольце аналитики: переключаем вкладку и открываем её карточку
+              setPendingPosition(p);
+              setTab('portfolio');
+            }}
           />
         )}
         {tab === 'settings' && (
@@ -5710,7 +5950,8 @@ const Root: React.FC = () => {
                 accessibilityLabel={item.label}
               >
                 <View style={s.tabIconBox}>
-                  <Icon name={item.icon} size={20} color={active ? C.accent : C.dim} />
+                  {/* Один размер и одна толщина обводки у всех четырёх иконок */}
+                  <Icon name={item.icon} size={22} strokeWidth={1.8} color={active ? C.accent : C.dim} />
                 </View>
                 <Text
                   style={[s.tabLabel, active && { color: C.accent }]}
@@ -5857,6 +6098,8 @@ export const fetchCoinSearch = async (query: string): Promise<CoinMeta[]> => {
 
 // Уплотнение длинного ряда до maxPoints точек (первая и последняя остаются).
 export const downsample = (pts: CoinChartPoint[], maxPoints: number): CoinChartPoint[] => {
+  // При maxPoints < 2 шаг делился на ноль, а пустое ведро роняло reduce
+  if (maxPoints < 2) return pts.length > 0 ? [pts[0], pts[pts.length - 1]].filter((p, i, arr) => arr.indexOf(p) === i) : [];
   if (pts.length <= maxPoints) return pts;
   const out: CoinChartPoint[] = [];
   const step = (pts.length - 1) / (maxPoints - 1);
@@ -5865,11 +6108,14 @@ export const downsample = (pts: CoinChartPoint[], maxPoints: number): CoinChartP
     const from = Math.round(i * step);
     const to = Math.min(Math.round((i + 1) * step), pts.length - 1);
     const bucket = pts.slice(from, to + 1);
+    if (bucket.length === 0) continue;
     const lo = bucket.reduce((a, p) => (p.price < a.price ? p : a));
     const hi = bucket.reduce((a, p) => (p.price > a.price ? p : a));
     out.push(...[lo, hi].sort((a, b) => a.t - b.t));
   }
-  out.push(pts[pts.length - 1]);
+  // Последняя точка уже могла попасть в последнее ведро — не дублируем
+  const last = pts[pts.length - 1];
+  if (out.length === 0 || out[out.length - 1].t !== last.t) out.push(last);
   return out;
 };
 
@@ -5920,6 +6166,7 @@ import { C } from '../theme';
 import { s } from '../styles';
 import { money, moneyShort, signedPct } from '../utils/format';
 import { Pill } from './ui';
+import { CryptoDetailScreen } from './CryptoDetail';
 
 /**
  * Цена монеты без округления до нуля. Обычные деньги режут копейки,
@@ -6237,6 +6484,8 @@ export const CryptoSection: React.FC<{
   const [found, setFound] = useState<CoinMeta[] | null>(null);
   const [searchBusy, setSearchBusy] = useState(false);
   const [searchError, setSearchError] = useState(false);
+  // Открытая полноэкранная карточка монеты (клик по карточке котировки)
+  const [openId, setOpenId] = useState<string | null>(null);
 
   // Видимые монеты: базовые минус скрытые + выбранные пользователем
   const visibleBase = BASE_COINS.filter((b) => !hiddenBase.includes(b.id));
@@ -6406,7 +6655,7 @@ export const CryptoSection: React.FC<{
               return (
                 <Pressable
                   key={q.id}
-                  onPress={() => setCoin(q.id)}
+                  onPress={() => setOpenId(q.id)}
                   style={[s.card, s.statCard, on && { borderColor: C.accent }]}
                   accessibilityRole="button"
                 >
@@ -6564,6 +6813,16 @@ export const CryptoSection: React.FC<{
           возможна полная потеря вложенных средств. Это не индивидуальная инвестиционная рекомендация.
         </Text>
       </View>
+
+      {openId !== null && (
+        <CryptoDetailScreen
+          coinId={openId}
+          metas={metas}
+          currency={currency}
+          initialDays={range}
+          onClose={() => setOpenId(null)}
+        />
+      )}
     </>
   );
 };
@@ -6595,6 +6854,7 @@ import { C } from '../theme';
 import { daysUntil, dateRu, fmt, money, signedPct } from '../utils/format';
 import { badgeText, displayName, instrumentLabel } from '../utils/instruments';
 import { Pill, Sparkline, CandleChart, type CandleHover } from '../components/ui';
+import { useBackHandler } from '../components/useBackHandler';
 import { s } from '../styles';
 import { DISCLAIMER_SHORT } from '../legal';
 
@@ -6648,6 +6908,11 @@ export const PositionDetail: React.FC<Props> = ({ token, accountId, position, de
   const insets = useSafeAreaInsets();
   const [tab, setTab] = useState<Tab>('price');
   const [period, setPeriod] = useState<ChartPeriod>(30);
+  // «Назад» на Android: с вкладок «Доход» и «Операции» — на «Цену», из карточки — в портфель
+  useBackHandler(true, () => {
+    if (tab !== 'price') setTab('price');
+    else onBack();
+  });
   const [detail, setDetail] = useState<PositionDetailData | null>(null);
   const [payouts, setPayouts] = useState<PayoutItem[] | null>(null);
   const [loading, setLoading] = useState(false);
@@ -6819,7 +7084,11 @@ export const PositionDetail: React.FC<Props> = ({ token, accountId, position, de
             {candleHover.candle && (
               <View style={{ marginTop: 8, padding: 8, backgroundColor: C.card2, borderRadius: 8 }}>
                 <Text style={{ color: C.text, fontSize: 13, fontWeight: '500' }}>
-                  {new Date(candleHover.candle.t).toLocaleDateString('ru-RU', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' })}
+                  {candleHover.candle.t
+                    ? detail?.interval === 'hour'
+                      ? new Date(candleHover.candle.t).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+                      : new Date(candleHover.candle.t).toLocaleDateString('ru-RU', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' })
+                    : ''}
                 </Text>
                 <Text style={{ color: C.dim, fontSize: 12, marginTop: 2 }}>
                   O {money(candleHover.candle.open, 2, cur)}  H {money(candleHover.candle.high, 2, cur)}  L {money(candleHover.candle.low, 2, cur)}  C {money(candleHover.candle.close, 2, cur)}
@@ -6838,6 +7107,7 @@ export const PositionDetail: React.FC<Props> = ({ token, accountId, position, de
                   candles={detail.candles}
                   width={Math.max(width - 64, 100)}
                   height={150}
+                  interval={detail.interval}
                   onHover={setCandleHover}
                 />
               ) : detail.closes.length > 1 ? (
@@ -7362,7 +7632,10 @@ export const DISCLAIMER_SHORT =
 import type { IncomeSummary } from './client';
 
 export const NDFL = 0.13; // ставка по умолчанию; в расчёте используется ставка из настроек
+// Базовый горизонт: меньше 12 лет прогноз бессмысленно длинный, а год цели
+// может быть и 2040 — тогда считаем ровно до него (но не больше 50 лет).
 export const HORIZON_YEARS = 12;
+export const MAX_HORIZON_YEARS = 50;
 // Фолбэк, если ни фактических, ни плановых выплат нет: условная доходность 6% годовых до налога
 export const FALLBACK_GROSS_YIELD = 0.06;
 
@@ -7397,6 +7670,8 @@ export interface YearPoint {
 
 export interface GoalPlan {
   points: YearPoint[];
+  /** Сколько лет от текущего года покрывает прогноз (12…50) */
+  horizon: number;
   basis: Basis;
   factNet: number | null; // факт за 12 месяцев, нетто (null — операций нет)
   plannedNet: number | null; // план на 12 месяцев, нетто (null — выплат нет)
@@ -7431,7 +7706,9 @@ export const buildGoalPlan = (input: GoalInput): GoalPlan => {
   const { value, income, planned, target, currentYear, goalYear, monthlyAdd, inflationPct } = input;
   const safeValue = Number.isFinite(value) && value > 0 ? value : 0;
   const safeTarget = Number.isFinite(target) && target > 0 ? target : 0;
-  const infl = inflationPct !== null && Number.isFinite(inflationPct) ? inflationPct / 100 : 0;
+  // Коридор ±50 %: при меньшей базе степень уходила в отрицательные значения
+  const inflRaw = inflationPct !== null && Number.isFinite(inflationPct) ? inflationPct / 100 : 0;
+  const infl = Math.max(-0.5, Math.min(0.5, inflRaw));
   const add = Number.isFinite(monthlyAdd) && monthlyAdd > 0 ? monthlyAdd : 0;
 
   // Из выплаты вычитаем только налог с дивидендов/купонов. Налог с продажи бумаг
@@ -7469,10 +7746,14 @@ export const buildGoalPlan = (input: GoalInput): GoalPlan => {
   const useYield = manual ?? netYield;
   const manualIncome = manual !== null ? safeValue * manual : null;
 
-  const incomes = simulate(safeValue, useYield, add, infl, HORIZON_YEARS);
+  // Горизонт: минимум 12 лет, но если цель далёкая (например, 2045) — считаем
+  // до неё, чтобы график не обрывался раньше нужной точки.
+  const horizon = Math.max(HORIZON_YEARS, Math.min(Math.max(goalYear - currentYear, 0), MAX_HORIZON_YEARS));
+
+  const incomes = simulate(safeValue, useYield, add, infl, horizon);
   const points: YearPoint[] = [];
   let portfolio = safeValue;
-  for (let i = 0; i <= HORIZON_YEARS; i++) {
+  for (let i = 0; i <= horizon; i++) {
     points.push({ year: currentYear + i, income: incomes[i], portfolio });
     portfolio = portfolio + incomes[i] + add * 12 * Math.pow(1 + infl, i);
   }
@@ -7488,7 +7769,7 @@ export const buildGoalPlan = (input: GoalInput): GoalPlan => {
 
   // Минимальное пополнение в месяц, чтобы к году цели доход достиг цели (бисекция)
   let requiredMonthly: number | null = null;
-  if (safeTarget > 0 && yearsLeft >= 1 && yearsLeft <= HORIZON_YEARS && useYield > 0) {
+  if (safeTarget > 0 && yearsLeft >= 1 && yearsLeft <= horizon && useYield > 0) {
     const enough = (m: number) => simulate(safeValue, useYield, m, infl, yearsLeft)[yearsLeft] >= safeTarget;
     if (enough(0)) {
       requiredMonthly = 0;
@@ -7506,6 +7787,7 @@ export const buildGoalPlan = (input: GoalInput): GoalPlan => {
 
   return {
     points,
+    horizon,
     basis,
     factNet,
     plannedNet,
@@ -7626,11 +7908,10 @@ import Svg, { Circle, Defs, LinearGradient, Line, Path, Rect, Stop, Text as SvgT
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { IncomeSummary } from '../api/client';
-import { buildGoalPlan, HORIZON_YEARS, type GoalPlan, type PlannedIncome } from '../api/goal';
+import { buildGoalPlan, type GoalPlan, type PlannedIncome } from '../api/goal';
 import type { Portfolio, Prefs } from '../types';
 import { C } from '../theme';
 import { s } from '../styles';
-import { LiquidGlass } from '../components/glass/LiquidGlass';
 import { fmt, money, moneyShort, plural } from '../utils/format';
 import { DISCLAIMER_SHORT } from '../legal';
 
@@ -7783,7 +8064,10 @@ const ForecastChart: React.FC<{ plan: GoalPlan; target: number; width: number; h
   const step = Math.max(1, Math.round((pts.length - 1) / 4));
   const labelIdx: number[] = [];
   for (let i = 0; i < pts.length - 1; i += step) labelIdx.push(i);
-  labelIdx.push(pts.length - 1);
+  // Последний год подписываем, если он не налезает на предыдущую подпись
+  if (labelIdx.length === 0 || pts.length - 1 - labelIdx[labelIdx.length - 1] >= step * 0.6) {
+    labelIdx.push(pts.length - 1);
+  }
 
   // Money labels of the Y axis: top, middle, bottom and the target line
   const yLabels = yTicks.map((v) => ({ v, y: yOf(v) + 4 }));
@@ -7841,6 +8125,10 @@ const ForecastChart: React.FC<{ plan: GoalPlan; target: number; width: number; h
         const ly = yOf(last.income);
         const label = `${fmtAxis(last.income)}/год`;
         const textW = label.length * 6.2;
+        // Если выбран какой-то год, подпись конца не показываем — она бы налезала на плашку
+        if (sel !== null) {
+          return <Circle cx={lx} cy={ly} r={3.5} fill={C.accent} />;
+        }
         return (
           <>
             <SvgText
@@ -8021,7 +8309,7 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
 
   const cur = data.currency || 'RUB';
   const chartWidth = Math.max(width - 64, 0);
-  const tenYear = plan.points[Math.min(10, HORIZON_YEARS)];
+  const tenYear = plan.points[Math.min(10, plan.horizon)];
   const skipped = income?.skippedFx ?? 0;
 
   const basisText =
@@ -8041,7 +8329,7 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
   } else if (prefs.goalIncome <= 0) {
     banner = { text: 'Укажите желаемый доход в год', color: C.dim };
   } else if (plan.reachIndex === null) {
-    banner = { text: `В горизонте ${years(HORIZON_YEARS)} цель не достигается`, color: C.red };
+    banner = { text: `В горизонте ${years(plan.horizon)} цель не достигается`, color: C.red };
   } else if (plan.reachIndex === 0) {
     banner = { text: 'Цель уже достигнута', color: C.green };
   } else if (plan.goalYearPast) {
@@ -8086,7 +8374,9 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
       )}
 
       {/* Main block: goal and progress */}
-      <LiquidGlass style={{ padding: 16, alignItems: 'center', paddingVertical: 24 }} borderRadius={18}>
+      {/* Карточка цели — плотная тёмная плашка, без матовой дымки:
+          на ней много мелкого серого текста, размытие его съедало. */}
+      <View style={[s.card, { paddingVertical: 24, alignItems: 'center' }]}>
         <ProgressRing progress={plan.progress} size={168} />
         <Text style={[s.statLabel, { marginTop: 16 }]}>Пассивный доход сейчас, нетто</Text>
         <Text style={[s.bigValue, { fontSize: 28 }]} numberOfLines={1} adjustsFontSizeToFit>
@@ -8119,7 +8409,7 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
             Не учтено выплат в валюте без курса: {skipped}. Доход может быть занижен.
           </Text>
         )}
-      </LiquidGlass>
+      </View>
 
       {/* Parameters */}
       <Text style={s.sectionTitle}>Параметры цели</Text>
@@ -8300,12 +8590,12 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
 
       {/* Forecast */}
       <Text style={s.sectionTitle}>Прогноз дохода по годам</Text>
-      <LiquidGlass style={{ padding: 16 }} borderRadius={18} intensity={0.52}>
+      <View style={s.card}>
         <ForecastChart plan={plan} target={prefs.goalIncome} width={chartWidth} height={190} cur={cur} />
         <Text style={s.axisText}>
           Доход реинвестируется, цены активов не растут — осторожная оценка. Пополнения растут с инфляцией, если она задана.
         </Text>
-      </LiquidGlass>
+      </View>
       <Text style={s.footer}>{DISCLAIMER_SHORT}</Text>
       <Text style={s.footer}>
         Налог 13% учтён один раз — в доходе. Плановые выплаты могут измениться. Расчёт ориентировочный и не является инвестиционной рекомендацией.
