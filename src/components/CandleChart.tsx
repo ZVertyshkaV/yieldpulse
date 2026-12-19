@@ -47,7 +47,10 @@ export const CandleChart: React.FC<{
     [],
   );
   // Фон графика — плотный цвет карточки.
-  const bg = useMemo(() => C.card2, []);
+  // В теме «Стекло» card2 — полупрозрачная плёнка rgba(...), а нативный движок
+  // ждёт #RRGGBB: он вызывал parseChartColor с toLong(16) и не рисовал фон
+  // (либо падал), из-за чего поле графика оставалось чёрным. Берём плотный chartBg.
+  const bg = useMemo(() => C.chartBg, []);
 
   // Приводим свечи к формату библиотеки: валидные OHLC с неубыванием времени.
   const nativeCandles = useMemo<OhlcCandle[]>(() => {

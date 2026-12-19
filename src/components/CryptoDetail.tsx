@@ -20,7 +20,7 @@ import { CandleChart } from './CandleChart';
 
 import { C } from '../theme';
 import { s } from '../styles';
-import { fmt, money, moneyShort, signedPct } from '../utils/format';
+import { fmt, moneyShort, signedPct } from '../utils/format';
 
 export type CryptoCurrency = 'rub' | 'usd';
 const CURRENCY_CODE: Record<CryptoCurrency, string> = { rub: 'RUB', usd: 'USD' };
@@ -50,11 +50,9 @@ const BigChart: React.FC<{
   points: CoinChartPoint[];
   width: number;
   height: number;
-  currency: CryptoCurrency;
   onPick: (p: CoinChartPoint | null) => void;
-}> = ({ points, width, height, currency, onPick }) => {
+}> = ({ points, width, height, onPick }) => {
   const [active, setActive] = useState<number | null>(null);
-  const code = CURRENCY_CODE[currency];
   useEffect(() => {
     setActive(null);
     onPick(null);
@@ -182,7 +180,7 @@ export const CryptoDetailScreen: React.FC<{
   }, [coinId, range, currency]);
 
   const quote = q?.data.find((x) => x.id === coinId);
-  const pts = chart?.data ?? [];
+  const pts = useMemo(() => chart?.data ?? [], [chart]);
   const change = useMemo(() => {
     if (pts.length < 2) return null;
     const a = pts[0].price;
@@ -243,7 +241,7 @@ export const CryptoDetailScreen: React.FC<{
                 }}
               />
             ) : chart && pts.length > 1 ? (
-              <BigChart points={pts} width={chartW} height={220} currency={currency} onPick={setPicked} />
+                <BigChart points={pts} width={chartW} height={220} onPick={setPicked} />
             ) : (
               <Text style={s.emptyHint}>{chart ? 'Нет данных за период' : 'Загружаем график…'}</Text>
             )}

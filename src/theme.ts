@@ -15,6 +15,9 @@ export type Palette = {
   onAccent: string;
   accentSoft: string;
   grey: string;
+  // Плотная подложка графика: на ней всегда читаются оси и свечи,
+  // даже когда card2 — полупрозрачная плёнка стекла (rgba).
+  chartBg: string;
 };
 
 // Акценты: тёплая половина спектра ведущая, холодная — как альтернатива.
@@ -74,6 +77,7 @@ export const buildPalette = (dark: boolean, accent: string, glass = false): Pale
     // Стекло: едва заметная тёплая плёнка вместо серой заливки
     card: glass ? 'rgba(235,225,205,0.06)' : dark ? '#17171A' : '#FFFFFF',
     card2: glass ? 'rgba(235,225,205,0.11)' : dark ? '#212125' : '#EFECE5',
+    chartBg: glass ? '#111214' : dark ? '#212125' : '#EFECE5',
     line: glass ? 'rgba(237,234,228,0.16)' : dark ? 'rgba(237,234,228,0.09)' : 'rgba(23,21,15,0.10)',
     text,
     // Тёплый серый убран: на графитовой подложке он читался как «грязный».
