@@ -2,7 +2,7 @@
 // (медленно плывущие пятна). Это фоновый декор — pointerEvents="none".
 import React, { useEffect, useRef } from 'react';
 import { Animated, Easing, StyleSheet, View, useWindowDimensions } from 'react-native';
-import Svg, { Circle, Defs, LinearGradient, Path, Polygon, Polyline, Rect, Stop } from 'react-native-svg';
+import Svg, { Circle, Defs, LinearGradient, Polygon, Polyline, Rect, Stop } from 'react-native-svg';
 
 import { C, withAlpha } from '../theme';
 
