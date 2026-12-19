@@ -30,6 +30,14 @@ jobs:
       - name: Generate native Android project
         run: npx --yes expo@58 prebuild --platform android --no-install
 
+      # В Expo 58 плагин autolinking передаёт в задачу generateInlineModules строку
+      # "[...]" (toString пустого списка Kotlin) вместо JSON. На пустом списке это
+      # "[" и падение JSON.parse — задача падает всегда. Патчим локально.
+      - name: Patch autolinking options for inline modules task
+        run: |
+          node -e "const fs=require('fs');const p='node_modules/expo-modules-autolinking/build/commands/autolinkingOptions.js';let s=fs.readFileSync(p,'utf8');const old=\"'The platform that the resulting modules must support. Available options: \\\"apple\\\", \\\"android\\\"', 'apple')\";const neu=\"'The platform that the resulting modules must support. Available options: \\\"apple\\\", \\\"android\\\"')\";const before=s.length;s=s.replace(old,neu);if(s.length!==before){const opt=\"'--project-root <projectRoot>', 'The path to the root of the project. Defaults to current working directory', process.cwd())\";const opt2=opt+\".option('--kotlin-files-mirror-directory <path>','tmp').option('--inline-modules-list-directory <path>','tmp').option('--watched-directories-serialized <watchedDirectories>','tmp')\";s=s.replace(opt,opt2);}fs.writeFileSync(p,s);console.log('patched options', s.length!==before);"
+          node -e "const fs=require('fs');const p='node_modules/expo-modules-autolinking/build/commands/mirrorKotlinInlineModulesCommand.js';let s=fs.readFileSync(p,'utf8');s=s.replace(\"const watchedDirectories = JSON.parse(watchedDirectoriesSerialized);\",\"let watchedDirectories; try { watchedDirectories = JSON.parse(watchedDirectoriesSerialized); } catch (_) { watchedDirectories = []; }\");fs.writeFileSync(p,s);"
+
       # react-native-platform-components читает собственные minSdk/compileSdk/targetSdk из
       # android/gradle.properties; без них сборка падает на getExtOrIntegerDefault.
       - name: Add PlatformComponents gradle properties
