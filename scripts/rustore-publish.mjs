@@ -230,6 +230,7 @@ async function main() {
     query: { size: 5, page: 0 },
   });
   console.log('Версии:', brief(active));
+  if (process.env.RUSTORE_DEBUG === '1') console.log(JSON.stringify(active.payload).slice(0, 1800));
   const cards = active.payload?.content ?? active.payload?.body?.content ?? [];
   const activeVersions = Array.isArray(cards) ? cards : cards?.content ?? [];
   console.log(
