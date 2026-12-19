@@ -2,7 +2,7 @@
   "expo": {
     "name": "True Yieldi",
     "slug": "true-yieldi",
-    "version": "2.1.1",
+    "version": "2.1.2",
     "orientation": "portrait",
     "backgroundColor": "#0B0E11",
     "userInterfaceStyle": "dark",
@@ -14,9 +14,9 @@
     },
     "android": {
       "package": "com.vertyshka.trueyieldi",
-      "versionCode": 35,
+      "versionCode": 36,
       "minSdkVersion": 24,
-      "targetSdkVersion": 35,
+      "targetSdkVersion": 36,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#0B0E11"

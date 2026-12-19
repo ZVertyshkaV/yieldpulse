@@ -7,12 +7,12 @@ import {
   Pressable,
   ScrollView,
   Share,
-  Switch,
   Text,
   TextInput,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Switch as NativeSwitch } from 'react-native-platform-components';
 
 import { PERIOD_LIST, periodLabel, type AccentKey, type ChartPeriod, type Prefs, type Tab, type TextSize, type ThemeMode } from '../types';
 import { ACCENTS, C } from '../theme';
@@ -88,13 +88,7 @@ const SwitchRow: React.FC<{ label: string; value: boolean; onChange: (v: boolean
   onChange,
 }) => (
   <View style={[s.infoRow, { alignItems: 'center' }]}>
-    <Text style={s.infoKey}>{label}</Text>
-    <Switch
-      value={value}
-      onValueChange={onChange}
-      trackColor={{ true: C.accent, false: C.line }}
-      thumbColor="#FFFFFF"
-    />
+    <NativeSwitch value={value} onValueChange={onChange} label={label} />
   </View>
 );
 

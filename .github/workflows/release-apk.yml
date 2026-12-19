@@ -30,6 +30,16 @@ jobs:
       - name: Generate native Android project
         run: npx --yes expo@58 prebuild --platform android --no-install
 
+      # react-native-platform-components читает собственные minSdk/compileSdk/targetSdk из
+      # android/gradle.properties; без них сборка падает на getExtOrIntegerDefault.
+      - name: Add PlatformComponents gradle properties
+        run: |
+          cat >> android/gradle.properties <<'EOF'
+          PlatformComponents_minSdkVersion=24
+          PlatformComponents_compileSdkVersion=36
+          PlatformComponents_targetSdkVersion=36
+          EOF
+
       - name: Build release APK
         run: |
           cd android
