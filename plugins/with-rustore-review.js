@@ -17,7 +17,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const { withAppBuildGradle, withDangerousMod, withMainApplication } = require('@expo/config-plugins');
+const { withAppBuildGradle, withDangerousMod, withMainApplication, withProjectBuildGradle } = require('@expo/config-plugins');
 
 const RUSTORE_MAVEN = 'https://nexus-external.rustore.ru/repository/maven-rustore-exposed';
 const REVIEW_VERSION = '7.0.0';
@@ -126,6 +126,26 @@ const withGradle = (config) =>
     return cfg;
   });
 
+/**
+ * 1b. Тот же репозиторий в корневом build.gradle, ПЕРВЫМ в allprojects.
+ * Иначе Gradle идёт по репозиториям по порядку и спотыкается о jitpack
+ * (Read timed out) ещё до того, как дойдёт до maven-репозитория RuStore.
+ */
+const withRootRepo = (config) =>
+  withProjectBuildGradle(config, (cfg) => {
+    let src = cfg.modResults.contents;
+
+    if (!src.includes('maven-rustore-exposed')) {
+      src = src.replace(
+        /(allprojects\s*\{\s*repositories\s*\{)/,
+        `$1\n    maven { url '${RUSTORE_MAVEN}' }`,
+      );
+    }
+
+    cfg.modResults.contents = src;
+    return cfg;
+  });
+
 /** 2. Kotlin-модуль и регистрация пакета в MainApplication */
 const withMainApp = (config) =>
   withMainApplication(config, (cfg) => {
@@ -166,4 +186,4 @@ const withFiles = (config) =>
     },
   ]);
 
-module.exports = (config) => withGradle(withMainApp(withFiles(config)));
+module.exports = (config) => withRootRepo(withGradle(withMainApp(withFiles(config))));
