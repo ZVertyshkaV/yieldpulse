@@ -27,6 +27,14 @@ jobs:
       - name: Generate native Android project
         run: npx expo prebuild --platform android --no-install
 
+      # В Expo 58 плагин autolinking передаёт в задачу generateInlineModules строку
+      # "[" (toString пустого списка Kotlin) вместо JSON и не объявляет свои флаги
+      # в CLI. Патчим локально, иначе сборка падает на JSON.parse.
+      - name: Patch autolinking options for inline modules task
+        run: |
+          node -e "const fs=require('fs');const p='node_modules/expo-modules-autolinking/build/commands/autolinkingOptions.js';let s=fs.readFileSync(p,'utf8');const before=s.length;if(!s.includes('--watched-directories-serialized')){s=s.split(String.fromCharCode(39)+', '+String.fromCharCode(39)+'apple'+String.fromCharCode(39)+')').join(String.fromCharCode(39)+')');const opt=String.fromCharCode(39)+'--project-root <projectRoot>'+String.fromCharCode(39)+', '+String.fromCharCode(39)+'The path to the root of the project. Defaults to current working directory'+String.fromCharCode(39)+', process.cwd())';s=s.replace(opt,opt+\".option('--kotlin-files-mirror-directory <path>','tmp').option('--inline-modules-list-directory <path>','tmp').option('--watched-directories-serialized <watchedDirectories>','tmp')\");}fs.writeFileSync(p,s);console.log('patched options', s.length!==before);"
+          node -e "const fs=require('fs');const p='node_modules/expo-modules-autolinking/build/commands/mirrorKotlinInlineModulesCommand.js';let s=fs.readFileSync(p,'utf8');const old='const watchedDirectories = JSON.parse(watchedDirectoriesSerialized);';if(s.includes(old)){s=s.replace(old,'let watchedDirectories; try { watchedDirectories = JSON.parse(watchedDirectoriesSerialized); } catch (_) { watchedDirectories = []; }');fs.writeFileSync(p,s);console.log('patched parse');}"
+
       - name: Build release APK
         run: |
           cd android
