@@ -6,14 +6,17 @@ import { Modal, Pressable, ScrollView, Text, useWindowDimensions, View } from 'r
 import Svg, { Circle, Defs, LinearGradient, Path, Stop, Text as SvgText } from 'react-native-svg';
 
 import {
+  fetchCoinCandles,
   fetchCoinChart,
   fetchCoinQuotes,
   type Cached,
   type ChartRange,
+  type CoinCandle,
   type CoinChartPoint,
   type CoinMeta,
   type CoinQuote,
 } from '../api/crypto';
+import { CandleChart } from './CandleChart';
 
 import { C } from '../theme';
 import { s } from '../styles';
@@ -144,7 +147,9 @@ export const CryptoDetailScreen: React.FC<{
   const [range, setRange] = useState<ChartRange>(initialDays);
   const [q, setQ] = useState<Cached<CoinQuote[]> | null>(null);
   const [chart, setChart] = useState<Cached<CoinChartPoint[]> | null>(null);
+  const [candles, setCandles] = useState<CoinCandle[] | null>(null);
   const [picked, setPicked] = useState<CoinChartPoint | null>(null);
+  const [pickedCandle, setPickedCandle] = useState<CoinCandle | null>(null);
 
   const meta = metas.find((m) => m.id === coinId);
   const title = meta ? `${meta.name}` : coinId;
@@ -164,8 +169,12 @@ export const CryptoDetailScreen: React.FC<{
   useEffect(() => {
     let cancelled = false;
     setChart(null);
+    setCandles(null);
     fetchCoinChart(coinId, range, currency)
       .then((r) => !cancelled && setChart(r))
+      .catch(() => undefined);
+    fetchCoinCandles(coinId, range, currency)
+      .then((r) => !cancelled && setCandles(r.data))
       .catch(() => undefined);
     return () => {
       cancelled = true;
@@ -221,14 +230,32 @@ export const CryptoDetailScreen: React.FC<{
           </Text>
 
           <View style={{ marginTop: 10 }}>
-            {chart && pts.length > 1 ? (
+            {candles && candles.length > 1 ? (
+              <CandleChart
+                candles={candles}
+                width={chartW}
+                height={250}
+                currency={CURRENCY_CODE[currency]}
+                hint="Свечи: двумя пальцами — масштаб, свайпом — сдвиг, тап — цена свечи"
+                onPick={(c) => {
+                  setPickedCandle(c);
+                  setPicked(c ? { t: c.t, price: c.c } : null);
+                }}
+              />
+            ) : chart && pts.length > 1 ? (
               <BigChart points={pts} width={chartW} height={220} currency={currency} onPick={setPicked} />
             ) : (
               <Text style={s.emptyHint}>{chart ? 'Нет данных за период' : 'Загружаем график…'}</Text>
             )}
           </View>
           <Text style={{ color: C.dim, fontSize: 12, marginTop: 4 }}>
-            {picked ? `${priceText(picked.price, CURRENCY_CODE[currency])}  ${fullDate(picked.t)}` : 'Проведите пальцем по графику — цена на дату'}
+            {pickedCandle
+              ? `${fullDate(pickedCandle.t)}  откр. ${priceText(pickedCandle.o, CURRENCY_CODE[currency])} · макс. ${priceText(pickedCandle.h, CURRENCY_CODE[currency])} · мин. ${priceText(pickedCandle.l, CURRENCY_CODE[currency])} · закр. ${priceText(pickedCandle.c, CURRENCY_CODE[currency])}`
+              : picked
+                ? `${priceText(picked.price, CURRENCY_CODE[currency])}  ${fullDate(picked.t)}`
+                : candles && candles.length > 1
+                  ? 'Двумя пальцами — масштаб, свайпом — сдвиг, тап — свеча'
+                  : 'Проведите пальцем по графику — цена на дату'}
           </Text>
 
           <View style={s.periodRowEq}>

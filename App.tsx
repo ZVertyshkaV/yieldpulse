@@ -4,10 +4,13 @@ import React, { useCallback, useEffect, useMemo, useRef, useState, type Componen
 import {
   ActivityIndicator,
   AppState,
+  Modal,
   Pressable,
+  ScrollView,
   Share,
   StatusBar,
   Text,
+  TextInput,
   useColorScheme,
   View,
 } from 'react-native';
@@ -46,6 +49,7 @@ import { PortfolioScreen } from './src/screens/PortfolioScreen';
 import { AnalyticsScreen } from './src/screens/AnalyticsScreen';
 import { GoalScreen } from './src/screens/GoalScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
+import { loadProfiles, saveProfiles, loadActiveId, saveActiveId, saveProfileToken, loadProfileToken, removeProfileToken, type PortfolioProfile } from './src/api/profiles';
 import { useBackHandler } from './src/components/useBackHandler';
 import { currentVersion } from './src/api/updater';
 
@@ -88,6 +92,11 @@ const Root: React.FC = () => {
   const [data, setData] = useState<Portfolio>(getMockPortfolio);
   const [demo, setDemo] = useState(true);
   const [token, setToken] = useState('');
+  const [profiles, setProfiles] = useState<PortfolioProfile[]>([]);
+  const [activeProfileId, setActiveProfileId] = useState<string>('');
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [renameId, setRenameId] = useState<string | null>(null);
+  const [renameText, setRenameText] = useState('');
   const [loading, setLoading] = useState(true);
   const [needsLoad, setNeedsLoad] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -114,6 +123,7 @@ const Root: React.FC = () => {
   const tokenRef = useRef('');
 
   // Тема: тёмная/светлая/системная/стекло, акцент, размер текста — до отрисовки экранов
+  const activeProfile = profiles.find((p) => p.id === activeProfileId) ?? null;
   const glass = prefs.themeMode === 'glass';
   const dark =
     prefs.themeMode === 'dark' || glass || (prefs.themeMode === 'system' && scheme !== 'light');
@@ -206,6 +216,12 @@ const Root: React.FC = () => {
       setPrefs(p);
       setTab(p.defaultTab);
       setPeriod(p.defaultPeriod);
+      // Список портфелей: если он пуст, создаём один из текущего токена
+      const [storedProfiles, storedActive] = await Promise.all([loadProfiles(), loadActiveId()]);
+      if (!cancelled) {
+        setProfiles(storedProfiles);
+        setActiveProfileId(storedActive ?? '');
+      }
       // Токен теперь лежит в зашифрованном виде: пока не введён код,
       // расшифровать нечего, поэтому сразу ставим замок.
       const hasSealed = await hasVault();
@@ -354,6 +370,15 @@ const Root: React.FC = () => {
         await checkToken(clean);
         await saveToken(clean);
         setToken(clean);
+        // Портфель = счёт. Основной токен → портфель «Основной»
+        const list = profiles.length
+          ? profiles.map((p) => (p.id === activeProfileId ? { ...p, name: p.name || 'Основной' } : p))
+          : [{ id: 'main', name: 'Основной', accountId: '' }];
+        await saveProfiles(list);
+        await saveProfileToken(activeProfileId || 'main', clean);
+        if (!activeProfileId) await saveActiveId('main');
+        setProfiles(list);
+        if (!activeProfileId) setActiveProfileId('main');
         await load(clean, { force: true });
         setTab('portfolio');
       } catch (e) {
@@ -362,7 +387,81 @@ const Root: React.FC = () => {
         setBusy(false);
       }
     },
-    [load],
+    [load, profiles, activeProfileId],
+  );
+
+  // Переключение портфеля: свой токен на каждый профиль
+  const switchProfile = useCallback(
+    async (id: string) => {
+      if (!id || id === activeProfileId) {
+        setProfileOpen(false);
+        return;
+      }
+      setProfileOpen(false);
+      const tok = await loadProfileToken(id);
+      await saveActiveId(id);
+      setActiveProfileId(id);
+      if (tok) {
+        setToken(tok);
+        await saveToken(tok);
+        await load(tok, { force: true });
+      } else {
+        setToken('');
+        setDemo(true);
+        setData(getMockPortfolio());
+      }
+    },
+    [activeProfileId, load],
+  );
+
+  // Создание нового портфеля (пока пустого — токен вводится уже в настройках)
+  const createProfile = useCallback(async () => {
+    const id = `p${Date.now().toString(36)}`;
+    const next = [...profiles, { id, name: `Портфель ${profiles.length + 1}`, accountId: '' }];
+    setProfiles(next);
+    await saveProfiles(next);
+    await saveActiveId(id);
+    setActiveProfileId(id);
+    setProfileOpen(false);
+    setToken('');
+    setDemo(true);
+    setData(getMockPortfolio());
+  }, [profiles]);
+
+  const renameProfile = useCallback(
+    async (id: string, name: string) => {
+      const trimmed = name.trim() || 'Портфель';
+      const next = profiles.map((p) => (p.id === id ? { ...p, name: trimmed } : p));
+      setProfiles(next);
+      await saveProfiles(next);
+    },
+    [profiles],
+  );
+
+  const deleteProfile = useCallback(
+    async (id: string) => {
+      const next = profiles.filter((p) => p.id !== id);
+      setProfiles(next);
+      await saveProfiles(next);
+      await removeProfileToken(id);
+      if (id === activeProfileId) {
+        const first = next[0];
+        if (first) {
+          await saveActiveId(first.id);
+          setActiveProfileId(first.id);
+          const tok = await loadProfileToken(first.id);
+          setToken(tok);
+          if (tok) await load(tok, { force: true });
+          else setDemo(true);
+        } else {
+          setActiveProfileId('');
+          setToken('');
+          setDemo(true);
+          setData(getMockPortfolio());
+        }
+      }
+    },
+    [profiles, activeProfileId, load],
   );
 
   const onCheck = useCallback(async (value: string): Promise<{ title: string; message: string }> => {
@@ -626,7 +725,23 @@ const Root: React.FC = () => {
       <SafeAreaView edges={['top']} style={s.topSafe}>
         <View style={s.header}>
           <View style={s.logoMark} />
-          <Text style={s.logo}>True Yieldi</Text>
+          <Pressable
+            onPress={() => setProfileOpen(true)}
+            hitSlop={10}
+            accessibilityRole="button"
+            accessibilityLabel="Мои портфели"
+            style={{ flexDirection: 'row', alignItems: 'center' }}
+          >
+            <Text style={s.logo} numberOfLines={1} ellipsizeMode="tail">
+              {activeProfile?.name || 'True Yieldi'}
+            </Text>
+            <Text style={[s.statusText, { marginLeft: 6 }]}>▾</Text>
+          </Pressable>
+          {profiles.length > 1 && (
+            <Text style={[s.statusText, { marginLeft: 8 }]} numberOfLines={1}>
+              {`${profiles.length} портфеля`}
+            </Text>
+          )}
           <View style={{ flex: 1 }} />
           <Pressable
             onPress={() => updatePrefs({ hideBalances: !prefs.hideBalances })}
@@ -767,6 +882,109 @@ const Root: React.FC = () => {
           })}
         </View>
       </SafeAreaView>
+
+      {/* Список портфелей: открывается по нажатию на название в шапке */}
+      <Modal visible={profileOpen} transparent animationType="slide" onRequestClose={() => setProfileOpen(false)} statusBarTranslucent>
+        <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.5)' }}>
+          <View style={{ backgroundColor: C.card, borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 18, maxHeight: '80%' }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 12 }}>
+              <Text style={{ flex: 1, color: C.text, fontSize: 17, fontWeight: '700' }}>Мои портфели</Text>
+              <Pressable onPress={() => setProfileOpen(false)} hitSlop={12} accessibilityRole="button" accessibilityLabel="Закрыть">
+                <Text style={{ color: C.accent, fontSize: 15, fontWeight: '600' }}>Готово</Text>
+              </Pressable>
+            </View>
+            <ScrollView style={{ maxHeight: 380 }}>
+              {profiles.length === 0 && (
+                <Text style={{ color: C.dim, fontSize: 13, marginBottom: 10 }}>
+                  Портфелей ещё нет — добавь первый, укажи имя и токен в настройках.
+                </Text>
+              )}
+              {profiles.map((p) => {
+                const isActive = p.id === activeProfileId;
+                return (
+                  <View
+                    key={p.id}
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      paddingVertical: 10,
+                      borderBottomWidth: 1,
+                      borderBottomColor: C.line,
+                    }}
+                  >
+                    <Pressable
+                      style={{ flex: 1 }}
+                      onPress={() => void switchProfile(p.id)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Открыть портфель ${p.name}`}
+                    >
+                      <Text style={{ color: isActive ? C.accent : C.text, fontSize: 15, fontWeight: isActive ? '700' : '500' }} numberOfLines={1}>
+                        {p.name}
+                      </Text>
+                      <Text style={{ color: C.dim, fontSize: 11, marginTop: 2 }} numberOfLines={1}>
+                        {p.accountId ? `Счёт ${p.accountId}` : 'Счёт не привязан'} {isActive ? '· активный' : ''}
+                      </Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={() => {
+                        setRenameId(p.id);
+                        setRenameText(p.name);
+                      }}
+                      hitSlop={8}
+                      style={{ marginLeft: 10 }}
+                      accessibilityRole="button"
+                      accessibilityLabel="Переименовать портфель"
+                    >
+                      <Text style={{ color: C.dim, fontSize: 13 }}>✎</Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={() => void deleteProfile(p.id)}
+                      hitSlop={8}
+                      style={{ marginLeft: 14 }}
+                      accessibilityRole="button"
+                      accessibilityLabel="Удалить портфель"
+                    >
+                      <Text style={{ color: C.red, fontSize: 13 }}>✕</Text>
+                    </Pressable>
+                  </View>
+                );
+              })}
+            </ScrollView>
+            <Pressable
+              onPress={() => void createProfile()}
+              style={{ marginTop: 12, paddingVertical: 12, borderRadius: 12, backgroundColor: C.accent, alignItems: 'center' }}
+              accessibilityRole="button"
+            >
+              <Text style={{ color: '#000', fontSize: 15, fontWeight: '700' }}>+ Добавить портфель</Text>
+            </Pressable>
+            {renameId && (
+              <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 10, gap: 8 }}>
+                <TextInput
+                  value={renameText}
+                  onChangeText={setRenameText}
+                  placeholder="Новое имя"
+                  placeholderTextColor={C.dim}
+                  style={{ flex: 1, color: C.text, borderWidth: 1, borderColor: C.line, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 8 }}
+                  autoFocus
+                />
+                <Pressable
+                  onPress={() => {
+                    void renameProfile(renameId, renameText);
+                    setRenameId(null);
+                  }}
+                  style={{ paddingHorizontal: 12, paddingVertical: 8, borderRadius: 10, backgroundColor: C.accent }}
+                  accessibilityRole="button"
+                >
+                  <Text style={{ color: '#000', fontWeight: '700' }}>ОК</Text>
+                </Pressable>
+              </View>
+            )}
+            <Text style={{ color: C.dim, fontSize: 11, marginTop: 8 }}>
+              Каждый портфель — отдельный счёт Т-Инвестиций со своим токеном. Токен вводится на вкладке «Позиции».
+            </Text>
+          </View>
+        </View>
+      </Modal>
       </GlassProvider>
     </View>
   );

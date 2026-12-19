@@ -129,6 +129,32 @@ export const fetchCoinChart = (
     return downsample(pts, 240);
   });
 
+// Свечи: берём точки (/coins/{id}/ohlc?days=N). Периоды CoinGecko:
+// 7 — дни, 30 — дни, 90 — дни, 180 — 4-часовые, 365 — 4-дневные.
+export interface CoinCandle {
+  t: number;
+  o: number;
+  h: number;
+  l: number;
+  c: number;
+}
+
+const OHLC_TTL_MS = 5 * 60 * 1000;
+
+export const fetchCoinCandles = (
+  id: CoinId,
+  days: ChartRange,
+  vsCurrency: 'rub' | 'usd' = 'rub',
+): Promise<Cached<CoinCandle[]>> =>
+  cached(`ohlc:${id}:${days}:${vsCurrency}`, OHLC_TTL_MS, async () => {
+    const url = `${BASE}/coins/${id}/ohlc?vs_currency=${vsCurrency}&days=${days}`;
+    const { data } = await axios.get<Array<[number, number, number, number, number]>>(url, { timeout: TIMEOUT });
+    return (data ?? [])
+      .filter((row) => Array.isArray(row) && row.length >= 5 && row.slice(1).every((x) => Number.isFinite(x) && x > 0))
+      .map(([t, o, h, l, c]) => ({ t, o, h, l, c }))
+      .sort((a, b) => a.t - b.t);
+  });
+
 // ============================================================================
 
 // ==============================================================================

@@ -18,6 +18,7 @@ import { C } from '../theme';
 import { clock, fmt, money, signedPct } from '../utils/format';
 import { badgeText, displayName, instrumentLabel } from '../utils/instruments';
 import { HistoryChart, Pill, smoothPoints } from '../components/ui';
+import { CandleChart, buildCandles } from '../components/CandleChart';
 import { CryptoSection } from '../components/Crypto';
 import { s } from '../styles';
 import { PositionDetail } from './PositionDetail';
@@ -148,6 +149,7 @@ export const PortfolioScreen: React.FC<Props> = ({
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const chartWidth = Math.max(width - 64, 100);
+  const [chartMode, setChartMode] = useState<'line' | 'candles'>('line');
   const [selected, setSelected] = useState<Position | null>(null);
 
   // Переход из аналитики: открываем карточку выбранной бумаги и просим App
@@ -328,18 +330,47 @@ export const PortfolioScreen: React.FC<Props> = ({
       </View>
 
       <View style={s.chartCard}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 6, gap: 8 }}>
+          <Text style={{ flex: 1, color: C.dim, fontSize: 12 }}>График</Text>
+          <Pressable
+            onPress={() => setChartMode('line')}
+            style={[s.periodEq, chartMode === 'line' && s.periodBtnActive, { paddingHorizontal: 10 }]}
+            accessibilityRole="button"
+            accessibilityLabel="График линией"
+          >
+            <Text style={[s.periodText, chartMode === 'line' && s.periodTextActive]} numberOfLines={1}>Линия</Text>
+          </Pressable>
+          <Pressable
+            onPress={() => setChartMode('candles')}
+            style={[s.periodEq, chartMode === 'candles' && s.periodBtnActive, { paddingHorizontal: 10 }]}
+            accessibilityRole="button"
+            accessibilityLabel="График свечами"
+          >
+            <Text style={[s.periodText, chartMode === 'candles' && s.periodTextActive]} numberOfLines={1}>Свечи</Text>
+          </Pressable>
+        </View>
         {demo ? (
           <Text style={s.emptyHint}>График появится после подключения токена</Text>
         ) : smooth && history && smooth.length > 1 ? (
-          <HistoryChart
-            points={smooth}
-            width={chartWidth}
-            height={150}
-            currency={data.currency}
-            startValue={history.points[0].value}
-            endValue={history.points[history.points.length - 1].value}
-            periodLabel={periodLabel(period)}
-          />
+          chartMode === 'candles' ? (
+            <CandleChart
+              candles={buildCandles(history.points.map((pt) => ({ t: pt.t, price: pt.value })), 1)}
+              width={chartWidth}
+              height={200}
+              currency={data.currency}
+              hint="Свечи портфеля: двумя пальцами — масштаб, свайпом — сдвиг, тап — свеча"
+            />
+          ) : (
+            <HistoryChart
+              points={smooth}
+              width={chartWidth}
+              height={150}
+              currency={data.currency}
+              startValue={history.points[0].value}
+              endValue={history.points[history.points.length - 1].value}
+              periodLabel={periodLabel(period)}
+            />
+          )
         ) : historyLoading ? (
           <Text style={s.emptyHint}>Считаем историю портфеля…</Text>
         ) : (
