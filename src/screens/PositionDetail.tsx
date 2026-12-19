@@ -5,17 +5,19 @@ import { ActivityIndicator, Pressable, ScrollView, Text, useWindowDimensions, Vi
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
+  fetchAssetFundamentals,
   fetchBondCoupons,
   fetchBondSchedule,
   fetchDividends,
   fetchPositionDetail,
+  type AssetFundamentals,
   type BondSchedule,
   type PayoutItem,
   type PositionDetailData,
 } from '../api/client';
 import { PERIOD_LIST, periodDays, periodLabel, type ChartPeriod, type Position } from '../types';
 import { C } from '../theme';
-import { daysUntil, dateRu, fmt, money, signedPct } from '../utils/format';
+import { daysUntil, dateRu, fmt, money, moneyShort, signedPct } from '../utils/format';
 import { badgeText, displayName, instrumentLabel } from '../utils/instruments';
 import { Pill, Sparkline, CandleChart, type CandleHover } from '../components/ui';
 import { useBackHandler } from '../components/useBackHandler';
@@ -52,7 +54,7 @@ const dmy = (t: number): string => {
   return `${p(d.getDate())}.${p(d.getMonth() + 1)}.${d.getFullYear()}`;
 };
 
-type Tab = 'price' | 'income' | 'ops';
+type Tab = 'price' | 'overview' | 'income' | 'ops';
 
 type Props = {
   token: string;
@@ -158,6 +160,9 @@ export const PositionDetail: React.FC<Props> = ({ token, accountId, position, de
 
   // Расписание облигации: погашение и ближайший купон
   const [bondSchedule, setBondSchedule] = useState<BondSchedule | null>(null);
+  const [fundamentals, setFundamentals] = useState<AssetFundamentals | null>(null);
+  const [fundamentalsLoading, setFundamentalsLoading] = useState(false);
+  const [fundamentalsFailed, setFundamentalsFailed] = useState(false);
   useEffect(() => {
     if (demo || !isBond || !position.figi) return;
     let cancelled = false;
@@ -172,6 +177,37 @@ export const PositionDetail: React.FC<Props> = ({ token, accountId, position, de
       cancelled = true;
     };
   }, [token, position.figi, demo, isBond]);
+
+  // Фундаментальные показатели подгружаем при открытии вкладки «Обзор»
+  useEffect(() => {
+    if (tab !== 'overview') return;
+    if (demo || !position.figi) {
+      setFundamentals(null);
+      setFundamentalsFailed(false);
+      return;
+    }
+    let cancelled = false;
+    setFundamentalsLoading(true);
+    setFundamentalsFailed(false);
+    fetchAssetFundamentals(token, position.figi)
+      .then((f) => {
+        if (cancelled) return;
+        setFundamentals(f);
+        setFundamentalsFailed(!f);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setFundamentals(null);
+          setFundamentalsFailed(true);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setFundamentalsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [tab, token, position.figi, demo]);
 
   const maturity = bondSchedule && bondSchedule.maturity > 0 ? bondSchedule.maturity : null;
   const daysToMaturity = maturity !== null ? daysUntil(maturity) : null;
@@ -230,9 +266,62 @@ export const PositionDetail: React.FC<Props> = ({ token, accountId, position, de
 
       <View style={s.periodRowEq}>
         {tabBtn('price', 'Цена')}
+        {tabBtn('overview', 'Обзор')}
         {tabBtn('income', isBond ? 'Купоны' : isShare ? 'Дивиденды' : 'Доход')}
         {tabBtn('ops', 'Операции')}
       </View>
+
+      {tab === 'overview' && (
+        <View style={[s.card, { marginTop: 12 }]}>
+          <Text style={[s.sectionTitle, { marginTop: 0 }]}>О компании</Text>
+          {fundamentalsLoading ? (
+            <ActivityIndicator color={C.accent} style={{ marginVertical: 18 }} />
+          ) : !position.figi || demo ? (
+            <Text style={s.emptyHint}>Данные доступны для реального портфеля.</Text>
+          ) : fundamentalsFailed || !fundamentals ? (
+            <Text style={s.emptyHint}>Фундаментальные данные недоступны для этой бумаги.</Text>
+          ) : (
+            (() => {
+              const f = fundamentals;
+              const cur = f.currency || 'RUB';
+              const num = (v: number, d = 2): string => (v ? fmt(v, d) : '—');
+              const pctv = (v: number): string => (v ? `${fmt(v, 1)}%` : '—');
+              const floatPct = f.freeFloat > 0 ? (f.freeFloat <= 1 ? f.freeFloat * 100 : f.freeFloat) : 0;
+              const rows: Array<[string, string]> = [
+                ['Капитализация', f.marketCap ? moneyShort(f.marketCap, cur) : '—'],
+                ['P/E', num(f.pe)],
+                ['P/B', num(f.pb)],
+                ['P/S', num(f.ps)],
+                ['EV/EBITDA', num(f.evEbitda)],
+                ['Выручка (12 мес)', f.revenue ? moneyShort(f.revenue, cur) : '—'],
+                ['Чистая прибыль (12 мес)', f.netIncome ? moneyShort(f.netIncome, cur) : '—'],
+                ['EBITDA (12 мес)', f.ebitda ? moneyShort(f.ebitda, cur) : '—'],
+                ['Маржа чистой прибыли', pctv(f.netMargin)],
+                ['ROE', pctv(f.roe)],
+                ['ROA', pctv(f.roa)],
+                ['Долг / EBITDA', num(f.debtToEbitda)],
+                ['Чистый долг / EBITDA', num(f.netDebtToEbitda)],
+                ['Дивдоходность (12 мес)', pctv(f.dividendYield)],
+                ['Дивиденд на акцию', f.dps ? money(f.dps, 2, cur) : '—'],
+                ['Выплаты от прибыли', pctv(f.payoutRatio)],
+                ['В свободном обращении', pctv(floatPct)],
+                ['Диапазон за 52 недели', f.high52 && f.low52 ? `${moneyShort(f.low52, cur)} – ${moneyShort(f.high52, cur)}` : '—'],
+                ['Бета', num(f.beta)],
+                ['Сотрудников', f.employees ? fmt(f.employees, 0) : '—'],
+              ];
+              return rows.map(([k, v]) => (
+                <View key={k} style={s.infoRow}>
+                  <Text style={s.infoKey}>{k}</Text>
+                  <Text style={s.infoVal}>{v}</Text>
+                </View>
+              ));
+            })()
+          )}
+          <Text style={[s.axisText, { marginTop: 10 }]}>
+            Данные Т-Инвестиций на текущую дату, расчётные мультипликаторы. Не инвестиционная рекомендация.
+          </Text>
+        </View>
+      )}
 
       {tab === 'price' && (
         <>

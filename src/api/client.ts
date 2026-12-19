@@ -60,7 +60,12 @@ const api = axios.create({
   headers: { 'Content-Type': 'application/json' },
 });
 
-const authHeaders = (token: string) => ({ Authorization: `Bearer ${token.trim()}` });
+// Токен Т-Инвестиций может содержать «_», «-» и «.» — их не трогаем.
+// Убираем только пробелы, переносы строк и кавычки, которые попадают при копировании.
+export const normalizeToken = (token: string): string =>
+  token.replace(/[\s"']/g, '').trim();
+
+const authHeaders = (token: string) => ({ Authorization: `Bearer ${normalizeToken(token)}` });
 
 // Error codes from the official T-Invest API table
 const ERROR_CODES: Record<number, string> = {
@@ -1376,6 +1381,98 @@ export const fetchBondSchedule = async (
 
 // Reset the bond schedule cache (when the cache is cleared)
 export const clearBondCache = (): void => bondScheduleCache.clear();
+
+// ---------- Фундаментальные показатели (вкладка «Обзор» в карточке бумаги) ----------
+
+export interface AssetFundamentals {
+  currency: string;
+  marketCap: number;
+  pe: number;
+  pb: number;
+  ps: number;
+  evEbitda: number;
+  revenue: number;
+  netIncome: number;
+  ebitda: number;
+  netMargin: number;
+  roe: number;
+  roa: number;
+  debtToEbitda: number;
+  netDebtToEbitda: number;
+  dividendYield: number;
+  dividendRate: number;
+  dps: number;
+  payoutRatio: number;
+  freeFloat: number;
+  high52: number;
+  low52: number;
+  beta: number;
+  employees: number;
+}
+
+const fundamentalsCache = new Map<string, { at: number; promise: Promise<AssetFundamentals | null> }>();
+const FUNDAMENTALS_TTL = 12 * 60 * 60 * 1000;
+
+/** Фундаментальные показатели актива по FIGI. null — если данных нет или запрос не удался. */
+export const fetchAssetFundamentals = async (
+  token: string,
+  figi: string,
+): Promise<AssetFundamentals | null> => {
+  if (!figi) return null;
+  const cached = fundamentalsCache.get(figi);
+  if (cached && Date.now() - cached.at < FUNDAMENTALS_TTL) return cached.promise;
+
+  const promise = (async (): Promise<AssetFundamentals | null> => {
+    try {
+      const res = await post<{ fundamentals?: Array<Record<string, unknown>> }>(
+        'InstrumentsService',
+        'GetAssetFundamentals',
+        token,
+        { assets: [figi] },
+      );
+      const f = res.fundamentals?.[0];
+      if (!f) return null;
+      const n = (k: string): number => {
+        const v = f[k];
+        return typeof v === 'number' && Number.isFinite(v) ? v : 0;
+      };
+      return {
+        currency: typeof f.currency === 'string' ? f.currency : 'RUB',
+        marketCap: n('marketCapitalization'),
+        pe: n('peRatioTtm'),
+        pb: n('priceToBookTtm'),
+        ps: n('priceToSalesTtm'),
+        evEbitda: n('evToEbitdaMrq'),
+        revenue: n('revenueTtm'),
+        netIncome: n('netIncomeTtm'),
+        ebitda: n('ebitdaTtm'),
+        netMargin: n('netMarginMrq'),
+        roe: n('roe'),
+        roa: n('roa'),
+        debtToEbitda: n('totalDebtToEbitdaMrq'),
+        netDebtToEbitda: n('netDebtToEbitda'),
+        dividendYield: n('dividendYieldDailyTtm'),
+        dividendRate: n('dividendRateTtm'),
+        dps: n('dividendsPerShare'),
+        payoutRatio: n('dividendPayoutRatioFy'),
+        freeFloat: n('freeFloat'),
+        high52: n('highPriceLast52Weeks'),
+        low52: n('lowPriceLast52Weeks'),
+        beta: n('beta'),
+        employees: n('numberOfEmployees'),
+      };
+    } catch {
+      fundamentalsCache.delete(figi);
+      return null;
+    }
+  })();
+
+  fundamentalsCache.set(figi, { at: Date.now(), promise });
+  promise.catch(() => fundamentalsCache.delete(figi));
+  return promise;
+};
+
+export const clearFundamentalsCache = (): void => fundamentalsCache.clear();
 
 // ============================================================================
 

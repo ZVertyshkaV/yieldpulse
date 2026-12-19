@@ -22,6 +22,7 @@ import { Dialog, LegalModal, type DialogButton } from '../components/Dialog';
 import { WALLPAPERS } from '../components/Wallpaper';
 import { PRIVACY_TEXT, PRIVACY_TITLE, SUPPORT_EMAIL, TERMS_TEXT, TERMS_TITLE } from '../legal';
 import { openInRuStore } from '../native/rustore';
+import { normalizeToken } from '../api/client';
 import {
   APK_URL,
   checkForUpdate,
@@ -87,8 +88,8 @@ const SwitchRow: React.FC<{ label: string; value: boolean; onChange: (v: boolean
   value,
   onChange,
 }) => (
-  <View style={[s.infoRow, { alignItems: 'center' }]}>
-    <NativeSwitch value={value} onValueChange={onChange} label={label} />
+  <View style={{ paddingVertical: 4 }}>
+    <NativeSwitch value={value} onValueChange={onChange} label={label} color={C.accent} style={{ width: '100%' }} />
   </View>
 );
 
@@ -308,7 +309,7 @@ export const SettingsScreen: React.FC<Props> = ({
 
   useEffect(() => setDraft(token), [token]);
 
-  const trimmed = draft.trim();
+  const trimmed = normalizeToken(draft);
   const canSave = trimmed.length >= 20 && !busy;
 
   const presetHide = HIDE_OPTIONS.some((o) => o.v === prefs.hideBelow && o.v !== CUSTOM);

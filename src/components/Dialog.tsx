@@ -24,12 +24,14 @@ export const Dialog: React.FC<{
         и диалог повисал прозрачным поверх экрана. */}
     <View style={{ flex: 1, justifyContent: 'center', padding: 24 }}>
       <Pressable
-        style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'rgba(0,0,0,0.62)' }}
+        style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'rgba(0,0,0,0.72)' }}
         onPress={onClose}
       />
       <View
         style={{
-          backgroundColor: C.card,
+          // В стеклянной теме C.card полупрозрачный — для окна берём плотный фон,
+          // иначе сквозь диалог просвечивает экран и текст накладывается.
+          backgroundColor: C.card.startsWith('rgba') ? C.bg : C.card,
           borderRadius: 18,
           padding: 18,
           borderWidth: 1,

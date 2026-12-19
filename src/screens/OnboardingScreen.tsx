@@ -21,6 +21,7 @@ import { s } from '../styles';
 import { type Lang, LANG_NAMES, LANGS, t } from '../i18n';
 import { LegalModal } from '../components/Dialog';
 import { PRIVACY_TEXT, PRIVACY_TITLE, TERMS_TEXT, TERMS_TITLE } from '../legal';
+import { normalizeToken } from '../api/client';
 
 export type OnboardingResult = {
   lang: Lang;
@@ -69,7 +70,7 @@ export const OnboardingScreen: React.FC<Props> = ({ onCheckToken, onDone }) => {
 
   // Токен проверяем до перехода к PIN, чтобы не заставлять вводить код впустую
   const submitToken = async () => {
-    const v = token.trim();
+    const v = normalizeToken(token);
     if (!v) {
       setError(tr('tokenEmpty'));
       return;
@@ -99,7 +100,7 @@ export const OnboardingScreen: React.FC<Props> = ({ onCheckToken, onDone }) => {
     setSaving(true);
     setError('');
     try {
-      await onDone({ lang, token: demo ? '' : token.trim(), pin });
+      await onDone({ lang, token: demo ? '' : normalizeToken(token), pin });
     } catch {
       setError(tr('errUnknown'));
       setSaving(false);

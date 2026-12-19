@@ -940,15 +940,15 @@ const Root: React.FC = () => {
 
       {/* Список портфелей: открывается по нажатию на название в шапке */}
       <Modal visible={profileOpen} transparent animationType="slide" onRequestClose={() => setProfileOpen(false)} statusBarTranslucent>
-        <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.5)' }}>
-          <View style={{ backgroundColor: C.card, borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 18, maxHeight: '80%' }}>
+        <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.72)' }}>
+          <View style={{ backgroundColor: C.card.startsWith('rgba') ? C.bg : C.card, borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingTop: 18, paddingHorizontal: 18, paddingBottom: 24, maxHeight: '85%' }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 12 }}>
               <Text style={{ flex: 1, color: C.text, fontSize: 17, fontWeight: '700' }}>Мои портфели</Text>
               <Pressable onPress={() => setProfileOpen(false)} hitSlop={12} accessibilityRole="button" accessibilityLabel="Закрыть">
                 <Text style={{ color: C.accent, fontSize: 15, fontWeight: '600' }}>Готово</Text>
               </Pressable>
             </View>
-            <ScrollView style={{ maxHeight: 380 }}>
+            <ScrollView style={{ flexGrow: 0, flexShrink: 1 }}>
               {profiles.length === 0 && (
                 <Text style={{ color: C.dim, fontSize: 13, marginBottom: 10 }}>
                   Портфелей ещё нет — добавь первый, укажи имя и токен в настройках.
@@ -968,12 +968,12 @@ const Root: React.FC = () => {
                     }}
                   >
                     <Pressable
-                      style={{ flex: 1 }}
+                      style={{ flex: 1, minWidth: 0 }}
                       onPress={() => void switchProfile(p.id)}
                       accessibilityRole="button"
                       accessibilityLabel={`Открыть портфель ${p.name}`}
                     >
-                      <Text style={{ color: isActive ? C.accent : C.text, fontSize: 15, fontWeight: isActive ? '700' : '500' }} numberOfLines={1}>
+                      <Text style={{ color: isActive ? C.accent : C.text, fontSize: 15, fontWeight: isActive ? '700' : '500' }} numberOfLines={2}>
                         {p.name}
                       </Text>
                       <Text style={{ color: C.dim, fontSize: 11, marginTop: 2 }} numberOfLines={1}>

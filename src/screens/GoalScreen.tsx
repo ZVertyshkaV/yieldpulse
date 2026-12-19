@@ -222,7 +222,8 @@ const ForecastChart: React.FC<{ plan: GoalPlan; target: number; width: number; h
         const last = pts[pts.length - 1];
         const lx = xOf(pts.length - 1);
         const ly = yOf(last.income);
-        const label = `${fmtAxis(last.income)}/год`;
+        // Год рядом с суммой, чтобы было понятно, к какому году относится доход
+        const label = `${fmtAxis(last.income)}/год · ${last.year}`;
         const textW = label.length * 6.2;
         // Если выбран какой-то год, подпись конца не показываем — она бы налезала на плашку
         if (sel !== null) {
@@ -410,7 +411,9 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
 
   const cur = data.currency || 'RUB';
   const chartWidth = Math.max(width - 64, 0);
-  const tenYear = plan.points[Math.min(10, plan.horizon)];
+  // Итог горизонта: последняя точка графика (12 лет), а не «10 лет» —
+  // раньше подпись «через 10 лет» не совпадала с концом линии на графике.
+  const lastPoint = plan.points[plan.points.length - 1];
   const skipped = income?.skippedFx ?? 0;
 
   const basisText =
@@ -687,8 +690,8 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
                 : money(plan.requiredMonthly, 0, cur)
           }
         />
-        <Row k="Портфель через 10 лет" v={tenYear ? moneyShort(tenYear.portfolio, cur) : '—'} />
-        <Row k="Доход через 10 лет, в год" v={tenYear ? money(tenYear.income, 0, cur) : '—'} />
+        <Row k={`Портфель в ${lastPoint.year} году`} v={moneyShort(lastPoint.portfolio, cur)} />
+        <Row k={`Доход в ${lastPoint.year} году, в год`} v={money(lastPoint.income, 0, cur)} />
       </View>
 
       {/* Forecast */}
@@ -700,9 +703,7 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
         </Text>
       </View>
       <Text style={s.footer}>{DISCLAIMER_SHORT}</Text>
-      <Text style={s.footer}>
-        Налог 13% учтён один раз — в доходе. Плановые выплаты могут измениться. Расчёт ориентировочный и не является инвестиционной рекомендацией.
-      </Text>
+      <Text style={s.footer}>Налог {Math.round(prefs.taxRate * 100)}% уже учтён в ежегодном доходе.</Text>
     </ScrollView>
   );
 };

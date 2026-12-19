@@ -63,9 +63,10 @@ const build = () => StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  periodBtnActive: { backgroundColor: C.accentSoft, borderColor: C.accent },
+  // Активная кнопка — залита акцентом, текст контрастный (onAccent)
+  periodBtnActive: { backgroundColor: C.accent, borderColor: C.accent },
   periodText: { color: C.dim, fontSize: 13, fontWeight: '600' },
-  periodTextActive: { color: C.accent },
+  periodTextActive: { color: C.onAccent },
   // Ряд периодов: все кнопки одинаковой ширины и в одну строку
   periodRowEq: { flexDirection: 'row', gap: 6, marginTop: 12 },
   // Ряд с переносом на новые строки (много коротких кнопок, например годы цели)
@@ -282,15 +283,16 @@ const build = () => StyleSheet.create({
   themeChipText: { color: C.text, fontSize: 13, fontWeight: '600' },
   swatchRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   swatchWrap: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+    // Ровно 4 кружка в ряд
+    width: '22%',
+    aspectRatio: 1,
+    borderRadius: 999,
     borderWidth: 2,
     borderColor: 'transparent',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  swatch: { width: 30, height: 30, borderRadius: 15 },
+  swatch: { width: '72%', aspectRatio: 1, borderRadius: 999 },
   // Плитки выбора фонового рисунка
   wallpaperTile: {
     paddingVertical: 8,
@@ -373,7 +375,7 @@ const build = () => StyleSheet.create({
   tabBar: { flexDirection: 'row', paddingTop: 6, paddingBottom: 4, alignItems: 'stretch' },
   // Кнопка нижней навигации должна быть не меньше 44×44 в высоту.
   // Одинаковый зазор «иконка → подпись» у всех вкладок и строгая вертикальная ось
-  tabItem: { flex: 1, height: 58, alignItems: 'center', justifyContent: 'center', gap: 4 },
+  tabItem: { flex: 1, minHeight: 58, paddingVertical: 6, alignItems: 'center', justifyContent: 'center', gap: 4 },
   // Иконка в одной и той же коробке, чтобы разные глифы не меняли размер кнопки
   tabIcon: { width: 28, height: 24, lineHeight: 24, fontSize: 18, textAlign: 'center', textAlignVertical: 'center', color: C.dim },
   // Иконка вкладки: та же коробка 28×24, что и у глифа, чтобы ряд не сдвигался
