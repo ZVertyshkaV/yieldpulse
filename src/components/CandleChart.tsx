@@ -83,6 +83,16 @@ export const CandleChart: React.FC<{
     };
   }, [chartId, nativeCandles]);
 
+  // Период задаётся по медианному шагу свечей: день или час.
+  const resolution = useMemo(() => {
+    const arr = nativeCandles;
+    if (arr.length < 2) return { unit: 'day' as const };
+    const gaps: number[] = [];
+    for (let i = 1; i < Math.min(arr.length, 12); i += 1) gaps.push(arr[i].timestamp - arr[i - 1].timestamp);
+    gaps.sort((a, b) => a - b);
+    const med = gaps[Math.floor(gaps.length / 2)] || 86_400_000;
+    return med <= 3_600_000 ? { unit: 'hour' as const } : { unit: 'day' as const };
+  }, [nativeCandles]);
   const visibleCount = Math.min(nativeCandles.length, 40);
   const last = nativeCandles[nativeCandles.length - 1];
 
@@ -91,7 +101,7 @@ export const CandleChart: React.FC<{
       <TradingChartsView
         chartId={chartId}
         style={{ width, height }}
-        resolution={{ unit: 'day' }}
+        resolution={resolution}
         initialVisibleCount={visibleCount > 0 ? visibleCount : 1}
         defaultScale={1.15}
         series={{ type: 'candlestick' }}
