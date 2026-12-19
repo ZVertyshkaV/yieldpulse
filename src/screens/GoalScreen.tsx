@@ -387,6 +387,8 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
 
   const goalDateText = prefs.goalDate ? isoToDmy(prefs.goalDate) : '';
   const goalTargetText = goalDateText ? `к ${goalDateText}` : `к ${prefs.goalYear}`;
+  // Если задана своя дата и она раньше сегодняшней — срок цели истёк
+  const goalDateExpired = Boolean(prefs.goalDate) && new Date(prefs.goalDate as string).getTime() < Date.now();
 
   const loading = incomeLoading || planned === null;
   const plan = useMemo(
@@ -421,6 +423,8 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
           : 'Основа: выплат не найдено, оценка по условной доходности 6% годовых до налога';
 
   let banner: { text: string; color: string };
+  // Дата цели для подписей: своя дата (ДД.ММ.ГГГГ) или просто год
+  const targetLabel = goalDateText ? `к ${goalDateText}` : `к ${prefs.goalYear}`;
   if (demo) {
     banner = { text: 'Демо-режим: прогноз на вымышленных данных', color: C.dim };
   } else if (loading) {
@@ -431,16 +435,16 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
     banner = { text: `В горизонте ${years(plan.horizon)} цель не достигается`, color: C.red };
   } else if (plan.reachIndex === 0) {
     banner = { text: 'Цель уже достигнута', color: C.green };
-  } else if (plan.goalYearPast) {
-    banner = { text: `Год цели прошёл, цель достижима через ${years(plan.reachIndex)}`, color: C.dim };
+  } else if (plan.goalYearPast || goalDateExpired) {
+    banner = { text: `Срок цели прошёл, цель достижима через ${years(plan.reachIndex)}`, color: C.dim };
   } else if ((plan.shiftYears ?? 0) >= 0) {
     banner = {
-      text: `Цель к ${plan.reachYear} — на ${years(plan.shiftYears ?? 0)} раньше ${prefs.goalYear}`,
+      text: `Цель ${targetLabel} — достижима на ${years(plan.shiftYears ?? 0)} раньше`,
       color: C.green,
     };
   } else {
     banner = {
-      text: `Цель к ${plan.reachYear} — на ${years(-(plan.shiftYears ?? 0))} позже ${prefs.goalYear}`,
+      text: `Цель ${targetLabel} — на ${years(-(plan.shiftYears ?? 0))} позже срока`,
       color: C.red,
     };
   }
@@ -675,7 +679,7 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
           k={`Пополнение в месяц, чтобы успеть ${goalTargetText}`}
           v={
             plan.requiredMonthly === null
-              ? plan.goalYearPast
+              ? plan.goalYearPast || goalDateExpired
                 ? 'год цели прошёл'
                 : '—'
               : plan.requiredMonthly === 0

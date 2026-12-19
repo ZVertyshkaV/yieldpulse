@@ -1,6 +1,6 @@
 
 // Небольшие переиспользуемые компоненты интерфейса
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useId, useMemo, useRef, useState } from 'react';
 import {
   GestureResponderEvent,
   PanResponder,
@@ -54,15 +54,16 @@ export const Sparkline: React.FC<{ data: number[]; width: number; height: number
   width,
   height,
 }) => {
+  const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '');
+  const up = data[data.length - 1] >= data[0];
+  const color = up ? C.green : C.red;
+  const gid = `spark-${uid}`;
+  const line = sparkPath(data, width, height);
+  const area = `${line} L${width} ${height} L0 ${height} Z`;
+
   if (data.length < 2 || width <= 0 || height <= 0) {
     return <View style={{ height: Math.max(height || 1, 1) }} />;
   }
-
-  const up = data[data.length - 1] >= data[0];
-  const color = up ? C.green : C.red;
-  const gid = up ? 'sparkUp' : 'sparkDown';
-  const line = sparkPath(data, width, height);
-  const area = `${line} L${width} ${height} L0 ${height} Z`;
 
   return (
     <Svg width={width} height={height}>
@@ -115,19 +116,19 @@ export const CandleChart: React.FC<{
   interval?: 'day' | 'hour';
   onHover: (h: CandleHover) => void;
 }> = ({ candles, width, height, interval = 'day', onHover }) => {
-  if (candles.length < 2 || width <= 0 || height <= 0) return null;
-
+  // Хуки идут до любых return: иначе при смене числа свечей React ругается
+  // на «Rendered fewer/more hooks than during the previous render».
   const n = candles.length;
   const pad = { l: 6, r: 6, t: 12, b: interval === 'hour' ? 18 : 16 };
   const w = Math.max(width - pad.l - pad.r, 1);
   const h = Math.max(height - pad.t - pad.b, 1);
 
   // Глобальные min/max по high/low
-  const min = Math.min(...candles.map((c) => c.low));
-  const max = Math.max(...candles.map((c) => c.high));
+  const min = n > 0 ? Math.min(...candles.map((c) => c.low)) : 0;
+  const max = n > 0 ? Math.max(...candles.map((c) => c.high)) : 1;
   const priceRange = max - min || 1;
-  const t0 = candles[0].t;
-  const t1 = candles[n - 1].t;
+  const t0 = n > 0 ? candles[0].t : 0;
+  const t1 = n > 0 ? candles[n - 1].t : 0;
 
   const xOf = (i: number) => pad.l + (i / (n - 1)) * w;
   const yOf = (v: number) => pad.t + h - ((v - min) / priceRange) * h;
@@ -194,6 +195,8 @@ export const CandleChart: React.FC<{
     // pad, w, n, xOf are derived from candles/width above
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [candles, width, height, onHover]);
+
+  if (candles.length < 2 || width <= 0 || height <= 0) return null;
 
   return (
     <View {...pan.panHandlers} style={{ width, height }} accessibilityLabel="Свечной график. Проведите пальцем, чтобы увидеть OHLC на дату">
@@ -279,12 +282,16 @@ export const Donut: React.FC<{
   const withIndex = data.map((d, i) => ({ d, i })).filter((x) => x.d.value > 0);
 
   let offset = 0;
-  const spans = withIndex.map(({ d, i }) => {
-    const dash = (d.value / total) * circumference;
-    const span = { d, i, dash, start: offset };
-    offset += dash;
-    return span;
-  });
+  // Пустая сумма — пустые дуги: иначе dash = NaN и SVG рисует мусор
+  const spans =
+    total > 0
+      ? withIndex.map(({ d, i }) => {
+          const dash = (d.value / total) * circumference;
+          const span = { d, i, dash, start: offset };
+          offset += dash;
+          return span;
+        })
+      : [];
 
   // Тап по кольцу → ближайший сегмент. Центр кольца снимает выбор.
   const handlePress = (e: { nativeEvent: { locationX: number; locationY: number } }) => {
@@ -380,6 +387,8 @@ export const HistoryChart: React.FC<{
 }> = ({ points, width, height, currency, startValue, endValue, periodLabel }) => {
   const [active, setActive] = useState<number | null>(null);
   const [range, setRange] = useState<[number, number] | null>(null);
+  const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '');
+  const fillId = `histFill-${uid}`;
   const n = points.length;
   // «Липкий» курсор: точка меняется, только когда палец ушёл достаточно далеко
   // от её центра. Дрожание пальца на ±2 px при удержании больше не мигает датой.
@@ -503,7 +512,7 @@ export const HistoryChart: React.FC<{
       <View {...pan.panHandlers} style={{ width, height }}>
         <Svg width={width} height={height}>
           <Defs>
-            <LinearGradient id="histFill" x1="0" y1="0" x2="0" y2="1">
+            <LinearGradient id={fillId} x1="0" y1="0" x2="0" y2="1">
               <Stop offset="0" stopColor={color} stopOpacity={0.3} />
               <Stop offset="1" stopColor={color} stopOpacity={0} />
             </LinearGradient>
@@ -518,7 +527,7 @@ export const HistoryChart: React.FC<{
               fillOpacity={0.12}
             />
           )}
-          <Path d={area} fill="url(#histFill)" />
+          <Path d={area} fill={`url(#${fillId})`} />
           <Path d={investLine} stroke={C.dim} strokeWidth={1.5} strokeDasharray="4 4" fill="none" />
           <Path
             d={valueLine}

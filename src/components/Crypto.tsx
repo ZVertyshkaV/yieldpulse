@@ -2,7 +2,7 @@
 // Блок «Криптовалюты»: базовые Bitcoin и Ethereum плюс любые монеты из поиска
 // CoinGecko (например, Hamster Kombat), интерактивный график с ценой под пальцем.
 // Справочный текст — внизу блока.
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { GestureResponderEvent, PanResponder, Pressable, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import Svg, { Circle, Defs, LinearGradient, Path, Rect, Stop, Text as SvgText } from 'react-native-svg';
 
@@ -83,6 +83,10 @@ const fullDate = (t: number): string => {
 // ---------- Chart with labels and a crosshair line under the finger ----------
 // Один палец — цена на дату, два пальца — диапазон. И то и другое уходит в
 // заголовок блока (сверху), а не под график с кнопками периодов.
+// Стабильный пустой массив: иначе ?? [] создаёт новый объект каждый рендер
+// и PanResponder пересоздаётся на каждом кадре.
+const EMPTY_POINTS: CoinChartPoint[] = [];
+
 export type CryptoHover = {
   point: CoinChartPoint | null;
   range: [CoinChartPoint, CoinChartPoint] | null;
@@ -100,6 +104,8 @@ const CryptoChart: React.FC<{
   const [active, setActive] = useState<number | null>(null);
   const [range, setRange] = useState<[number, number] | null>(null);
   const code = CURRENCY_CODE[currency];
+  const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '');
+  const gid = `crypto-${uid}`;
   // «Липкий» курсор: точка меняется, только когда палец ушёл достаточно далеко
   // от её центра. Дрожание пальца на ±2 px при удержании больше не мигает датой.
   const stickXRef = useRef<number | null>(null);
@@ -204,13 +210,12 @@ const CryptoChart: React.FC<{
       },
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [points, width]);
+  }, [points, width, height]);
 
   if (!hasGeom) return null;
 
   const up = points[points.length - 1].price >= points[0].price;
   const color = up ? C.green : C.red;
-  const gid = up ? 'cryptoUp' : 'cryptoDown';
 
   const line = points
     .map((p, i) => `${i === 0 ? 'M' : 'L'}${xOf(p.t).toFixed(1)} ${yOf(p.price).toFixed(1)}`)
@@ -479,7 +484,7 @@ export const CryptoSection: React.FC<{
   }, [metasKey, coin]);
 
   const days = RANGES.find((r) => r.v === range)?.days ?? 365;
-  const pts = chart?.data ?? [];
+  const pts = chart?.data ?? EMPTY_POINTS;
   const change = pts.length > 1 ? changeSince(pts, days * DAY_MS) : null;
   const chartWidth = Math.max(width - 64, 100);
 
@@ -613,7 +618,9 @@ export const CryptoSection: React.FC<{
         {hover.range ? (
           <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 4 }}>
             <Text style={{ color: hover.range[1].price >= hover.range[0].price ? C.green : C.red, fontSize: 16, fontWeight: '600', flex: 1 }} numberOfLines={1}>
-              {signedPct((hover.range[1].price / hover.range[0].price - 1) * 100)}
+              {hover.range[0].price > 0
+                ? signedPct((hover.range[1].price / hover.range[0].price - 1) * 100)
+                : '—'}
               <Text style={{ color: C.dim, fontSize: 12, fontWeight: '600' }}>
                 {'  '}{fullDate(hover.range[0].t)} — {fullDate(hover.range[1].t)}
               </Text>

@@ -13,7 +13,6 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { PERIOD_LIST, type ChartPeriod, type HistoryResult, type Portfolio, type Position, periodLabel, type Prefs } from '../types';
-import { fetchRubRates } from '../api/client';
 import { C } from '../theme';
 import { clock, fmt, money, signedPct } from '../utils/format';
 import { badgeText, displayName, instrumentLabel } from '../utils/instruments';
@@ -124,6 +123,10 @@ type Props = {
   openPosition?: Position | null;
   /** Вызывается, когда переход выполнен и App может его сбросить */
   onOpenPositionHandled?: () => void;
+  /** Валюта просмотра и курсы — общие для «Позиций» и «Аналитики» */
+  viewCurrency?: ViewCurrency;
+  onViewCurrency?: (c: ViewCurrency) => void;
+  rates?: Record<string, number> | null;
 };
 
 export const PortfolioScreen: React.FC<Props> = ({
@@ -145,6 +148,9 @@ export const PortfolioScreen: React.FC<Props> = ({
   onReconnect,
   openPosition = null,
   onOpenPositionHandled,
+  viewCurrency = 'RUB',
+  onViewCurrency,
+  rates: ratesProp = null,
 }) => {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -166,32 +172,15 @@ export const PortfolioScreen: React.FC<Props> = ({
   // Валюта, в которой показана стоимость портфеля. По тапу по сумме
   // переключается ₽ → $ → € → ¥ и обратно. Курсы — те же, что для пересчёта
   // позиций (Мосбиржа), поэтому цифры сходятся с портфелем.
-  const [viewCurrency, setViewCurrency] = useState<ViewCurrency>('RUB');
-  const [rates, setRates] = useState<Record<string, number> | null>(null);
-  const [ratesTry, setRatesTry] = useState(0);
-
-  useEffect(() => {
-    if (viewCurrency === 'RUB' || rates || !token || demo) return;
-    let alive = true;
-    void fetchRubRates(token)
-      .then((r) => {
-        if (alive) setRates(r);
-      })
-      .catch(() => {
-        // Курс не пришёл — повторим через минуту, иначе сумма останется рублёвой
-        if (alive) setTimeout(() => setRatesTry((n) => n + 1), 60_000);
-      });
-    return () => {
-      alive = false;
-    };
-  }, [viewCurrency, rates, token, demo, ratesTry]);
+  // Валюта просмотра приходит из App (общая с «Аналитикой»), курсы — тоже.
+  // Если их не передали (старые вызовы), остаётся рубль.
+  const rates = ratesProp;
 
   const cycleCurrency = useCallback(() => {
-    setViewCurrency((prev) => {
-      const i = CURRENCIES.indexOf(prev);
-      return CURRENCIES[(i + 1) % CURRENCIES.length];
-    });
-  }, []);
+    if (!onViewCurrency) return;
+    const i = CURRENCIES.indexOf(viewCurrency);
+    onViewCurrency(CURRENCIES[(i + 1) % CURRENCIES.length]);
+  }, [onViewCurrency, viewCurrency]);
 
   // Пересчёт в выбранную валюту: сумма в рублях / сколько рублей за единицу
   const inView = useCallback(
@@ -202,6 +191,12 @@ export const PortfolioScreen: React.FC<Props> = ({
       return rub / rate;
     },
     [viewCurrency, rates],
+  );
+  // Портфель, где курс валюты не пришёл: позиции в этой валюте в сумму не входят
+  // (fxMissing), поэтому долю считаем от суммы учтённых бумаг, а не от всего totalValue.
+  const accountedValue = useMemo(
+    () => data.positions.reduce((acc, p) => acc + (p.fxMissing ? 0 : p.totalValue), 0),
+    [data.positions],
   );
 
   // Сортировка с учётом предпочтений пользователя
@@ -454,7 +449,7 @@ export const PortfolioScreen: React.FC<Props> = ({
           >
             <PositionRow
               item={p}
-              share={data.totalValue > 0 ? p.totalValue / data.totalValue : 0}
+              share={accountedValue > 0 && !p.fxMissing ? p.totalValue / accountedValue : 0}
               currency={data.currency}
               hidden={prefs.hideBalances}
               convert={inView}

@@ -290,7 +290,9 @@ const loadInstrumentDictionary = (
     }
     try {
       const items = await fetchDictionaryFromApi(token, kind);
-      void writeStoredDict(kind, items);
+      // Ждём запись: иначе при быстром переключении токенов две записи
+      // перекрывают друг друга и на диск попадает чужая справочная таблица
+      await writeStoredDict(kind, items);
       return buildDictMap(items);
     } catch (e) {
       // Network is unavailable, but an old copy of the reference data is on disk — better than nothing

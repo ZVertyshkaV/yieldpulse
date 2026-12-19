@@ -392,8 +392,16 @@ const scaleFonts = (src: typeof base, k: number): typeof base => {
   if (k === 1) return src;
   const out: Record<string, unknown> = {};
   for (const [name, style] of Object.entries(src)) {
-    const st = style as { fontSize?: number };
-    out[name] = typeof st.fontSize === 'number' ? { ...st, fontSize: st.fontSize * k } : style;
+    const st = style as { fontSize?: number; lineHeight?: number };
+    if (typeof st.fontSize === 'number') {
+      // Масштабируем и lineHeight: иначе при крупном шрифте строки наезжают друг на друга
+      out[name] =
+        typeof st.lineHeight === 'number'
+          ? { ...st, fontSize: st.fontSize * k, lineHeight: st.lineHeight * k }
+          : { ...st, fontSize: st.fontSize * k };
+    } else {
+      out[name] = style;
+    }
   }
   return out as typeof base;
 };

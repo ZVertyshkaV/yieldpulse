@@ -50,7 +50,8 @@ export const CandleChart: React.FC<{
   // В теме «Стекло» card2 — полупрозрачная плёнка rgba(...), а нативный движок
   // ждёт #RRGGBB: он вызывал parseChartColor с toLong(16) и не рисовал фон
   // (либо падал), из-за чего поле графика оставалось чёрным. Берём плотный chartBg.
-  const bg = useMemo(() => C.chartBg, []);
+  // Читаем в рендере: при смене темы (стекло/не стекло) цвет должен обновиться
+  const bg = C.chartBg;
 
   // Приводим свечи к формату библиотеки: валидные OHLC с неубыванием времени.
   const nativeCandles = useMemo<OhlcCandle[]>(() => {
@@ -72,13 +73,18 @@ export const CandleChart: React.FC<{
   // Загружаем историю в нативный движок при смене данных/диапазона.
   const onPickRef = useRef(onPick);
   onPickRef.current = onPick;
-  useEffect(() => {
+  // Повторяем setHistory при появлении view: первый вызов мог уйти до
+  // монтирования нативной вьюхи и потеряться в очереди
+  const pushHistory = () => {
     if (!nativeCandles.length) return;
     try {
       TradingCharts.setHistory(chartId, nativeCandles);
     } catch {
       // движок мог быть ещё не готов — следующая отрисовка повторит
     }
+  };
+  useEffect(() => {
+    pushHistory();
     return () => {
       try {
         TradingCharts.clear(chartId);
@@ -86,6 +92,7 @@ export const CandleChart: React.FC<{
         // очистка не критична
       }
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chartId, nativeCandles]);
 
   // Период задаётся по медианному шагу свечей: день или час.
@@ -106,6 +113,7 @@ export const CandleChart: React.FC<{
       <TradingChartsView
         chartId={chartId}
         style={{ width, height, backgroundColor: bg }}
+        onLayout={pushHistory}
         resolution={resolution}
         initialVisibleCount={visibleCount > 0 ? visibleCount : 1}
         defaultScale={1.15}

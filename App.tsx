@@ -25,6 +25,7 @@ import {
   fetchIncome,
   fetchPortfolio,
   fetchPortfolioHistory,
+  fetchRubRates,
   fetchUpcomingDividends,
   fetchDividendForecast,
   type DividendForecast,
@@ -113,6 +114,28 @@ const Root: React.FC = () => {
   const [upcoming, setUpcoming] = useState<UpcomingDividend[] | null>(null);
   const [forecast, setForecast] = useState<DividendForecast[] | null>(null);
   const [incomeLoading, setIncomeLoading] = useState(false);
+  // Валюта просмотра — общая для «Позиций» и «Аналитики»: тап по сумме на
+  // любом из экранов переключает ₽ → $ → € → ¥, и везде показываются одни цифры.
+  const [viewCurrency, setViewCurrency] = useState<'RUB' | 'USD' | 'EUR' | 'CNY'>('RUB');
+  const [rates, setRates] = useState<Record<string, number> | null>(null);
+  const [ratesTry, setRatesTry] = useState(0);
+  useEffect(() => {
+    if (viewCurrency === 'RUB' || rates || !token || demo) return;
+    let alive = true;
+    let retry: ReturnType<typeof setTimeout> | null = null;
+    void fetchRubRates(token)
+      .then((r) => {
+        if (alive) setRates(r);
+      })
+      .catch(() => {
+        // Курс не пришёл — повторим через минуту, иначе сумма останется рублёвой
+        if (alive) retry = setTimeout(() => setRatesTry((n) => n + 1), 60_000);
+      });
+    return () => {
+      alive = false;
+      if (retry) clearTimeout(retry);
+    };
+  }, [viewCurrency, rates, token, demo, ratesTry]);
 
   // --- Защита: онбординг и замок ---
   // locked — приложение закрыто экраном кода. Стартуем закрытыми, чтобы не
@@ -166,6 +189,8 @@ const Root: React.FC = () => {
       setAccountName('');
       setFromCache(false);
       setOffline(false);
+      // Без токена показываем демо-портфель — предыдущий реальный кэш сбрасываем
+      void removeSnapshot();
       return;
     }
 
@@ -276,10 +301,13 @@ const Root: React.FC = () => {
   useEffect(() => {
     if (demo || !token || !data.accountId || data.accountId === 'DEMO') {
       setHistory(null);
+      setHistoryLoading(false);
       return;
     }
     let cancelled = false;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    // Старый график не должен мигать поверх нового портфеля при смене токена/счёта
+    setHistory(null);
     setHistoryLoading(true);
     fetchPortfolioHistory(token, data.accountId, data.positions, periodDays(period))
       .then((res) => {
@@ -311,6 +339,8 @@ const Root: React.FC = () => {
       return;
     }
     let cancelled = false;
+    // Старые выплаты/календарь не должны висеть на новом портфеле
+    setIncome(null);
     setIncomeLoading(true);
     setUpcoming(null);
     setForecast(null);
@@ -401,6 +431,14 @@ const Root: React.FC = () => {
       const tok = await loadProfileToken(id);
       await saveActiveId(id);
       setActiveProfileId(id);
+      // Всё, что привязано к прошлому счёту (история, выплаты, календарь,
+      // кэш), сбрасываем сразу — иначе чужие данные мелькают на новом портфеле
+      setHistory(null);
+      setIncome(null);
+      setUpcoming(null);
+      setForecast(null);
+      lastFetch.current = null;
+      void removeSnapshot();
       if (tok) {
         setToken(tok);
         await saveToken(tok);
@@ -569,6 +607,19 @@ const Root: React.FC = () => {
     setNeedsLoad(false);
     updatePrefsRef.current?.({ onboarded: false });
   }, []);
+
+  // Уход в фон: портфель скрывается замком, чтобы в списке недавних
+  // приложений не висели суммы и бумаги. При возврате просим код заново.
+  useEffect(() => {
+    if (!prefs.onboarded || !prefs.lockEnabled || !tokenRef.current) return;
+    const sub = AppState.addEventListener('change', (st) => {
+      if (st === 'background' && !locked) {
+        lockSession();
+        setLocked(true);
+      }
+    });
+    return () => sub.remove();
+  }, [prefs.onboarded, prefs.lockEnabled, locked]);
 
   // --- Онбординг: проверка токена и финиш ---
   const onCheckTokenForOnboarding = useCallback(async (value: string): Promise<boolean> => {
@@ -799,6 +850,9 @@ const Root: React.FC = () => {
             onReconnect={() => setTab('settings')}
             openPosition={pendingPosition}
             onOpenPositionHandled={() => setPendingPosition(null)}
+            viewCurrency={viewCurrency}
+            onViewCurrency={setViewCurrency}
+            rates={rates}
           />
         )}
         {tab === 'goal' && (
@@ -822,6 +876,7 @@ const Root: React.FC = () => {
             forecast={forecast}
             prefs={prefs}
             onPrefs={updatePrefs}
+            rates={rates}
             onOpenPosition={(p) => {
               // Тап по бумаге в кольце аналитики: переключаем вкладку и открываем её карточку
               setPendingPosition(p);

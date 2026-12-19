@@ -1,7 +1,7 @@
 // Полноэкранный инфо-экран криптовалюты в стиле бирж:
 // большая цена, изменение 24ч, статистика, график, периоды.
 // Только просмотр: нижних кнопок-действий нет.
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Modal, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import Svg, { Circle, Defs, LinearGradient, Path, Stop, Text as SvgText } from 'react-native-svg';
 
@@ -53,10 +53,14 @@ const BigChart: React.FC<{
   onPick: (p: CoinChartPoint | null) => void;
 }> = ({ points, width, height, onPick }) => {
   const [active, setActive] = useState<number | null>(null);
+  const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '');
+  const fillId = `bigChartFill-${uid}`;
+  // Колбэк родителя может быть новой функцией каждый рендер — держим актуальный в ref
+  const onPickRef = useRef(onPick);
+  onPickRef.current = onPick;
   useEffect(() => {
     setActive(null);
-    onPick(null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    onPickRef.current(null);
   }, [points]);
 
   const hasGeom = width > 0 && height > 0 && points.length >= 2;
@@ -109,12 +113,12 @@ const BigChart: React.FC<{
     >
       <Svg width={width} height={height} pointerEvents="none">
         <Defs>
-          <LinearGradient id="bigChartFill" x1="0" y1="0" x2="0" y2="1">
+          <LinearGradient id={fillId} x1="0" y1="0" x2="0" y2="1">
             <Stop offset="0" stopColor={color} stopOpacity={0.28} />
             <Stop offset="1" stopColor={color} stopOpacity={0} />
           </LinearGradient>
         </Defs>
-        <Path d={area} fill="url(#bigChartFill)" />
+        <Path d={area} fill={`url(#${fillId})`} />
         <Path d={line} stroke={color} strokeWidth={2} fill="none" strokeLinejoin="round" strokeLinecap="round" />
         {act && (
           <>

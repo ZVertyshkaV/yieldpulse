@@ -19,6 +19,9 @@ import { s } from '../styles';
 import { DISCLAIMER_SHORT } from '../legal';
 
 type View3 = 'positions' | 'sectors' | 'income' | 'calendar';
+const CURRENCIES = ['RUB', 'USD', 'EUR', 'CNY'] as const;
+type ViewCurrency = (typeof CURRENCIES)[number];
+const CURRENCY_SIGN: Record<ViewCurrency, string> = { RUB: '₽', USD: '$', EUR: '€', CNY: '¥' };
 
 const SECTOR_RU: Record<string, string> = {
   financial: 'Финансы',
@@ -86,13 +89,39 @@ type Props = {
   onPrefs?: (p: Prefs) => void;
   /** Открыть карточку бумаги: сюда переходим, если выбрали её на кольце */
   onOpenPosition?: (p: Position) => void;
+  /** Курсы валют к рублю — для пересчёта сумм в валюту просмотра */
+  rates?: Record<string, number> | null;
 };
 
-export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoading, upcoming, forecast, prefs, onPrefs, onOpenPosition }) => {
+export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoading, upcoming, forecast, prefs, onPrefs, onOpenPosition, rates }) => {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const donutSize = Math.max(Math.min(width - 48, 220), 140);
   const [view, setView] = useState<View3>(prefs.defaultAnalyticsView);
+  // Валюта просмотра — как на экране «Позиции»: тап по сумме переключает
+  // ₽ → $ → € → ¥. Курсы те же (rates с родителя), поэтому цифры сходятся.
+  const [viewCurrency, setViewCurrency] = useState<ViewCurrency>('RUB');
+  const cycleCurrency = () => {
+    setViewCurrency((prev) => {
+      const i = CURRENCIES.indexOf(prev);
+      return CURRENCIES[(i + 1) % CURRENCIES.length];
+    });
+  };
+  // Пересчёт из рублей в валюту просмотра; null — курс не пришёл
+  const inView = useMemo(() => {
+    return (rub: number): number | null => {
+      if (viewCurrency === 'RUB') return rub;
+      const rate = rates?.[viewCurrency];
+      if (!rate || rate <= 0) return null;
+      return rub / rate;
+    };
+  }, [viewCurrency, rates]);
+  const m = (rub: number, d: number): string => {
+    const v = inView(rub);
+    return v === null ? money(rub, d, 'RUB') : money(v, d, viewCurrency);
+  };
+  // Суммы уже в валюте просмотра (пересчитанные значения для кольца)
+  const convOr = (rub: number): number => inView(rub) ?? rub;
   // Стартовый вид применяем и при его смене в настройках: экран не перемонтируется,
   // поэтому useState прочитал бы значение только при первом открытии
   useEffect(() => {
@@ -152,37 +181,40 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
   const positionSlices: Slice[] = useMemo(() => {
     const head = sorted.slice(0, 6);
     const tail = sorted.slice(6).reduce((acc, p) => acc + p.totalValue, 0);
-    const base = head.map((p, i) => ({ label: displayName(p), value: p.totalValue, color: PALETTE[i % PALETTE.length] }));
-    return tail > 0 ? [...base, { label: 'Прочее', value: tail, color: C.grey }] : base;
-  }, [sorted]);
+    const base = head.map((p, i) => ({ label: displayName(p), value: convOr(p.totalValue), color: PALETTE[i % PALETTE.length] }));
+    return tail > 0 ? [...base, { label: 'Прочее', value: convOr(tail), color: C.grey }] : base;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sorted, viewCurrency, rates]);
 
   const sectorSlices: Slice[] = useMemo(() => {
     const map = new Map<string, number>();
     for (const p of data.positions) {
       if (p.totalValue <= 0) continue;
       const k = sectorName(p.sector);
-      map.set(k, (map.get(k) ?? 0) + p.totalValue);
+      map.set(k, (map.get(k) ?? 0) + convOr(p.totalValue));
     }
     const sortedSectors = [...map.entries()].sort((a, b) => b[1] - a[1]);
     const head = sortedSectors.slice(0, 8);
     const tail = sortedSectors.slice(8).reduce((acc, [, value]) => acc + value, 0);
     const base = head.map(([label, value], i) => ({
       label,
-      value,
+      value: convOr(value),
       color: PALETTE[i % PALETTE.length],
     }));
-    return tail > 0 ? [...base, { label: 'Прочее', value: tail, color: C.grey }] : base;
-  }, [data.positions]);
+    return tail > 0 ? [...base, { label: 'Прочее', value: convOr(tail), color: C.grey }] : base;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data.positions, viewCurrency, rates]);
 
   // Налог — это вычет, а не часть дохода. Кольцо показывает начисления до налога,
   // а «Итого после налогов» считается в карточке ниже, чтобы не складывать налог с доходом.
   const incomeSlices: Slice[] = useMemo(() => {
     if (!income) return [];
     return [
-      { label: 'Дивиденды', value: income.dividends, color: C.green },
-      { label: 'Купоны', value: income.coupons, color: C.accent },
+      { label: 'Дивиденды', value: convOr(income.dividends), color: C.green },
+      { label: 'Купоны', value: convOr(income.coupons), color: C.accent },
     ].filter((x) => x.value > 0);
-  }, [income]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [income, viewCurrency, rates]);
 
   const slices = view === 'positions' ? positionSlices : view === 'sectors' ? sectorSlices : incomeSlices;
   const sliceTotal = slices.reduce((acc, x) => acc + x.value, 0);
@@ -209,6 +241,27 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
   const investValue = data.positions
     .filter((p) => !isCashPosition(p.figi, p.ticker, p.name))
     .reduce((acc, p) => acc + p.invested, 0);
+  // Календарь и график дохода — в валюте просмотра
+  const convRows = useMemo(
+    () =>
+      calendarRows
+        ? calendarRows.map((r) => ({ ...r, total: convOr(r.total), perShare: r.perShare }))
+        : null,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [calendarRows, viewCurrency, rates],
+  );
+  const convMonths = useMemo(
+    () =>
+      income?.months
+        ? income.months.map((mm) => ({
+            ...mm,
+            dividends: convOr(mm.dividends),
+            coupons: convOr(mm.coupons),
+          }))
+        : null,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [income, viewCurrency, rates],
+  );
   const winnerColor = data.totalYield >= 0 ? C.green : C.red;
 
   return (
@@ -217,17 +270,24 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
       <View style={s.statRow}>
         <View style={[s.card, s.statCard]}>
           <Text style={s.statLabel}>Прибыль</Text>
-          <Text style={[s.statValue, { color: winnerColor }]} numberOfLines={1} adjustsFontSizeToFit>
-            {hidden ? '•••••' : money(data.totalYield, 0, data.currency)}
-          </Text>
+          <Pressable onPress={cycleCurrency} accessibilityRole="button" accessibilityLabel="Сменить валюту">
+            <Text style={[s.statValue, { color: winnerColor }]} numberOfLines={1} adjustsFontSizeToFit>
+              {hidden ? '•••••' : m(data.totalYield, 0)}
+            </Text>
+          </Pressable>
         </View>
         <View style={[s.card, s.statCard]}>
           <Text style={s.statLabel}>Вложено</Text>
-          <Text style={s.statValue} numberOfLines={1} adjustsFontSizeToFit>
-            {hidden ? '•••••' : money(investValue, 0, data.currency)}
-          </Text>
+          <Pressable onPress={cycleCurrency} accessibilityRole="button" accessibilityLabel="Сменить валюту">
+            <Text style={s.statValue} numberOfLines={1} adjustsFontSizeToFit>
+              {hidden ? '•••••' : m(investValue, 0)}
+            </Text>
+          </Pressable>
         </View>
       </View>
+      <Text style={{ color: C.dim, fontSize: 11, marginTop: 4 }}>
+        Валюта: {CURRENCY_SIGN[viewCurrency]} · нажмите на сумму, чтобы сменить
+      </Text>
 
       <View style={s.periodRowEq}>
         {VIEWS.map((x) => (
@@ -286,7 +346,7 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
                   {sel ? sel.label : view === 'income' ? 'До налога' : 'Всего'}
                 </Text>
                 <Text style={{ color: C.text, fontSize: 16, fontWeight: '600' }} numberOfLines={1} adjustsFontSizeToFit>
-                  {hidden ? '•••••' : sel ? money(sel.value, 0, data.currency) : money(sliceTotal, 0, data.currency)}
+                  {hidden ? '•••••' : sel ? m(sel.value, 0) : m(sliceTotal, 0)}
                 </Text>
                 {sel && sliceTotal > 0 && (
                   <Text style={{ color: C.dim, fontSize: 12 }}>{fmt((sel.value / sliceTotal) * 100, 1)}%</Text>
@@ -338,7 +398,7 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
                   {sl.label}
                 </Text>
                 <Text style={[s.legendValue, picked === i && { color: C.text }]}>
-                  {hidden ? '•••••' : money(sl.value, 0, data.currency)} · {sliceTotal > 0 ? fmt((sl.value / sliceTotal) * 100, 1) : '0'}%
+                  {hidden ? '•••••' : m(sl.value, 0)} · {sliceTotal > 0 ? fmt((sl.value / sliceTotal) * 100, 1) : '0'}%
                 </Text>
               </Pressable>
             ))}
@@ -359,15 +419,15 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
               <Text style={s.statLabel}>За последние 12 месяцев</Text>
               <View style={s.infoRow}>
                 <Text style={s.infoKey}>Дивиденды</Text>
-                <Text style={[s.infoVal, { color: C.green }]}>{hidden ? '•••••' : money(income.dividends, 0, 'RUB')}</Text>
+                <Text style={[s.infoVal, { color: C.green }]}>{hidden ? '•••••' : m(income.dividends, 0)}</Text>
               </View>
               <View style={s.infoRow}>
                 <Text style={s.infoKey}>Купоны</Text>
-                <Text style={[s.infoVal, { color: C.accent }]}>{hidden ? '•••••' : money(income.coupons, 0, 'RUB')}</Text>
+                <Text style={[s.infoVal, { color: C.accent }]}>{hidden ? '•••••' : m(income.coupons, 0)}</Text>
               </View>
               <View style={s.infoRow}>
                 <Text style={s.infoKey}>Налоги удержано (все)</Text>
-                <Text style={[s.infoVal, { color: C.red }]}>{hidden ? '•••••' : `−${money(income.taxes, 0, 'RUB')}`}</Text>
+                <Text style={[s.infoVal, { color: C.red }]}>{hidden ? '•••••' : `−${m(income.taxes, 0)}`}</Text>
               </View>
               <View style={s.infoRow}>
                 <Text style={s.infoKey}>Итого после налогов</Text>
@@ -376,7 +436,7 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
                     ? '•••••'
                     // К «итогу» относятся только налоги с дивидендов и купонов:
                     // удержания с продаж бумаг к полученному доходу не относятся
-                    : money(income.dividends + income.coupons - income.dividendTax - income.couponTax, 0, 'RUB')}
+                    : m(income.dividends + income.coupons - income.dividendTax - income.couponTax, 0)}
                 </Text>
               </View>
             </>
@@ -386,7 +446,7 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
 
       {view === 'income' && income && income.months.length > 0 && (
         <LiquidGlass style={{ marginTop: 12, padding: 14 }} borderRadius={16} intensity={0.5}>
-          <IncomeChart months={income.months} currency="RUB" hidden={hidden} />
+          <IncomeChart months={convMonths ?? income.months} currency={viewCurrency} hidden={hidden} />
         </LiquidGlass>
       )}
 
@@ -399,10 +459,10 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
           ) : (
             <>
               <PayoutCalendar
-                rows={calendarRows}
-                months={income?.months ?? null}
-                portfolioValue={data.totalValue}
-                currency="RUB"
+                rows={convRows}
+                months={convMonths}
+                portfolioValue={convOr(data.totalValue)}
+                currency={viewCurrency}
                 hidden={hidden}
                 showCoupons={prefs.calendarShowCoupons}
                 onToggleCoupons={onPrefs ? () => onPrefs({ ...prefs, calendarShowCoupons: !prefs.calendarShowCoupons }) : undefined}
@@ -412,10 +472,10 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
                 <Text style={s.sectionTitle}>Таблица выплат</Text>
               </View>
               <DividendTable
-                rows={calendarRows ?? []}
+                rows={convRows ?? []}
                 hidden={hidden}
                 showCoupons={prefs.calendarShowCoupons}
-                currency="RUB"
+                currency={viewCurrency}
               />
             </>
           )}

@@ -151,17 +151,27 @@ export const PayoutCalendar: React.FC<PayoutCalendarProps> = ({
     const factSum = last12.reduce((a, m) => a + m.dividends + m.coupons, 0);
     const recent = last12.slice(-3);
     const recentAvg = recent.length ? recent.reduce((a, m) => a + m.dividends + m.coupons, 0) / recent.length : 0;
-    if (factSum <= 0 && recentAvg <= 0) return null;
+    // Будущие объявленные выплаты за период (в 12-месячное окно не входят)
+    const futureAnnounced = (rows ?? [])
+      .filter((r) => !r.isForecast && r.t >= now && r.t <= now + 365 * DAY_MS)
+      .reduce((a, r) => a + r.total, 0);
+    if (factSum <= 0 && recentAvg <= 0 && futureAnnounced <= 0) return null;
     const fact = factSum > 0 ? (factSum / portfolioValue) * 100 : null;
-    const withForecast = ((factSum || recentAvg * 12) / portfolioValue) * 100;
-    return { fact, withForecast, factSum: factSum || recentAvg * 12 };
-  }, [months, portfolioValue]);
+    // «С прогнозом» = факт за 12 мес + объявленные выплаты вперёд (или оценка по 3 мес)
+    const expected = factSum > 0 || futureAnnounced > 0 ? factSum + futureAnnounced : recentAvg * 12;
+    const withForecast = (expected / portfolioValue) * 100;
+    return { fact, withForecast, factSum: expected };
+  }, [months, portfolioValue, rows, now]);
 
   // Ближайшие поступления — только реальные (объявленные) даты, без «примерных»
   // прогнозов: прогноз живёт на графике и в итогах по месяцам.
   const upcomingRows = useMemo(
-    () => inPeriod.filter((r) => r.t >= now && !r.isForecast).sort((a, b) => a.t - b.t),
-    [inPeriod, now],
+    // в окно года вперёд — все, в календарный год — только с сегодняшнего дня
+    () =>
+      inPeriod
+        .filter((r) => !r.isForecast && (period === 'next' || r.t >= now))
+        .sort((a, b) => a.t - b.t),
+    [inPeriod, now, period],
   );
 
   // Группировка ближайших по месяцу, а внутри — по бумагам.
