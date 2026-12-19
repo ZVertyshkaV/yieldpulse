@@ -46,6 +46,8 @@ export const CandleChart: React.FC<{
     () => `yc-${Math.random().toString(36).slice(2, 10)}`,
     [],
   );
+  // Фон графика — плотный цвет карточки.
+  const bg = useMemo(() => C.card2, []);
 
   // Приводим свечи к формату библиотеки: валидные OHLC с неубыванием времени.
   const nativeCandles = useMemo<OhlcCandle[]>(() => {
@@ -97,16 +99,16 @@ export const CandleChart: React.FC<{
   const last = nativeCandles[nativeCandles.length - 1];
 
   return (
-    <View style={{ width, height }}>
+    <View style={{ width, height, backgroundColor: bg, borderRadius: 12, overflow: 'hidden' }}>
       <TradingChartsView
         chartId={chartId}
-        style={{ width, height }}
+        style={{ width, height, backgroundColor: bg }}
         resolution={resolution}
         initialVisibleCount={visibleCount > 0 ? visibleCount : 1}
         defaultScale={1.15}
         series={{ type: 'candlestick' }}
         theme={{
-          backgroundColor: C.card,
+          backgroundColor: bg,
           gridColor: C.line,
           axisTextColor: C.dim,
           upColor: C.green,
@@ -116,7 +118,7 @@ export const CandleChart: React.FC<{
           tooltipTextColor: C.text,
         }}
         appearance={{
-          backgroundColor: C.card,
+          backgroundColor: bg,
           grid: { color: C.line, opacity: 0.5 },
           candles: { upColor: C.green, downColor: C.red, radius: 2 },
           xAxis: { text: { color: C.dim, fontSize: 10 } },
