@@ -24,6 +24,8 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const API = 'https://public-api.rustore.ru';
+// RuStore подписан российским доверенным корневым сертификатом — его нужно подложить до первого TLS-запроса
+process.env.NODE_EXTRA_CA_CERTS ||= path.join(ROOT, 'scripts', 'russian_trusted_root_ca.crt');
 const AUTH_URL = 'https://public-api-m.rustore.ru/public/auth/';
 const PACKAGE = 'com.vertyshka.trueyieldi';
 
