@@ -65,3 +65,6 @@ secrets/
 *.bak-p0
 src.bak-p0/
 PROMPT-*.md
+
+# ключи RuStore — в git не кладутся
+.env.rustore
