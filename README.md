@@ -7,7 +7,7 @@
 [![Expo](https://img.shields.io/badge/Expo%20SDK-58-black)](https://expo.dev)
 [![React Native](https://img.shields.io/badge/React%20Native-0.88-61DAFB)](https://reactnative.dev)
 [![APK](https://img.shields.io/badge/скачать-APK-success)](https://github.com/ZVertyshkaV/trueyieldi-releases/releases/latest/download/TrueYieldi.apk)
-[![RuStore](https://img.shields.io/badge/RuStore-готовится-orange)](./RUSTORE.md)
+[![RuStore](https://img.shields.io/badge/RuStore-Готов-orange)](./RUSTORE.md)
 
 **[Скачать последнюю версию APK](https://github.com/ZVertyshkaV/trueyieldi-releases/releases/latest/download/TrueYieldi.apk)** ·
 [Политика конфиденциальности](https://zvertyshkav.github.io/trueyieldi-releases/privacy.html) ·
