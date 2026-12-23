@@ -3,7 +3,7 @@
 > Портфель Т-Инвестиций в кармане: стоимость, доходность, дивиденды, купоны,
 > прогноз пассивного дохода и криптовалюты — в одном Android-приложении.
 
-[![Версия](https://img.shields.io/badge/версия-1.7.7-blue)](./app.json)
+[![Версия](https://img.shields.io/badge/версия-2.0.2-blue)](./app.json)
 [![Expo](https://img.shields.io/badge/Expo%20SDK-58-black)](https://expo.dev)
 [![React Native](https://img.shields.io/badge/React%20Native-0.88-61DAFB)](https://reactnative.dev)
 [![APK](https://img.shields.io/badge/скачать-APK-success)](https://github.com/ZVertyshkaV/trueyieldi-releases/releases/latest/download/TrueYieldi.apk)
