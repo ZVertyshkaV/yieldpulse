@@ -495,17 +495,38 @@ const Root: React.FC = () => {
       setBusy(true);
       try {
         // Сначала проверяем токен: неверный не сохраняем и не переключаем на «Позиции»
-        await checkToken(clean);
+        const check = await checkToken(clean);
+        if (check.accounts === 0 || !check.account) {
+          throw new ApiError('Токен принят, но не найден брокерский счёт для загрузки портфеля');
+        }
         // Портфель = счёт. Сохраняем токен профиля до смены состояния,
         // чтобы при ошибке SecureStore не осталось ложного «сохранено».
         const profileId = activeProfileId || 'main';
         const list = profiles.length
           ? profiles.map((p) => (p.id === profileId ? { ...p, name: p.name || 'Основной' } : p))
           : [{ id: profileId, name: 'Основной', accountId: '' }];
-        await saveProfileToken(profileId, clean);
-        await saveToken(clean);
         await saveProfiles(list);
         await saveActiveId(profileId);
+        await saveProfileToken(profileId, clean);
+        await saveToken(clean);
+        // A newly saved token may point to a different account. Invalidate all
+        // old requests and snapshots before showing data from the new credential.
+        requestId.current++;
+        lastFetch.current = null;
+        await removeSnapshot();
+        setHistory(null);
+        setHistoryLoading(false);
+        setIncome(null);
+        setIncomeLoading(false);
+        setUpcoming(null);
+        setForecast(null);
+        setUpdatedAt(null);
+        setAccountName('');
+        setFromCache(false);
+        setOffline(false);
+        setError(null);
+        setData(EMPTY_PORTFOLIO);
+        setNeedsLoad(true);
         setProfiles(list);
         setActiveProfileId(profileId);
         tokenRef.current = clean;
