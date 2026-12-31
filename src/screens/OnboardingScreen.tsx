@@ -13,7 +13,7 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
-import { MotionPressable } from '../components/Motion';
+import { MotionPressable, ScreenTransition } from '../components/Motion';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { C } from '../theme';
@@ -142,6 +142,7 @@ export const OnboardingScreen: React.FC<Props> = ({ onCheckToken, onDone }) => {
 
   return (
     <View style={{ flex: 1, backgroundColor: C.bg, paddingTop: insets.top + 16 }}>
+      <ScreenTransition key={step} duration={200}>
       <ScrollView
         contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: insets.bottom + 28 }}
         keyboardShouldPersistTaps="handled"
@@ -371,6 +372,7 @@ export const OnboardingScreen: React.FC<Props> = ({ onCheckToken, onDone }) => {
 
         <Text style={[s.footer, { marginTop: 26 }]}>{tr('disclaimerShort')}</Text>
       </ScrollView>
+      </ScreenTransition>
 
       <LegalModal
         visible={legal !== null}
