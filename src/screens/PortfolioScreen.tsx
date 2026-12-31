@@ -2,7 +2,6 @@
 // Экран «Позиции»: стоимость, график, список бумаг и криптовалюты
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  Pressable,
   RefreshControl,
   ScrollView,
   Text,
@@ -10,6 +9,7 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
+import { MotionPressable } from '../components/Motion';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LiquidGlass } from '../components/glass/LiquidGlass';
 
@@ -295,7 +295,7 @@ export const PortfolioScreen: React.FC<Props> = ({
             <Text style={{ color: C.accent, fontSize: 11, fontWeight: '700' }}>{CURRENCY_SIGN[viewCurrency]} · ПОРТФЕЛЬ</Text>
           </View>
         </View>
-        <Pressable onPress={cycleCurrency} accessibilityRole="button" accessibilityLabel="Сменить валюту стоимости">
+        <MotionPressable onPress={cycleCurrency} accessibilityRole="button" accessibilityLabel="Сменить валюту стоимости">
           <Text
             style={s.bigValue}
             numberOfLines={1}
@@ -312,7 +312,7 @@ export const PortfolioScreen: React.FC<Props> = ({
                   return money(v, 2, viewCurrency);
                 })()}
           </Text>
-        </Pressable>
+        </MotionPressable>
         <Text style={[s.hint, { marginTop: 5 }]}>
           {prefs.hideBalances
             ? 'Нажмите на сумму, чтобы сменить валюту'
@@ -340,22 +340,22 @@ export const PortfolioScreen: React.FC<Props> = ({
       <LiquidGlass intensity={0.34} borderRadius={26} blurAmount={30} style={s.chartCard}>
         <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 6, gap: 8 }}>
           <Text style={{ flex: 1, color: C.dim, fontSize: 12 }}>График</Text>
-          <Pressable
+          <MotionPressable
             onPress={() => setChartMode('line')}
             style={[s.periodEq, chartMode === 'line' && s.periodBtnActive, { paddingHorizontal: 10 }]}
             accessibilityRole="button"
             accessibilityLabel="График линией"
           >
             <Text style={[s.periodText, chartMode === 'line' && s.periodTextActive]} numberOfLines={1}>Линия</Text>
-          </Pressable>
-          <Pressable
+          </MotionPressable>
+          <MotionPressable
             onPress={() => setChartMode('candles')}
             style={[s.periodEq, chartMode === 'candles' && s.periodBtnActive, { paddingHorizontal: 10 }]}
             accessibilityRole="button"
             accessibilityLabel="График свечами"
           >
             <Text style={[s.periodText, chartMode === 'candles' && s.periodTextActive]} numberOfLines={1}>Свечи</Text>
-          </Pressable>
+          </MotionPressable>
         </View>
         {demo ? (
           <Text style={s.emptyHint}>График появится после подключения токена</Text>
@@ -392,7 +392,7 @@ export const PortfolioScreen: React.FC<Props> = ({
         </View>
         <View style={s.periodRowEq}>
           {PERIODS.map((p) => (
-            <Pressable
+            <MotionPressable
               key={p}
               onPress={() => onPeriodChange(p)}
               style={[s.periodEq, period === p && s.periodBtnActive]}
@@ -400,7 +400,7 @@ export const PortfolioScreen: React.FC<Props> = ({
               accessibilityLabel={`Период: ${periodLabel(p)}`}
             >
               <Text style={[s.periodText, period === p && s.periodTextActive]} numberOfLines={1} adjustsFontSizeToFit>{periodLabel(p)}</Text>
-            </Pressable>
+            </MotionPressable>
           ))}
         </View>
       </LiquidGlass>
@@ -434,13 +434,13 @@ export const PortfolioScreen: React.FC<Props> = ({
             ['loss', 'В минусе'],
           ] as const
         ).map(([key, label]) => (
-          <Pressable
+          <MotionPressable
             key={key}
             onPress={() => onPrefs({ profitFilter: key })}
             style={[s.chipBtn, prefs.profitFilter === key && s.chipBtnActive]}
           >
             <Text style={[s.chipText, prefs.profitFilter === key && s.chipTextActive]}>{label}</Text>
-          </Pressable>
+          </MotionPressable>
         ))}
       </View>
 
@@ -453,7 +453,7 @@ export const PortfolioScreen: React.FC<Props> = ({
 
       {!needsLoad &&
         visible.map((p) => (
-          <Pressable
+          <MotionPressable
             key={`${p.figi}-${p.currency}`}
             style={{ marginBottom: 12 }}
             onPress={() => setSelected(p)}
@@ -470,7 +470,7 @@ export const PortfolioScreen: React.FC<Props> = ({
               viewCurrency={viewCurrency}
             />
             </LiquidGlass>
-          </Pressable>
+          </MotionPressable>
         ))}
 
       {!needsLoad && visible.length === 0 && (
@@ -484,9 +484,9 @@ export const PortfolioScreen: React.FC<Props> = ({
               : 'Купите бумагу, проверьте фильтры в настройках или токен'}
           </Text>
           {!demo && (
-            <Pressable style={[s.btn, s.btnGhost, s.emptyBtn]} onPress={onReconnect}>
+            <MotionPressable style={[s.btn, s.btnGhost, s.emptyBtn]} onPress={onReconnect}>
               <Text style={s.btnGhostText}>Переподключиться</Text>
-            </Pressable>
+            </MotionPressable>
           )}
         </View>
       )}
