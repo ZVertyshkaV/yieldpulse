@@ -378,6 +378,15 @@ export const CryptoSection: React.FC<{
       if (timer) clearTimeout(timer);
       timer = null;
     };
+    const schedule = () => {
+      // Multiple callers can settle the same shared in-flight request (for
+      // example, a foreground event while the previous poll is still active).
+      // Always replace the timer so only one polling loop survives.
+      stop();
+      if (!cancelled && AppState.currentState === 'active') {
+        timer = setTimeout(run, 60_000);
+      }
+    };
     const run = () => {
       if (cancelled || AppState.currentState !== 'active') return;
       fetchCoinQuotes(ids)
@@ -389,12 +398,7 @@ export const CryptoSection: React.FC<{
         .catch(() => {
           if (!cancelled) setQuotesError(true);
         })
-        .finally(() => {
-          // Котировки не опрашиваются в фоне; после возврата запускается новый запрос.
-          if (!cancelled && AppState.currentState === 'active') {
-            timer = setTimeout(run, 60_000);
-          }
-        });
+        .finally(schedule);
     };
     if (AppState.currentState === 'active') run();
     const sub = AppState.addEventListener('change', (state) => {
