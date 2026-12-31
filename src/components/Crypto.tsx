@@ -505,7 +505,7 @@ export const CryptoSection: React.FC<{
   const days = RANGES.find((r) => r.v === range)?.days ?? 365;
   const pts = chart?.data ?? EMPTY_POINTS;
   const change = pts.length > 1 ? changeSince(pts, days * DAY_MS) : null;
-  const chartWidth = Math.max(width - 64, 100);
+  const chartWidth = Math.max(width - 74, 100);
 
   // The selected currency is the main number, the other one is a subtitle
   const main = (q: CoinQuote) => priceText(currency === 'usd' ? q.usd : q.rub, currency === 'usd' ? 'USD' : 'RUB');
