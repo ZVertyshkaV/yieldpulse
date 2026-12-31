@@ -191,7 +191,7 @@ export const loadPrefs = async (): Promise<Prefs> => {
   // что онбординг пройден: обновление не должно выкидывать на приветствие.
   merged.onboarded = typeof parsed.onboarded === 'boolean' ? parsed.onboarded : true;
   merged.lang = merged.lang === 'en' ? 'en' : 'ru';
-  merged.lockEnabled = merged.lockEnabled === true;
+  merged.lockEnabled = parsed.lockEnabled === true;
   merged.biometricEnabled = merged.biometricEnabled === true;
 
     // Порядок вкладок должен содержать все четыре известные вкладки без повторов
