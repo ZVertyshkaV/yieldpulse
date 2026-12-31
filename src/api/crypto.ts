@@ -42,19 +42,48 @@ const TIMEOUT = 15_000;
 
 interface Entry {
   at: number;
+  ttl: number;
   value: unknown;
 }
 const cache = new Map<string, Entry>();
+const MAX_CACHE_ENTRIES = 128;
+
+const trimCache = (now: number): void => {
+  // Search queries are user-controlled. Expire old entries and bound memory use
+  // so a long session with many different searches cannot grow the map forever.
+  for (const [key, entry] of cache) {
+    if (now - entry.at > Math.max(entry.ttl * 4, 5 * 60_000)) cache.delete(key);
+  }
+  while (cache.size > MAX_CACHE_ENTRIES) {
+    const oldest = cache.keys().next();
+    if (oldest.done) break;
+    cache.delete(oldest.value);
+  }
+};
 
 const cached = async <T>(key: string, ttl: number, fetcher: () => Promise<T>): Promise<Cached<T>> => {
+  const now = Date.now();
   const hit = cache.get(key);
-  if (hit && Date.now() - hit.at < ttl) return { data: hit.value as T, stale: false };
+  if (hit && now - hit.at < ttl) {
+    // Refresh insertion order for bounded least-recently-used eviction.
+    cache.delete(key);
+    cache.set(key, hit);
+    return { data: hit.value as T, stale: false };
+  }
   try {
     const value = await fetcher();
-    cache.set(key, { at: Date.now(), value });
+    cache.delete(key);
+    cache.set(key, { at: Date.now(), ttl, value });
+    trimCache(Date.now());
     return { data: value, stale: false };
   } catch (e) {
-    if (hit) return { data: hit.value as T, stale: true };
+    if (hit) {
+      cache.delete(key);
+      cache.set(key, hit);
+      trimCache(Date.now());
+      return { data: hit.value as T, stale: true };
+    }
+    trimCache(Date.now());
     throw e;
   }
 };
@@ -89,27 +118,50 @@ export const fetchCoinSearch = async (query: string): Promise<CoinMeta[]> => {
   return r.data;
 };
 
-// Уплотнение длинного ряда до maxPoints точек (первая и последняя остаются).
+// Уплотнение длинного ряда: первая и последняя точки остаются,
+// а результат гарантированно не превышает maxPoints.
 export const downsample = (pts: CoinChartPoint[], maxPoints: number): CoinChartPoint[] => {
-  // При maxPoints < 2 шаг делился на ноль, а пустое ведро роняло reduce
-  if (maxPoints < 2) return pts.length > 0 ? [pts[0], pts[pts.length - 1]].filter((p, i, arr) => arr.indexOf(p) === i) : [];
   if (pts.length <= maxPoints) return pts;
-  const out: CoinChartPoint[] = [];
-  const step = (pts.length - 1) / (maxPoints - 1);
-  // Каждое ведро даёт свой минимум и максимум, чтобы экстремумы не пропадали
-  for (let i = 0; i < maxPoints; i++) {
-    const from = Math.round(i * step);
-    const to = Math.min(Math.round((i + 1) * step), pts.length - 1);
-    const bucket = pts.slice(from, to + 1);
-    if (bucket.length === 0) continue;
-    const lo = bucket.reduce((a, p) => (p.price < a.price ? p : a));
-    const hi = bucket.reduce((a, p) => (p.price > a.price ? p : a));
-    out.push(...[lo, hi].sort((a, b) => a.t - b.t));
+  if (pts.length === 0 || maxPoints <= 0) return [];
+  if (maxPoints === 1) return [pts[pts.length - 1]];
+  if (maxPoints === 2) return [pts[0], pts[pts.length - 1]];
+
+  const interior = pts.slice(1, -1);
+  const bucketCount = Math.max(1, Math.floor((maxPoints - 2) / 2));
+  const out: CoinChartPoint[] = [pts[0]];
+
+  // Each bucket contributes its low and high point (in time order), keeping
+  // visible extrema without returning up to twice the advertised point limit.
+  for (let i = 0; i < bucketCount; i++) {
+    const from = Math.floor((i * interior.length) / bucketCount);
+    const to = Math.floor(((i + 1) * interior.length) / bucketCount);
+    if (to <= from) continue;
+    const bucket = interior.slice(from, to);
+    let lo = bucket[0];
+    let hi = bucket[0];
+    for (let j = 1; j < bucket.length; j++) {
+      if (bucket[j].price < lo.price) lo = bucket[j];
+      if (bucket[j].price > hi.price) hi = bucket[j];
+    }
+    if (lo.t <= hi.t) {
+      out.push(lo);
+      if (hi.t !== lo.t) out.push(hi);
+    } else {
+      out.push(hi);
+      if (hi.t !== lo.t) out.push(lo);
+    }
   }
-  // Последняя точка уже могла попасть в последнее ведро — не дублируем
+
+  out.push(pts[pts.length - 1]);
+  // Duplicate timestamps can occur in provider data; remove them without
+  // dropping the final, newest observation.
+  const unique = out.filter((point, index, list) =>
+    list.findIndex((candidate) => candidate.t === point.t) === index,
+  );
   const last = pts[pts.length - 1];
-  if (out.length === 0 || out[out.length - 1].t !== last.t) out.push(last);
-  return out;
+  if (unique.length > maxPoints) return [...unique.slice(0, maxPoints - 1), last];
+  if (unique[unique.length - 1]?.t !== last.t) unique.push(last);
+  return unique;
 };
 
 // vsCurrency — валюта графика: 'rub' или 'usd'
