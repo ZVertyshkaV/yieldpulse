@@ -53,10 +53,10 @@ export const buildPalette = (dark: boolean, accent: string, glass = false): Pale
   return {
     bg: glass ? '#090D18' : bg,
     card: glass
-      ? 'rgba(20,29,49,0.82)'
+      ? 'rgba(20,29,49,0.62)'
       : dark ? '#111B2D' : '#FFFFFF',
     card2: glass
-      ? 'rgba(34,45,69,0.76)'
+      ? 'rgba(34,45,69,0.44)'
       : dark ? '#1A2940' : '#EDF2FA',
     chartBg: dark ? '#0D1627' : '#F0F4FA',
     line: glass
@@ -68,7 +68,7 @@ export const buildPalette = (dark: boolean, accent: string, glass = false): Pale
     red: dark ? '#FF7185' : '#D94A62',
     accent,
     onAccent: luminance(accent) > 0.58 ? '#101626' : '#FFFFFF',
-    accentSoft: withAlpha(accent, glass ? 0.20 : dark ? 0.15 : 0.11),
+    accentSoft: withAlpha(accent, glass ? 0.14 : dark ? 0.15 : 0.11),
     grey: dark ? '#71809A' : '#8794A8',
   };
 };
