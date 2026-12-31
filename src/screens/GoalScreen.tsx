@@ -424,7 +424,7 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
   const hidden = prefs.hideBalances;
   const showMoney = (value: number, digits = 0): string => hidden ? '•••••' : money(value, digits, cur);
   const showMoneyShort = (value: number): string => hidden ? '•••••' : moneyShort(value, cur);
-  const chartWidth = Math.max(width - 64, 0);
+  const chartWidth = Math.max(width - 68, 0);
   // Итог горизонта: последняя точка графика (12 лет), а не «10 лет» —
   // раньше подпись «через 10 лет» не совпадала с концом линии на графике.
   const lastPoint = plan.points[plan.points.length - 1];
