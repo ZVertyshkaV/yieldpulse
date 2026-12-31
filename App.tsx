@@ -1127,7 +1127,13 @@ const Root: React.FC = () => {
   // приложение и токен на месте. Сохраняем статус прохождения и язык.
   const resetPrefs = useCallback(() => {
     setPrefs((prev) => {
-      const next = { ...DEFAULT_PREFS, onboarded: prev.onboarded, lang: prev.lang };
+      const next = {
+        ...DEFAULT_PREFS,
+        onboarded: prev.onboarded,
+        lang: prev.lang,
+        lockEnabled: prev.lockEnabled,
+        biometricEnabled: false,
+      };
       void savePrefs(next);
       return next;
     });

@@ -70,7 +70,7 @@ export const DEFAULT_PREFS: Prefs = {
   // Первый запуск: свежая установка всегда проходит онбординг
   onboarded: false,
   lang: 'ru',
-  lockEnabled: true,
+  lockEnabled: false,
   biometricEnabled: false,
 };
 
