@@ -983,7 +983,7 @@ const Root: React.FC = () => {
         onboarded: true,
         lang: r.lang,
         lockEnabled: Boolean(r.token && r.pin),
-        biometricEnabled: Boolean(r.token && r.pin && prefs.biometricEnabled),
+        biometricEnabled: false, // Biometric unlock remains disabled until it can actually open the vault.
       };
       setPrefs(nextPrefs);
       await savePrefs(nextPrefs);
@@ -1097,7 +1097,6 @@ const Root: React.FC = () => {
         <ScreenTransition>
           <LockScreen
             onUnlock={onUnlock}
-            biometricEnabled={prefs.biometricEnabled}
             attempts={lockAttempts}
             onForgot={onForgotPin}
           />
