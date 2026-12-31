@@ -13,7 +13,7 @@ import {
   useColorScheme,
   View,
 } from 'react-native';
-import { MotionPressable } from './src/components/Motion';
+import { MotionPressable, ScreenTransition } from './src/components/Motion';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import * as Updates from 'expo-updates';
 
@@ -916,6 +916,7 @@ const Root: React.FC = () => {
       </SafeAreaView>
 
       <View style={{ flex: 1 }}>
+        <ScreenTransition key={tab}>
         {tab === 'portfolio' && (
           <PortfolioScreen
             data={data}
@@ -992,6 +993,7 @@ const Root: React.FC = () => {
             onExportCsv={onExportCsv}
           />
         )}
+        </ScreenTransition>
       </View>
 
       <SafeAreaView edges={['bottom']} style={[s.tabSafe, { backgroundColor: 'transparent', borderTopWidth: 0 }]}>
