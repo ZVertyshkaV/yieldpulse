@@ -361,13 +361,13 @@ export const PositionDetail: React.FC<Props> = ({ token, accountId, position, de
               ) : detail.candles.length > 1 ? (
                 <CandleChart
                   candles={detail.candles}
-                  width={Math.max(width - 64, 100)}
+                  width={Math.max(width - 74, 100)}
                   height={150}
                   interval={detail.interval}
                   onHover={setCandleHover}
                 />
               ) : detail.closes.length > 1 ? (
-                <Sparkline data={detail.closes.map((c) => c.price)} width={Math.max(width - 64, 100)} height={130} />
+                <Sparkline data={detail.closes.map((c) => c.price)} width={Math.max(width - 74, 100)} height={130} />
               ) : (
                 <Text style={s.emptyHint}>Нет свечей за период</Text>
               )}
