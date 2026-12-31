@@ -7,7 +7,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import { MotionPressable } from './Motion';
+import { MotionPressable, ScreenTransition } from './Motion';
 
 import { C } from '../theme';
 
@@ -33,6 +33,7 @@ export const Dialog: React.FC<{
         style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'rgba(0,0,0,0.72)' }}
         onPress={onClose}
       />
+      <ScreenTransition duration={180}>
       <View
         style={{
           // В стеклянной теме C.card полупрозрачный — для окна берём плотный фон,
@@ -72,6 +73,7 @@ export const Dialog: React.FC<{
           ))}
         </View>
       </View>
+      </ScreenTransition>
     </View>
   </Modal>
 );
