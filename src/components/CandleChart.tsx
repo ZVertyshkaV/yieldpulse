@@ -124,12 +124,18 @@ export const CandleChart: React.FC<{
         </View>
       )}
       {hint ? (
-        <Text style={{ position: 'absolute', top: 4, left: 6, right: 6, fontSize: 10, color: C.dim }} numberOfLines={1}>
+        <Text
+          style={{ position: 'absolute', top: 4, left: 6, right: plot.last ? 132 : 6, fontSize: 10, color: C.dim }}
+          numberOfLines={1}
+        >
           {hint}
         </Text>
       ) : null}
       {plot.last ? (
-        <Text style={{ position: 'absolute', top: 4, right: 8, fontSize: 11, color: C.text, fontWeight: '600' }} numberOfLines={1}>
+        <Text
+          style={{ position: 'absolute', top: 4, right: 8, maxWidth: 124, fontSize: 11, color: C.text, fontWeight: '600' }}
+          numberOfLines={1}
+        >
           {dmy(plot.last.t)} · {priceFmt(plot.last.c, currency)}
         </Text>
       ) : null}
