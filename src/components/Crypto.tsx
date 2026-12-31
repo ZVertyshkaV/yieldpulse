@@ -22,6 +22,7 @@ import { s } from '../styles';
 import { money, moneyShort, signedPct } from '../utils/format';
 import { Pill } from './ui';
 import { CryptoDetailScreen } from './CryptoDetail';
+import { LiquidGlass } from './glass/LiquidGlass';
 
 /**
  * Цена монеты без округления до нуля. Обычные деньги режут копейки,
@@ -534,15 +535,16 @@ export const CryptoSection: React.FC<{
                 <Pressable
                   key={q.id}
                   onPress={() => setOpenId(q.id)}
-                  style={[s.card, s.statCard, on && { borderColor: C.accent }]}
+                  style={[s.statCard, { marginBottom: 12 }]}
                   accessibilityRole="button"
                 >
+                  <LiquidGlass intensity={0.28} borderRadius={20} blurAmount={24} style={[s.card, s.statCard, on && { borderColor: C.accent }]}>
                   <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                     <Text style={[s.statLabel, { flex: 1, marginBottom: 0 }]} numberOfLines={1}>
                       {coinTitle(q.id, metas)}
                     </Text>
                     {canRemove && (
-                      <Pressable onPress={() => removeCoin(q.id)} hitSlop={8} accessibilityRole="button" accessibilityLabel={`Убрать ${q.id}`}>
+                      <Pressable onPress={(event) => { event.stopPropagation(); removeCoin(q.id); }} hitSlop={8} accessibilityRole="button" accessibilityLabel={`Убрать ${q.id}`}>
                         <Text style={{ color: C.dim, fontSize: 15, paddingHorizontal: 2 }}>✕</Text>
                       </Pressable>
                     )}
@@ -554,6 +556,7 @@ export const CryptoSection: React.FC<{
                   <View style={{ marginTop: 8, alignSelf: 'flex-start' }}>
                     <Pill value={q.change24h} />
                   </View>
+                  </LiquidGlass>
                 </Pressable>
               );
             })}
@@ -584,7 +587,7 @@ export const CryptoSection: React.FC<{
           )}
         </View>
       ) : (
-        <View style={[s.card, { marginTop: 8 }]}>
+        <LiquidGlass intensity={0.26} borderRadius={20} blurAmount={24} style={[s.card, { marginTop: 8 }]}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             <TextInput
               style={[s.input, { flex: 1, marginBottom: 0 }]}
@@ -623,10 +626,10 @@ export const CryptoSection: React.FC<{
             </View>
           )}
           {customCoins.length >= MAX_CUSTOM && <Text style={s.emptyHint}>Максимум {MAX_CUSTOM} своих монет</Text>}
-        </View>
+        </LiquidGlass>
       )}
 
-      <View style={[s.chartCard, { marginTop: 10 }]}>
+      <LiquidGlass intensity={0.34} borderRadius={22} blurAmount={28} style={[s.chartCard, { marginTop: 10 }]}>
         {/* Заголовок: выбранная монета и период; выбранная дата — над графиком */}
         <Text style={s.axisText}>
           {metas.length === 0 ? 'Монет нет' : coinTitle(coin, metas)} · {rangeLabel} · {CURRENCY_WORD[currency]}{chart?.stale ? ' · данные устарели' : ''}
@@ -692,7 +695,7 @@ export const CryptoSection: React.FC<{
           Курсы справочные, источник — CoinGecko, обновление раз в минуту. Криптовалюты — высокорисковый актив,
           возможна полная потеря вложенных средств. Это не индивидуальная инвестиционная рекомендация.
         </Text>
-      </View>
+      </LiquidGlass>
 
       {openId !== null && (
         <CryptoDetailScreen
