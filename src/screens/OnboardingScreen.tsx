@@ -7,13 +7,13 @@ import React, { useState } from 'react';
 import {
   ActivityIndicator,
   Linking,
-  Pressable,
   ScrollView,
   Text,
   TextInput,
   useWindowDimensions,
   View,
 } from 'react-native';
+import { MotionPressable } from '../components/Motion';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { C } from '../theme';
@@ -108,20 +108,20 @@ export const OnboardingScreen: React.FC<Props> = ({ onCheckToken, onDone }) => {
   };
 
   const primary = (label: string, onPress: () => void, disabled = false) => (
-    <Pressable
+    <MotionPressable
       onPress={disabled ? undefined : onPress}
       style={[s.btn, s.btnPrimary, disabled && s.btnDisabled, { marginTop: 18 }]}
       accessibilityRole="button"
       accessibilityState={{ disabled }}
     >
       <Text style={s.btnPrimaryText}>{label}</Text>
-    </Pressable>
+    </MotionPressable>
   );
 
   const ghost = (label: string, onPress: () => void) => (
-    <Pressable onPress={onPress} style={[s.btn, s.btnGhost]} accessibilityRole="button">
+    <MotionPressable onPress={onPress} style={[s.btn, s.btnGhost]} accessibilityRole="button">
       <Text style={s.btnGhostText}>{label}</Text>
-    </Pressable>
+    </MotionPressable>
   );
 
   const dots = (
@@ -158,7 +158,7 @@ export const OnboardingScreen: React.FC<Props> = ({ onCheckToken, onDone }) => {
               {tr('langText')}
             </Text>
             {LANGS.map((l) => (
-              <Pressable
+              <MotionPressable
                 key={l.id}
                 onPress={() => setLang(l.id)}
                 style={[
@@ -170,7 +170,7 @@ export const OnboardingScreen: React.FC<Props> = ({ onCheckToken, onDone }) => {
               >
                 <Text style={{ color: C.text, fontSize: 16, fontWeight: '500', flex: 1 }}>{l.native}</Text>
                 {lang === l.id && <Text style={{ color: C.accent, fontSize: 18, fontWeight: '600' }}>✓</Text>}
-              </Pressable>
+              </MotionPressable>
             ))}
             {primary(tr('continue'), () => setStep('welcome'))}
           </>
@@ -206,20 +206,20 @@ export const OnboardingScreen: React.FC<Props> = ({ onCheckToken, onDone }) => {
               {tr('legalText')}
             </Text>
 
-            <Pressable style={[s.card, { marginTop: 14 }]} onPress={() => setLegal('terms')} accessibilityRole="button">
+            <MotionPressable style={[s.card, { marginTop: 14 }]} onPress={() => setLegal('terms')} accessibilityRole="button">
               <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                 <Text style={{ color: C.text, fontSize: 15, flex: 1, fontWeight: '500' }}>{tr('legalTerms')}</Text>
                 <Text style={{ color: C.accent, fontSize: 13 }}>›</Text>
               </View>
-            </Pressable>
-            <Pressable style={[s.card, { marginTop: 8 }]} onPress={() => setLegal('privacy')} accessibilityRole="button">
+            </MotionPressable>
+            <MotionPressable style={[s.card, { marginTop: 8 }]} onPress={() => setLegal('privacy')} accessibilityRole="button">
               <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                 <Text style={{ color: C.text, fontSize: 15, flex: 1, fontWeight: '500' }}>{tr('legalPrivacy')}</Text>
                 <Text style={{ color: C.accent, fontSize: 13 }}>›</Text>
               </View>
-            </Pressable>
+            </MotionPressable>
 
-            <Pressable
+            <MotionPressable
               onPress={() => setAccepted((v) => !v)}
               style={{ flexDirection: 'row', alignItems: 'center', marginTop: 18, minHeight: 44 }}
               accessibilityRole="checkbox"
@@ -241,7 +241,7 @@ export const OnboardingScreen: React.FC<Props> = ({ onCheckToken, onDone }) => {
                 {accepted && <Text style={{ color: C.onAccent, fontSize: 15, fontWeight: '700' }}>✓</Text>}
               </View>
               <Text style={{ color: C.text, fontSize: 14, flex: 1 }}>{tr('legalRead')}</Text>
-            </Pressable>
+            </MotionPressable>
 
             {primary(tr('continue'), () => setStep('token'), !accepted)}
             {!accepted && (
@@ -278,11 +278,11 @@ export const OnboardingScreen: React.FC<Props> = ({ onCheckToken, onDone }) => {
               style={[s.input, { marginTop: 8, width: Math.max(width - 40, 200) }]}
             />
 
-            <Pressable onPress={() => setHelpOpen((v) => !v)} hitSlop={8} style={{ marginTop: 12 }}>
+            <MotionPressable onPress={() => setHelpOpen((v) => !v)} hitSlop={8} style={{ marginTop: 12 }}>
               <Text style={{ color: C.accent, fontSize: 13, fontWeight: '500' }}>
                 {tr('tokenHowTo')} {helpOpen ? '▲' : '▼'}
               </Text>
-            </Pressable>
+            </MotionPressable>
             {helpOpen && (
               <View style={[s.card, { marginTop: 10 }]}>
                 <Text style={{ color: C.text, fontSize: 13, lineHeight: 20 }}>{tr('tokenHelpText')}</Text>
@@ -293,7 +293,7 @@ export const OnboardingScreen: React.FC<Props> = ({ onCheckToken, onDone }) => {
               <Text style={{ color: C.red, fontSize: 13, marginTop: 12 }}>{error}</Text>
             )}
 
-            <Pressable
+            <MotionPressable
               onPress={checking ? undefined : submitToken}
               style={[s.btn, s.btnPrimary, { marginTop: 18 }, checking && s.btnDisabled]}
               accessibilityRole="button"
@@ -306,7 +306,7 @@ export const OnboardingScreen: React.FC<Props> = ({ onCheckToken, onDone }) => {
               ) : (
                 <Text style={s.btnPrimaryText}>{tr('tokenCheck')}</Text>
               )}
-            </Pressable>
+            </MotionPressable>
 
             {ghost(tr('tokenDemo'), () => setStep('pin'))}
             <Text style={{ color: C.dim, fontSize: 12, marginTop: 6, textAlign: 'center' }}>
@@ -354,7 +354,7 @@ export const OnboardingScreen: React.FC<Props> = ({ onCheckToken, onDone }) => {
 
             {error !== '' && <Text style={{ color: C.red, fontSize: 13, marginTop: 12 }}>{error}</Text>}
 
-            <Pressable
+            <MotionPressable
               onPress={saving ? undefined : finish}
               style={[s.btn, s.btnPrimary, { marginTop: 18 }, saving && s.btnDisabled]}
               accessibilityRole="button"
@@ -364,7 +364,7 @@ export const OnboardingScreen: React.FC<Props> = ({ onCheckToken, onDone }) => {
               ) : (
                 <Text style={s.btnPrimaryText}>{tr('continue')}</Text>
               )}
-            </Pressable>
+            </MotionPressable>
             {ghost(tr('back'), back)}
           </>
         )}
