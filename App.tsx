@@ -120,6 +120,38 @@ const Root: React.FC = () => {
   const [viewCurrency, setViewCurrency] = useState<'RUB' | 'USD' | 'EUR' | 'CNY'>('RUB');
   const [rates, setRates] = useState<Record<string, number> | null>(null);
   const [ratesTry, setRatesTry] = useState(0);
+  // Calendar horizons are rolling. Rebuild today's payout window at UTC midnight
+  // and immediately when the app returns from the background.
+  const [calendarDay, setCalendarDay] = useState(() => new Date().toISOString().slice(0, 10));
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const stop = () => {
+      if (timer) clearTimeout(timer);
+      timer = null;
+    };
+    const scheduleNextUtcDay = () => {
+      stop();
+      const now = new Date();
+      const nextUtcDay = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1, 0, 0, 5);
+      timer = setTimeout(() => {
+        setCalendarDay(new Date().toISOString().slice(0, 10));
+        scheduleNextUtcDay();
+      }, Math.max(1000, nextUtcDay - Date.now()));
+    };
+    const refreshDay = () => {
+      setCalendarDay(new Date().toISOString().slice(0, 10));
+      scheduleNextUtcDay();
+    };
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') refreshDay();
+      else stop();
+    });
+    refreshDay();
+    return () => {
+      stop();
+      sub.remove();
+    };
+  }, []);
   useEffect(() => {
     if (viewCurrency === 'RUB' || rates || !token || demo) return;
     let alive = true;
@@ -397,7 +429,7 @@ const Root: React.FC = () => {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [demo, token, data.accountId, positionsKey, prefs.taxRate]);
+  }, [demo, token, data.accountId, positionsKey, prefs.taxRate, calendarDay]);
 
   useEffect(() => {
     setPeriod(prefs.defaultPeriod);
@@ -750,7 +782,7 @@ const Root: React.FC = () => {
     const horizon = Date.now() + 365 * 24 * 60 * 60 * 1000;
     const next = upcoming.filter((d) => d.t <= horizon);
     return { gross: next.reduce((acc, d) => acc + d.total, 0), count: next.length };
-  }, [demo, token, needsLoad, data.accountId, upcoming]);
+  }, [demo, token, needsLoad, data.accountId, upcoming, calendarDay]);
 
   const tabs = prefs.tabOrder
     .map((k) => TABS_DEF.find((t) => t.key === k))
