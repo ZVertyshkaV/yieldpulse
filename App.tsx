@@ -496,17 +496,20 @@ const Root: React.FC = () => {
       try {
         // Сначала проверяем токен: неверный не сохраняем и не переключаем на «Позиции»
         await checkToken(clean);
-        await saveToken(clean);
-        setToken(clean);
-        // Портфель = счёт. Основной токен → портфель «Основной»
+        // Портфель = счёт. Сохраняем токен профиля до смены состояния,
+        // чтобы при ошибке SecureStore не осталось ложного «сохранено».
+        const profileId = activeProfileId || 'main';
         const list = profiles.length
-          ? profiles.map((p) => (p.id === activeProfileId ? { ...p, name: p.name || 'Основной' } : p))
-          : [{ id: 'main', name: 'Основной', accountId: '' }];
+          ? profiles.map((p) => (p.id === profileId ? { ...p, name: p.name || 'Основной' } : p))
+          : [{ id: profileId, name: 'Основной', accountId: '' }];
+        await saveProfileToken(profileId, clean);
+        await saveToken(clean);
         await saveProfiles(list);
-        await saveProfileToken(activeProfileId || 'main', clean);
-        if (!activeProfileId) await saveActiveId('main');
+        await saveActiveId(profileId);
         setProfiles(list);
-        if (!activeProfileId) setActiveProfileId('main');
+        setActiveProfileId(profileId);
+        tokenRef.current = clean;
+        setToken(clean);
         await load(clean, { force: true });
         setTab('portfolio');
       } catch (e) {
@@ -518,7 +521,6 @@ const Root: React.FC = () => {
     [load, profiles, activeProfileId],
   );
 
-  // Переключение портфеля: свой токен на каждый профиль
   // Переключение портфеля: сначала убираем данные старого счёта,
   // затем поднимаем токен и загружаем новый. Старый снимок нельзя показывать
   // при ошибке нового профиля.
@@ -852,9 +854,18 @@ const Root: React.FC = () => {
     async (r: OnboardingResult) => {
       // Код шифрует токен: без него данные на диске бесполезны
       if (r.token) {
+        const profileId = activeProfileId || 'main';
+        const list = profiles.length
+          ? profiles.map((p) => (p.id === profileId ? { ...p, name: p.name || 'Основной' } : p))
+          : [{ id: profileId, name: 'Основной', accountId: '' }];
         await sealToken(r.token, r.pin);
-        tokenRef.current = r.token;
+        await saveProfileToken(profileId, r.token);
         await saveToken(r.token);
+        await saveProfiles(list);
+        await saveActiveId(profileId);
+        setProfiles(list);
+        setActiveProfileId(profileId);
+        tokenRef.current = r.token;
         setToken(r.token);
         setDemo(false);
       } else {
@@ -882,7 +893,7 @@ const Root: React.FC = () => {
         setLoading(false);
       }
     },
-    [load],
+    [load, profiles, activeProfileId],
   );
 
   const updatePrefs = useCallback((patch: Partial<Prefs>) => {
