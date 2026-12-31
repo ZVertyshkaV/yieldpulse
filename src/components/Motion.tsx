@@ -1,29 +1,18 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState, type ComponentProps } from 'react';
 import {
   AccessibilityInfo,
   Animated,
   Easing,
   Pressable,
-  type ComponentProps,
 } from 'react-native';
 
 type MotionPressableProps = ComponentProps<typeof Pressable>;
 
+const ReducedMotionContext = createContext(false);
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
-/**
- * Shared press feedback for all interactive surfaces.
- * Respects the operating-system Reduce Motion setting.
- */
-export const MotionPressable: React.FC<MotionPressableProps> = ({
-  children,
-  disabled = false,
-  onPressIn,
-  onPressOut,
-  style,
-  ...props
-}) => {
-  const scale = useRef(new Animated.Value(1)).current;
+/** Read the OS accessibility preference once for the whole application. */
+export const MotionProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [reduceMotion, setReduceMotion] = useState(false);
 
   useEffect(() => {
@@ -39,6 +28,28 @@ export const MotionPressable: React.FC<MotionPressableProps> = ({
       subscription.remove();
     };
   }, []);
+
+  return (
+    <ReducedMotionContext.Provider value={reduceMotion}>
+      {children}
+    </ReducedMotionContext.Provider>
+  );
+};
+
+/**
+ * Shared press feedback for all interactive surfaces.
+ * A short spring gives a tactile response without changing hit targets.
+ */
+export const MotionPressable: React.FC<MotionPressableProps> = ({
+  children,
+  disabled = false,
+  onPressIn,
+  onPressOut,
+  style,
+  ...props
+}) => {
+  const scale = useRef(new Animated.Value(1)).current;
+  const reduceMotion = useContext(ReducedMotionContext);
 
   const animateTo = (toValue: number) => {
     if (reduceMotion || disabled) {
@@ -81,21 +92,7 @@ export const ScreenTransition: React.FC<{
   duration?: number;
 }> = ({ children, duration = 220 }) => {
   const progress = useRef(new Animated.Value(0)).current;
-  const [reduceMotion, setReduceMotion] = useState(false);
-
-  useEffect(() => {
-    let mounted = true;
-    void AccessibilityInfo.isReduceMotionEnabled()
-      .then((enabled) => {
-        if (mounted) setReduceMotion(enabled);
-      })
-      .catch(() => undefined);
-    const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduceMotion);
-    return () => {
-      mounted = false;
-      subscription.remove();
-    };
-  }, []);
+  const reduceMotion = useContext(ReducedMotionContext);
 
   useEffect(() => {
     if (reduceMotion) {
