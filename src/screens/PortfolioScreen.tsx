@@ -11,6 +11,7 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { LinearGradient } from 'expo-linear-gradient';
 
 import { PERIOD_LIST, type ChartPeriod, type HistoryResult, type Portfolio, type Position, periodLabel, type Prefs } from '../types';
 import { C } from '../theme';
@@ -282,47 +283,60 @@ export const PortfolioScreen: React.FC<Props> = ({
           <Text style={s.demoText}>Нет сети · показан последний сохранённый портфель</Text>
         </View>
       )}
-      <Text style={s.label}>Стоимость портфеля</Text>
-      <Pressable onPress={cycleCurrency} accessibilityRole="button" accessibilityLabel="Сменить валюту стоимости">
-        <Text
-          style={s.bigValue}
-          numberOfLines={1}
-          adjustsFontSizeToFit
-          minimumFontScale={0.6}
-          accessibilityRole="text"
-        >
+      <LinearGradient
+        colors={[C.card2, C.card, C.card]}
+        locations={[0, 0.52, 1]}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 1 }}
+        style={{ borderRadius: 26, paddingHorizontal: 19, paddingTop: 18, paddingBottom: 16, marginBottom: 16, borderWidth: 1, borderColor: C.line }}
+      >
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
+          <Text style={s.label}>Стоимость портфеля</Text>
+          <View style={{ backgroundColor: C.accentSoft, borderRadius: 20, paddingHorizontal: 10, paddingVertical: 5 }}>
+            <Text style={{ color: C.accent, fontSize: 11, fontWeight: '700' }}>{CURRENCY_SIGN[viewCurrency]} · ПОРТФЕЛЬ</Text>
+          </View>
+        </View>
+        <Pressable onPress={cycleCurrency} accessibilityRole="button" accessibilityLabel="Сменить валюту стоимости">
+          <Text
+            style={s.bigValue}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.6}
+            accessibilityRole="text"
+          >
+            {prefs.hideBalances
+              ? '•••••'
+              : (() => {
+                  const v = inView(data.totalValue);
+                  // Курс ещё не пришёл — показываем рубли, чтобы не было прочерка
+                  if (v === null) return money(data.totalValue, 2, 'RUB');
+                  return money(v, 2, viewCurrency);
+                })()}
+          </Text>
+        </Pressable>
+        <Text style={[s.hint, { marginTop: 5 }]}>
           {prefs.hideBalances
-            ? '•••••'
-            : (() => {
-                const v = inView(data.totalValue);
-                // Курс ещё не пришёл — показываем рубли, чтобы не было прочерка
-                if (v === null) return money(data.totalValue, 2, 'RUB');
-                return money(v, 2, viewCurrency);
-              })()}
+            ? 'Нажмите на сумму, чтобы сменить валюту'
+            : inView(data.totalValue) === null
+              ? 'Курс не получен — показываем в рублях'
+              : `Валюта: ${CURRENCY_SIGN[viewCurrency]} · нажмите на сумму, чтобы сменить`}
         </Text>
-      </Pressable>
-      <Text style={s.hint}>
-        {prefs.hideBalances
-          ? 'Нажмите на сумму, чтобы сменить валюту'
-          : inView(data.totalValue) === null
-            ? 'Курс не получен — показываем в рублях'
-            : `Валюта: ${CURRENCY_SIGN[viewCurrency]} · нажмите на сумму, чтобы сменить`}
-      </Text>
 
-      <View style={s.heroRow}>
-        <Pill value={data.yieldPercent} />
-        <Text style={[s.heroProfit, { color: up ? C.green : C.red }]} numberOfLines={1}>
-          {up ? '+' : ''}
-          {prefs.hideBalances
-            ? '•••••'
-            : (() => {
-                const v = inView(data.totalYield);
-                if (v === null) return money(data.totalYield, 2, 'RUB');
-                return money(v, 2, viewCurrency);
-              })()}{' '}
-          · всего, с покупки
-        </Text>
-      </View>
+        <View style={[s.heroRow, { marginBottom: 0 }]}>
+          <Pill value={data.yieldPercent} />
+          <Text style={[s.heroProfit, { color: up ? C.green : C.red }]} numberOfLines={1}>
+            {up ? '+' : ''}
+            {prefs.hideBalances
+              ? '•••••'
+              : (() => {
+                  const v = inView(data.totalYield);
+                  if (v === null) return money(data.totalYield, 2, 'RUB');
+                  return money(v, 2, viewCurrency);
+                })()}{' '}
+            · всего, с покупки
+          </Text>
+        </View>
+      </LinearGradient>
 
       <View style={s.chartCard}>
         <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 6, gap: 8 }}>
