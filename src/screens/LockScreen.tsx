@@ -5,7 +5,13 @@
 // приложения нужен PIN — биометрия лишь ускоряет ввод.
 
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { MotionPressable } from '../components/Motion';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as LocalAuthentication from 'expo-local-authentication';
 
@@ -156,7 +162,7 @@ export const LockScreen: React.FC<Props> = ({ onUnlock, biometricEnabled, attemp
       )}
 
       {biometricEnabled && (
-        <Pressable
+        <MotionPressable
           onPress={async () => {
             try {
               const res = await LocalAuthentication.authenticateAsync({
@@ -174,13 +180,13 @@ export const LockScreen: React.FC<Props> = ({ onUnlock, biometricEnabled, attemp
           <Text style={s.btnGhostText}>
             {ru ? 'Отпечаток или лицо' : 'Fingerprint or face'}
           </Text>
-        </Pressable>
+        </MotionPressable>
       )}
 
       {onForgot && (
-        <Pressable onPress={onForgot} style={{ marginTop: 20, alignItems: 'center' }} hitSlop={8}>
+        <MotionPressable onPress={onForgot} style={{ marginTop: 20, alignItems: 'center' }} hitSlop={8}>
           <Text style={{ color: C.dim, fontSize: 13 }}>{ru ? 'Забыли код?' : 'Forgot the code?'}</Text>
-        </Pressable>
+        </MotionPressable>
       )}
     </View>
   );
