@@ -40,9 +40,9 @@ export type LiquidGlassProps = {
   blurAmount?: number;
   /** Тинт blur на iOS. */
   blurTint?: 'light' | 'dark' | 'default';
-  /** Хроматическая дисперсия, 0..1. Работает только на AGSL-пути. */
+  /** Хроматическая дисперсия, 0..1. Работает только на нативном Android-слое. */
   chromatic?: number;
-  /** Принудительно отключить нативный шейдер (полезно для отладки). */
+  /** Принудительно отключить нативный слой блика (полезно для отладки). */
   enableNative?: boolean;
   pointerEvents?: ViewProps['pointerEvents'];
 };
@@ -126,13 +126,10 @@ export const LiquidGlass: React.FC<LiquidGlassProps> = ({
       pointerEvents={pointerEvents}
       style={[
         styles.base,
-        {
-          borderRadius: radius,
-          // Заливка тоньше: чем плотнее цвет, тем меньше видно размытие под ним
         style,
         {
           borderRadius: radius,
-          // Surface tint is applied after caller styles so a legacy card style
+          // Surface tint is applied after caller styles so legacy card styles
           // cannot accidentally make the glass fully opaque.
           backgroundColor: fallbackColor ?? withAlpha(tint, 0.045),
           borderColor: edge,
