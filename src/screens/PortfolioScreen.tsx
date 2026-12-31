@@ -353,7 +353,7 @@ export const PortfolioScreen: React.FC<Props> = ({
               width={chartWidth}
               height={200}
               currency={data.currency}
-              hint="Свечи портфеля: двумя пальцами — масштаб, свайпом — сдвиг, тап — свеча"
+              hint="Свечи портфеля · последние 72 точки"
             />
           ) : (
             <HistoryChart
