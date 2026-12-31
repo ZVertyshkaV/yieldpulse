@@ -13,7 +13,7 @@ import {
   useColorScheme,
   View,
 } from 'react-native';
-import { MotionPressable, ScreenTransition } from './src/components/Motion';
+import { MotionPressable, MotionProvider, ScreenTransition } from './src/components/Motion';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import * as Updates from 'expo-updates';
 
@@ -774,6 +774,18 @@ const Root: React.FC = () => {
           return false;
         }
       }
+      // PIN is shared by the app vault, but each portfolio has its own token.
+      // verifyPin validates the PIN; use the selected profile's token rather than
+      // the token that happened to be active when the PIN was first created.
+      const hasActiveProfile = profiles.some((profile) => profile.id === activeProfileId);
+      if (hasActiveProfile) {
+        const profileToken = await loadProfileToken(activeProfileId);
+        if (!profileToken) {
+          setLockAttempts((n) => n + 1);
+          return false;
+        }
+        plain = profileToken;
+      }
       tokenRef.current = plain;
       setToken(plain);
       setLocked(false);
@@ -790,7 +802,7 @@ const Root: React.FC = () => {
       }
       return true;
     },
-    [load],
+    [load, profiles, activeProfileId],
   );
 
   // Забыли код: стираем шифрованную копию и просим токен заново
@@ -939,7 +951,9 @@ const Root: React.FC = () => {
     return (
       <View style={s.root}>
         <StatusBar barStyle={dark ? 'light-content' : 'dark-content'} />
-        <OnboardingScreen onCheckToken={onCheckTokenForOnboarding} onDone={onOnboardingDone} />
+        <ScreenTransition>
+          <OnboardingScreen onCheckToken={onCheckTokenForOnboarding} onDone={onOnboardingDone} />
+        </ScreenTransition>
       </View>
     );
   }
@@ -949,12 +963,14 @@ const Root: React.FC = () => {
     return (
       <View style={s.root}>
         <StatusBar barStyle={dark ? 'light-content' : 'dark-content'} />
-        <LockScreen
-          onUnlock={onUnlock}
-          biometricEnabled={prefs.biometricEnabled}
-          attempts={lockAttempts}
-          onForgot={onForgotPin}
-        />
+        <ScreenTransition>
+          <LockScreen
+            onUnlock={onUnlock}
+            biometricEnabled={prefs.biometricEnabled}
+            attempts={lockAttempts}
+            onForgot={onForgotPin}
+          />
+        </ScreenTransition>
       </View>
     );
   }
@@ -1276,9 +1292,11 @@ const Root: React.FC = () => {
 
 export default function App(): React.ReactElement {
   return (
-    <SafeAreaProvider>
-      <Root />
-    </SafeAreaProvider>
+    <MotionProvider>
+      <SafeAreaProvider>
+        <Root />
+      </SafeAreaProvider>
+    </MotionProvider>
   );
 }
 
