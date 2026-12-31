@@ -2,7 +2,14 @@
 // "Goal" screen: how much passive income (net, RUB per year) the portfolio brings and when
 // it reaches the wanted amount. Large controls, clear blocks and honest captions.
 import React, { useEffect, useMemo, useState } from 'react';
-import { Pressable, ScrollView, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import {
+  ScrollView,
+  Text,
+  TextInput,
+  useWindowDimensions,
+  View,
+} from 'react-native';
+import { MotionPressable } from '../components/Motion';
 import Svg, { Circle, Defs, LinearGradient, Line, Path, Rect, Stop, Text as SvgText } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LiquidGlass } from '../components/glass/LiquidGlass';
@@ -582,14 +589,14 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
           меняет только эту вкладку.
         </Text>
 
-        <Pressable style={[s.btn, s.btnPrimary]} onPress={commitParams} accessibilityRole="button">
+        <MotionPressable style={[s.btn, s.btnPrimary]} onPress={commitParams} accessibilityRole="button">
           <Text style={s.btnPrimaryText}>Применить параметры</Text>
-        </Pressable>
+        </MotionPressable>
 
         <Text style={[s.inputLabel, { marginTop: 14 }]}>Год достижения</Text>
         <View style={s.periodRowWrap}>
           {yearOptions.map((y) => (
-            <Pressable
+            <MotionPressable
               key={y}
               onPress={() => onPrefs({ goalYear: y, goalDate: null })}
               style={[s.periodThird, prefs.goalYear === y && !prefs.goalDate && s.periodBtnActive]}
@@ -599,15 +606,15 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
                 {y}
                 <Text style={{ color: C.dim, fontSize: 11 }}> · {years(y - currentYear)}</Text>
               </Text>
-            </Pressable>
+            </MotionPressable>
           ))}
-          <Pressable
+          <MotionPressable
             onPress={() => setCustomYear((v) => !v)}
             style={[s.periodThird, customYear && s.periodBtnActive]}
             accessibilityRole="button"
           >
             <Text style={[s.periodText, customYear && s.periodTextActive]}>Своя</Text>
-          </Pressable>
+          </MotionPressable>
         </View>
         {customYear && (
           <View style={{ marginTop: 10 }}>
@@ -640,29 +647,29 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
           accessibilityLabel="Своя дата цели в формате день, месяц, год"
         />
         <View style={s.goalDatePresetRow}>
-          <Pressable onPress={() => applyPresetDate(1)} style={s.periodBtn} accessibilityRole="button">
+          <MotionPressable onPress={() => applyPresetDate(1)} style={s.periodBtn} accessibilityRole="button">
             <Text style={s.periodText}>Через год</Text>
-          </Pressable>
-          <Pressable onPress={() => applyPresetDate(3)} style={s.periodBtn} accessibilityRole="button">
+          </MotionPressable>
+          <MotionPressable onPress={() => applyPresetDate(3)} style={s.periodBtn} accessibilityRole="button">
             <Text style={s.periodText}>Через 3 года</Text>
-          </Pressable>
-          <Pressable onPress={() => applyPresetDate(5)} style={s.periodBtn} accessibilityRole="button">
+          </MotionPressable>
+          <MotionPressable onPress={() => applyPresetDate(5)} style={s.periodBtn} accessibilityRole="button">
             <Text style={s.periodText}>Через 5 лет</Text>
-          </Pressable>
+          </MotionPressable>
           {prefs.goalDate && (
-            <Pressable onPress={clearDate} style={s.periodBtn} accessibilityRole="button">
+            <MotionPressable onPress={clearDate} style={s.periodBtn} accessibilityRole="button">
               <Text style={[s.periodText, { color: C.red }]}>Убрать</Text>
-            </Pressable>
+            </MotionPressable>
           )}
         </View>
         {dateError && <Text style={[s.errorText, { marginTop: 6 }]}>{dateError}</Text>}
-        <Pressable
+        <MotionPressable
           style={[s.btn, s.btnPrimary, { marginTop: 10 }]}
           onPress={commitDate}
           accessibilityRole="button"
         >
           <Text style={s.btnPrimaryText}>Сохранить дату</Text>
-        </Pressable>
+        </MotionPressable>
         <Text style={s.hint}>
           Дата видна отдельным бейджем вверху. Год из неё подставляется в прогноз, а сам
           день сохраняется и показывается в бейдже и параметрах.
@@ -671,14 +678,14 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
         <Text style={[s.inputLabel, { marginTop: 14 }]}>Рост пополнений с инфляцией</Text>
         <View style={s.periodRowEq}>
           {INFLATION_OPTIONS.map((o) => (
-            <Pressable
+            <MotionPressable
               key={o.label}
               onPress={() => onPrefs({ goalInflation: o.v })}
               style={[s.periodEq, prefs.goalInflation === o.v && s.periodBtnActive]}
               accessibilityRole="button"
             >
               <Text style={[s.periodText, prefs.goalInflation === o.v && s.periodTextActive]}>{o.label}</Text>
-            </Pressable>
+            </MotionPressable>
           ))}
         </View>
       </View>
