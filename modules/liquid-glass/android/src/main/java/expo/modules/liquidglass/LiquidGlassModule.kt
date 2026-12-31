@@ -61,12 +61,13 @@ class LiquidGlassModule : Module() {
     val isDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
       Configuration.UI_MODE_NIGHT_YES
 
+    @Suppress("DEPRECATION")
     fun systemColor(name: String): Int? {
       val id = resources.getIdentifier(name, "color", "android")
       if (id == 0) return null
       return try {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) context.getColor(id)
-        else @Suppress("DEPRECATION") resources.getColor(id)
+        else resources.getColor(id)
       } catch (_: Exception) {
         null
       }
