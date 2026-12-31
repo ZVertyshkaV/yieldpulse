@@ -913,7 +913,7 @@ const Root: React.FC = () => {
             return (
               <Pressable
                 key={item.key}
-                style={s.tabItem}
+                style={[s.tabItem, active && { backgroundColor: C.accentSoft, borderRadius: 16, marginHorizontal: 5 }]}
                 hitSlop={6}
                 onPress={() => setTab(item.key)}
                 accessibilityRole="tab"
