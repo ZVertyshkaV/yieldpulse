@@ -232,30 +232,30 @@ export const OnboardingScreen: React.FC<Props> = ({ onCheckToken, onDone }) => {
           {step === 'welcome' && (
             <>
               <LinearGradient
-                colors={['#1D3C30', '#12271F', '#0B1512']}
+                colors={['#3A1834', '#211321', '#120B14']}
                 start={{ x: 0, y: 0 }}
                 end={{ x: 1, y: 1 }}
-                style={{ minHeight: 250, borderRadius: 28, padding: 22, overflow: 'hidden', borderWidth: 1, borderColor: 'rgba(190,225,199,0.18)', justifyContent: 'space-between' }}
+                style={{ minHeight: 250, borderRadius: 28, padding: 22, overflow: 'hidden', borderWidth: 1, borderColor: 'rgba(246,190,224,0.18)', justifyContent: 'space-between' }}
               >
-                <View style={{ position: 'absolute', width: 190, height: 190, borderRadius: 95, borderWidth: 1, borderColor: 'rgba(232,199,122,0.18)', right: -34, top: -50 }} />
-                <View style={{ position: 'absolute', width: 132, height: 132, borderRadius: 66, borderWidth: 1, borderColor: 'rgba(232,199,122,0.14)', right: -5, top: -20 }} />
+                <View style={{ position: 'absolute', width: 190, height: 190, borderRadius: 95, borderWidth: 1, borderColor: 'rgba(238,59,152,0.24)', right: -34, top: -50 }} />
+                <View style={{ position: 'absolute', width: 132, height: 132, borderRadius: 66, borderWidth: 1, borderColor: 'rgba(238,59,152,0.18)', right: -5, top: -20 }} />
                 <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <View style={{ backgroundColor: 'rgba(232,199,122,0.15)', paddingHorizontal: 11, paddingVertical: 7, borderRadius: 20 }}>
-                    <Text style={{ color: '#E8C77A', fontSize: 10, fontWeight: '800', letterSpacing: 1.3 }}>YIELDI · 3.0</Text>
+                  <View style={{ backgroundColor: 'rgba(238,59,152,0.16)', paddingHorizontal: 11, paddingVertical: 7, borderRadius: 20 }}>
+                    <Text style={{ color: '#F06BAF', fontSize: 10, fontWeight: '800', letterSpacing: 1.3 }}>YIELDI · 3.0</Text>
                   </View>
-                  <Text style={{ color: '#A8C6B3', fontSize: 11, fontWeight: '700' }}>● LIVE VIEW</Text>
+                  <Text style={{ color: '#C9AFC3', fontSize: 11, fontWeight: '700' }}>● LIVE VIEW</Text>
                 </View>
                 <View style={{ marginTop: 30 }}>
-                  <Text style={{ color: '#D5E6DA', fontSize: 11, fontWeight: '700', letterSpacing: 1.2, marginBottom: 10 }}>{copy.brandLine}</Text>
-                  <Text style={{ color: '#F3F7F1', fontSize: width < 380 ? 31 : 36, lineHeight: width < 380 ? 37 : 43, fontWeight: '800', letterSpacing: -1 }}>
+                  <Text style={{ color: '#EBDCE8', fontSize: 11, fontWeight: '700', letterSpacing: 1.2, marginBottom: 10 }}>{copy.brandLine}</Text>
+                  <Text style={{ color: '#FFF5FB', fontSize: width < 380 ? 31 : 36, lineHeight: width < 380 ? 37 : 43, fontWeight: '800', letterSpacing: -1 }}>
                     {copy.welcomeTitle}
                   </Text>
-                  <Text style={{ color: '#B9CDBF', fontSize: 14, lineHeight: 21, marginTop: 13, maxWidth: 340 }}>{copy.welcomeText}</Text>
+                  <Text style={{ color: '#D0BCCD', fontSize: 14, lineHeight: 21, marginTop: 13, maxWidth: 340 }}>{copy.welcomeText}</Text>
                 </View>
                 <View style={{ flexDirection: 'row', gap: 8, marginTop: 26, flexWrap: 'wrap' }}>
                   {[copy.featurePortfolio, copy.featureIncome, copy.featurePayouts].map((label) => (
-                    <View key={label} style={{ borderWidth: 1, borderColor: 'rgba(190,225,199,0.18)', borderRadius: 30, paddingHorizontal: 11, paddingVertical: 7, backgroundColor: 'rgba(255,255,255,0.05)' }}>
-                      <Text style={{ color: '#DCE9DF', fontSize: 11, fontWeight: '600' }}>{label}</Text>
+                    <View key={label} style={{ borderWidth: 1, borderColor: 'rgba(246,190,224,0.18)', borderRadius: 30, paddingHorizontal: 11, paddingVertical: 7, backgroundColor: 'rgba(255,255,255,0.05)' }}>
+                      <Text style={{ color: '#F0E2EC', fontSize: 11, fontWeight: '600' }}>{label}</Text>
                     </View>
                   ))}
                 </View>
