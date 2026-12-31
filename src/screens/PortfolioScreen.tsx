@@ -155,7 +155,7 @@ export const PortfolioScreen: React.FC<Props> = ({
 }) => {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const chartWidth = Math.max(width - 64, 100);
+  const chartWidth = Math.max(width - 74, 100);
   const [chartMode, setChartMode] = useState<'line' | 'candles'>('line');
   const [selected, setSelected] = useState<Position | null>(null);
 
