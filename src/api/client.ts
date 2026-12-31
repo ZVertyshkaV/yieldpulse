@@ -1269,8 +1269,7 @@ export const fetchUpcomingDividends = async (
   const now = Date.now();
   const rates = await fetchRubRates(token);
   const held = positions.filter((p) => p.figi && p.quantity > 0 && !p.fxMissing);
-  const lists = await Promise.all(
-    held.map(async (p) => {
+  const lists = await mapLimit(held, 4, async (p) => {
       const isShare = /share/i.test(p.type);
       const isBond = /bond/i.test(p.type);
       if (!isShare && !isBond) return [];
@@ -1301,8 +1300,7 @@ export const fetchUpcomingDividends = async (
       } catch {
         return [];
       }
-    }),
-  );
+  });
   // Границы годов могут дать одну выплату дважды — убираем дубли
   const seen = new Set<string>();
   return lists
@@ -1356,8 +1354,7 @@ export const fetchDividendForecast = async (
   const now = Date.now();
   const rates = await fetchRubRates(token);
   const shares = positions.filter((p) => /share/i.test(p.type) && p.figi && p.quantity > 0 && !p.fxMissing);
-  const lists = await Promise.all(
-    shares.map(async (p) => {
+  const lists = await mapLimit(shares, 4, async (p) => {
       try {
         const hist = (await fetchDividends(token, p.figi, now - 3 * YEAR_MS, now, taxRatePct)).filter((d) => d.t <= now);
         const last = hist.filter((d) => d.t > now - YEAR_MS);
@@ -1398,8 +1395,7 @@ export const fetchDividendForecast = async (
       } catch {
         return [];
       }
-    }),
-  );
+  });
   return lists.flat().filter((d) => d.t >= now && d.t <= CALENDAR_END).sort((a, b) => a.t - b.t);
 };
 
