@@ -184,6 +184,20 @@ const Root: React.FC = () => {
 
   // Тема: тёмная/светлая/системная/стекло, акцент, размер текста — до отрисовки экранов
   const activeProfile = profiles.find((p) => p.id === activeProfileId) ?? null;
+
+  // Persist the account selected by the broker when migrating older profiles
+  // that predate per-profile account IDs.
+  useEffect(() => {
+    if (demo || !activeProfileId || !data.accountId) return;
+    const current = profiles.find((profile) => profile.id === activeProfileId);
+    if (!current || current.accountId === data.accountId) return;
+    const next = profiles.map((profile) =>
+      profile.id === activeProfileId ? { ...profile, accountId: data.accountId } : profile,
+    );
+    setProfiles(next);
+    void saveProfiles(next);
+  }, [demo, activeProfileId, data.accountId, profiles]);
+
   const glass = prefs.themeMode === 'glass';
   const dark =
     prefs.themeMode === 'dark' || glass || (prefs.themeMode === 'system' && scheme !== 'light');
@@ -205,7 +219,7 @@ const Root: React.FC = () => {
 
   const requestId = useRef(0);
   const alive = useRef(true);
-  const lastFetch = useRef<{ token: string; at: number } | null>(null);
+  const lastFetch = useRef<{ token: string; accountId: string; at: number } | null>(null);
 
   useEffect(() => {
     alive.current = true;
@@ -214,9 +228,19 @@ const Root: React.FC = () => {
     };
   }, []);
 
-  const load = useCallback(async (current: string, opts: { silent?: boolean; force?: boolean } = {}) => {
+  const load = useCallback(async (
+    current: string,
+    opts: { silent?: boolean; force?: boolean; accountId?: string } = {},
+  ) => {
     const last = lastFetch.current;
-    if (!opts.force && current && last && last.token === current && Date.now() - last.at < REFRESH_THROTTLE_MS) {
+    if (
+      !opts.force &&
+      current &&
+      last &&
+      last.token === current &&
+      (!opts.accountId || last.accountId === opts.accountId) &&
+      Date.now() - last.at < REFRESH_THROTTLE_MS
+    ) {
       setFromCache(true);
       return;
     }
@@ -237,7 +261,7 @@ const Root: React.FC = () => {
     }
 
     try {
-      const portfolio = await fetchPortfolio(current);
+      const portfolio = await fetchPortfolio(current, opts.accountId);
       if (!alive.current || id !== requestId.current) return;
       setData(portfolio);
       setDemo(false);
@@ -245,7 +269,7 @@ const Root: React.FC = () => {
       setFromCache(false);
       setOffline(false);
       void saveSnapshot(portfolio);
-      lastFetch.current = { token: current, at: Date.now() };
+      lastFetch.current = { token: current, accountId: portfolio.accountId, at: Date.now() };
       setError(null);
       setUpdatedAt(Date.now());
       setAccountName(portfolio.accountName);
@@ -295,8 +319,10 @@ const Root: React.FC = () => {
       // When profiles exist, their own secure token is the source of truth.
       // This prevents a stale global token from loading the previous account
       // after switching to a profile that has no token.
+      const selectedProfile = storedProfiles.find((profile) => profile.id === selectedId);
       const profileToken = selectedId ? await loadProfileToken(selectedId) : '';
       const startupToken = storedProfiles.length > 0 ? profileToken : stored;
+      const startupAccountId = selectedProfile?.accountId || undefined;
       if (storedProfiles.length > 0) {
         try {
           if (profileToken) await saveToken(profileToken);
@@ -320,7 +346,7 @@ const Root: React.FC = () => {
         setData(EMPTY_PORTFOLIO);
         setNeedsLoad(true);
       } else {
-        await load(startupToken, { silent: true });
+        await load(startupToken, { silent: true, accountId: startupAccountId });
         // Ошибка загрузки обрабатывается в load(): там же поднимается офлайн-снимок.
       }
       if (!cancelled) setLoading(false);
@@ -350,13 +376,13 @@ const Root: React.FC = () => {
         if (cancelled || AppState.currentState !== 'active') return;
         // Schedule the next poll only after this request settles; slow mobile
         // connections must not cause overlapping portfolio refreshes.
-        void load(token, { silent: true }).finally(schedule);
+        void load(token, { silent: true, accountId: activeProfile?.accountId || undefined }).finally(schedule);
       }, intervalMs);
     };
     const refreshNow = () => {
       stop();
       if (cancelled || AppState.currentState !== 'active') return;
-      void load(token, { silent: true }).finally(schedule);
+      void load(token, { silent: true, accountId: activeProfile?.accountId || undefined }).finally(schedule);
     };
 
     const sub = AppState.addEventListener('change', (state) => {
@@ -369,7 +395,7 @@ const Root: React.FC = () => {
       stop();
       sub.remove();
     };
-  }, [demo, token, prefs.autoRefresh, prefs.refreshIntervalSec, load]);
+  }, [demo, token, activeProfile?.accountId, prefs.autoRefresh, prefs.refreshIntervalSec, load]);
 
   const updates = Updates.useUpdates();
   useEffect(() => {
@@ -483,11 +509,11 @@ const Root: React.FC = () => {
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
     try {
-      await load(token, { silent: true });
+      await load(token, { silent: true, accountId: activeProfile?.accountId || undefined });
     } finally {
       setRefreshing(false);
     }
-  }, [load, token]);
+  }, [load, token, activeProfile?.accountId]);
 
   const onSave = useCallback(
     async (value: string) => {
@@ -503,8 +529,8 @@ const Root: React.FC = () => {
         // чтобы при ошибке SecureStore не осталось ложного «сохранено».
         const profileId = activeProfileId || 'main';
         const list = profiles.some((p) => p.id === profileId)
-          ? profiles.map((p) => (p.id === profileId ? { ...p, name: p.name || 'Основной' } : p))
-          : [...profiles, { id: profileId, name: 'Основной', accountId: '' }];
+          ? profiles.map((p) => (p.id === profileId ? { ...p, name: p.name || 'Основной', accountId: check.account!.id } : p))
+          : [...profiles, { id: profileId, name: 'Основной', accountId: check.account.id }];
         await saveProfileToken(profileId, clean);
         await saveToken(clean);
         await saveProfiles(list);
@@ -531,7 +557,7 @@ const Root: React.FC = () => {
         setActiveProfileId(profileId);
         tokenRef.current = clean;
         setToken(clean);
-        await load(clean, { force: true });
+        await load(clean, { force: true, accountId: check.account.id });
         setTab('portfolio');
       } catch (e) {
         setError(`Токен не сохранился: ${describeError(e)}`);
@@ -573,6 +599,7 @@ const Root: React.FC = () => {
       lastFetch.current = null;
       await removeSnapshot();
 
+      const selectedProfile = profiles.find((profile) => profile.id === id);
       const tok = await loadProfileToken(id);
       if (switchId !== profileSwitchRef.current) return;
       await saveActiveId(id);
@@ -588,7 +615,9 @@ const Root: React.FC = () => {
           setError('Не удалось сохранить токен выбранного портфеля в защищённом хранилище.');
           return;
         }
-        if (switchId === profileSwitchRef.current) await load(tok, { force: true });
+        if (switchId === profileSwitchRef.current) {
+          await load(tok, { force: true, accountId: selectedProfile?.accountId || undefined });
+        }
       } else {
         tokenRef.current = '';
         setToken('');
@@ -717,7 +746,7 @@ const Root: React.FC = () => {
           setError('Не удалось сохранить токен выбранного портфеля.');
           return;
         }
-        await load(tok, { force: true });
+        await load(tok, { force: true, accountId: first.accountId || undefined });
       } else {
         tokenRef.current = '';
         setToken('');
@@ -838,7 +867,8 @@ const Root: React.FC = () => {
       setLoading(true);
       setError(null);
       try {
-        await load(plain, { force: true });
+        const selectedAccountId = profiles.find((profile) => profile.id === activeProfileId)?.accountId;
+        await load(plain, { force: true, accountId: selectedAccountId || undefined });
       } finally {
         setLoading(false);
       }
@@ -896,10 +926,12 @@ const Root: React.FC = () => {
     async (r: OnboardingResult) => {
       // Код шифрует токен: без него данные на диске бесполезны
       if (r.token) {
+        const check = await checkToken(r.token);
+        if (!check.account) throw new ApiError('Не найден активный брокерский счёт');
         const profileId = activeProfileId || 'main';
         const list = profiles.some((p) => p.id === profileId)
-          ? profiles.map((p) => (p.id === profileId ? { ...p, name: p.name || 'Основной' } : p))
-          : [...profiles, { id: profileId, name: 'Основной', accountId: '' }];
+          ? profiles.map((p) => (p.id === profileId ? { ...p, name: p.name || 'Основной', accountId: check.account!.id } : p))
+          : [...profiles, { id: profileId, name: 'Основной', accountId: check.account.id }];
         await sealToken(r.token, r.pin);
         await saveProfileToken(profileId, r.token);
         await saveToken(r.token);
@@ -930,7 +962,10 @@ const Root: React.FC = () => {
       setLoading(true);
       setError(null);
       try {
-        if (r.token) await load(r.token, { force: true });
+        if (r.token) {
+          const selectedAccountId = profiles.find((profile) => profile.id === (activeProfileId || 'main'))?.accountId;
+          await load(r.token, { force: true, accountId: selectedAccountId || undefined });
+        }
       } finally {
         setLoading(false);
       }
