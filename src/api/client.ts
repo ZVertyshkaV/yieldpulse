@@ -1274,47 +1274,58 @@ export const fetchUpcomingDividends = async (
   taxRatePct = DEFAULT_DIVIDEND_TAX_RATE * 100,
 ): Promise<UpcomingDividend[]> => {
   const now = Date.now();
-  const rates = await fetchRubRates(token);
   const held = positions.filter((p) => p.figi && p.quantity > 0 && !p.fxMissing);
-  const lists = await mapLimit(held, 4, async (p) => {
-      const isShare = /share/i.test(p.type);
-      const isBond = /bond/i.test(p.type);
-      if (!isShare && !isBond) return [];
-      try {
-        // Один запрос на весь горизонт: API спокойно отдаёт купоны и дивиденды
-        // за годы (PositionDetail уже запрашивает так 4 года). Дробление по годам
-        // давало 10 запросов на каждую бумагу при каждом обновлении.
-        const items: PayoutItem[] = isShare
-          ? await fetchDividends(token, p.figi, now, CALENDAR_END, taxRatePct)
-          : await fetchBondCoupons(token, p.figi, now, CALENDAR_END);
-        return items
-          .map((d) => {
-            const rate = d.currency === 'RUB' ? 1 : rates[d.currency];
-            if (!rate) return null;
-            return {
-              kind: (isShare ? 'dividend' : 'coupon') as 'dividend' | 'coupon',
-              figi: p.figi,
-              ticker: p.ticker,
-              name: p.name,
-              t: d.t,
-              perShare: d.amount,
-              quantity: p.quantity,
-              total: round2(d.amount * p.quantity * rate),
-              currency: d.currency,
-            };
-          })
-          .filter((x): x is UpcomingDividend => x !== null);
-      } catch {
-        return [];
-      }
+  type PendingPayout = {
+    kind: 'dividend' | 'coupon';
+    position: Position;
+    payout: PayoutItem;
+  };
+
+  // Fetch payout calendars with a small concurrency cap to avoid API 429s
+  // on portfolios containing many shares and bonds.
+  const lists = await mapLimit(held, 4, async (p): Promise<PendingPayout[]> => {
+    const isShare = /share/i.test(p.type);
+    const isBond = /bond/i.test(p.type);
+    if (!isShare && !isBond) return [];
+    try {
+      const items = isShare
+        ? await fetchDividends(token, p.figi, now, CALENDAR_END, taxRatePct)
+        : await fetchBondCoupons(token, p.figi, now, CALENDAR_END);
+      return items.map((payout) => ({
+        kind: isShare ? 'dividend' : 'coupon',
+        position: p,
+        payout,
+      }));
+    } catch {
+      return [];
+    }
   });
-  // Границы годов могут дать одну выплату дважды — убираем дубли
+
+  const pending = lists.flat();
+  const needsFx = pending.some((item) => item.payout.currency !== 'RUB');
+  const rates = needsFx ? await fetchRubRates(token) : { RUB: 1 };
+
   const seen = new Set<string>();
-  return lists
-    .flat()
-    .filter((d) => d.t >= now && d.t <= CALENDAR_END)
-    .filter((d) => {
-      const key = `${d.kind}-${d.figi}-${d.t}`;
+  return pending
+    .map(({ kind, position, payout }) => {
+      const rate = payout.currency === 'RUB' ? 1 : rates[payout.currency];
+      if (!rate) return null;
+      return {
+        kind,
+        figi: position.figi,
+        ticker: position.ticker,
+        name: position.name,
+        t: payout.t,
+        perShare: payout.amount,
+        quantity: position.quantity,
+        total: round2(payout.amount * position.quantity * rate),
+        currency: payout.currency,
+      };
+    })
+    .filter((item): item is UpcomingDividend => item !== null)
+    .filter((item) => item.t >= now && item.t <= CALENDAR_END)
+    .filter((item) => {
+      const key = `${item.kind}-${item.figi}-${item.t}`;
       if (seen.has(key)) return false;
       seen.add(key);
       return true;
@@ -1359,51 +1370,70 @@ export const fetchDividendForecast = async (
   taxRatePct = DEFAULT_DIVIDEND_TAX_RATE * 100,
 ): Promise<DividendForecast[]> => {
   const now = Date.now();
-  const rates = await fetchRubRates(token);
   const shares = positions.filter((p) => /share/i.test(p.type) && p.figi && p.quantity > 0 && !p.fxMissing);
-  const lists = await mapLimit(shares, 4, async (p) => {
-      try {
-        const hist = (await fetchDividends(token, p.figi, now - 3 * YEAR_MS, now, taxRatePct)).filter((d) => d.t <= now);
-        const last = hist.filter((d) => d.t > now - YEAR_MS);
-        const prev = hist.filter((d) => d.t <= now - YEAR_MS && d.t > now - 2 * YEAR_MS);
-        const sumLast = last.reduce((acc, d) => acc + d.amount, 0);
-        const sumPrev = prev.reduce((acc, d) => acc + d.amount, 0);
-        const raw = sumLast > 0 && sumPrev > 0 ? sumLast / sumPrev - 1 : 0;
-        // Рост дивиденда в год ограничен ±10%: на горизонте до 2035 года иначе прогноз уходит в нереальные суммы
-        const growth = Math.max(-0.1, Math.min(0.1, raw));
-        const out: DividendForecast[] = [];
-        for (const d of last) {
-          const rate = d.currency === 'RUB' ? 1 : rates[d.currency];
-          if (!rate) continue;
-          // Та же дата в каждом следующем году до 2035, сумма растёт на growth за каждый год
-          for (let k = 1; ; k++) {
-            const dt = new Date(d.t);
-            dt.setUTCFullYear(new Date(d.t).getUTCFullYear() + k);
-            const t = dt.getTime();
-            if (t > CALENDAR_END) break;
-            if (t <= now) continue;
-            const dup = declared.some((x) => x.figi === p.figi && Math.abs(x.t - t) < 25 * DAY_MS);
-            if (dup) continue;
-            const perShare = round2(d.amount * Math.pow(1 + growth, k));
-            out.push({
-              figi: p.figi,
-              ticker: p.ticker,
-              name: p.name,
-              t,
-              perShare,
-              currency: d.currency,
-              quantity: p.quantity,
-              total: round2(perShare * p.quantity * rate),
-              growthPct: round2(growth * 100),
-            });
-          }
+  type PendingForecast = {
+    figi: string;
+    ticker: string;
+    name: string;
+    t: number;
+    perShare: number;
+    currency: string;
+    quantity: number;
+    growthPct: number;
+  };
+
+  const lists = await mapLimit(shares, 4, async (p): Promise<PendingForecast[]> => {
+    try {
+      const hist = (await fetchDividends(token, p.figi, now - 3 * YEAR_MS, now, taxRatePct)).filter((d) => d.t <= now);
+      const last = hist.filter((d) => d.t > now - YEAR_MS);
+      const prev = hist.filter((d) => d.t <= now - YEAR_MS && d.t > now - 2 * YEAR_MS);
+      const sumLast = last.reduce((acc, d) => acc + d.amount, 0);
+      const sumPrev = prev.reduce((acc, d) => acc + d.amount, 0);
+      const raw = sumLast > 0 && sumPrev > 0 ? sumLast / sumPrev - 1 : 0;
+      // Рост дивиденда в год ограничен ±10%: на горизонте до 2035 года иначе прогноз уходит в нереальные суммы
+      const growth = Math.max(-0.1, Math.min(0.1, raw));
+      const out: PendingForecast[] = [];
+      for (const d of last) {
+        // Та же дата в каждом следующем году до 2035, сумма растёт на growth за каждый год
+        for (let k = 1; ; k++) {
+          const dt = new Date(d.t);
+          dt.setUTCFullYear(dt.getUTCFullYear() + k);
+          const t = dt.getTime();
+          if (t > CALENDAR_END) break;
+          if (t <= now) continue;
+          const dup = declared.some((x) => x.figi === p.figi && Math.abs(x.t - t) < 25 * DAY_MS);
+          if (dup) continue;
+          const perShare = round2(d.amount * Math.pow(1 + growth, k));
+          out.push({
+            figi: p.figi,
+            ticker: p.ticker,
+            name: p.name,
+            t,
+            perShare,
+            currency: d.currency,
+            quantity: p.quantity,
+            growthPct: round2(growth * 100),
+          });
         }
-        return out;
-      } catch {
-        return [];
       }
+      return out;
+    } catch {
+      return [];
+    }
   });
-  return lists.flat().filter((d) => d.t >= now && d.t <= CALENDAR_END).sort((a, b) => a.t - b.t);
+
+  const pending = lists.flat();
+  const needsFx = pending.some((item) => item.currency !== 'RUB');
+  const rates = needsFx ? await fetchRubRates(token) : { RUB: 1 };
+  return pending
+    .map((item): DividendForecast | null => {
+      const rate = item.currency === 'RUB' ? 1 : rates[item.currency];
+      if (!rate) return null;
+      return { ...item, total: round2(item.perShare * item.quantity * rate) };
+    })
+    .filter((item): item is DividendForecast => item !== null)
+    .filter((item) => item.t >= now && item.t <= CALENDAR_END)
+    .sort((a, b) => a.t - b.t);
 };
 
 // ---------- Bonds: maturity, coupons, accrued coupon interest ----------
