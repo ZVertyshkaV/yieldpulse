@@ -177,6 +177,10 @@ const Root: React.FC = () => {
   const [lockAttempts, setLockAttempts] = useState(0);
   // Токен после расшифровки: держим в памяти, чтобы не пересчитывать PBKDF2
   const tokenRef = useRef('');
+  const profileSwitchRef = useRef(0);
+  useEffect(() => {
+    tokenRef.current = token;
+  }, [token]);
 
   // Тема: тёмная/светлая/системная/стекло, акцент, размер текста — до отрисовки экранов
   const activeProfile = profiles.find((p) => p.id === activeProfileId) ?? null;
@@ -281,10 +285,27 @@ const Root: React.FC = () => {
       setPeriod(p.defaultPeriod);
       // Список портфелей: если он пуст, создаём один из текущего токена
       const [storedProfiles, storedActive] = await Promise.all([loadProfiles(), loadActiveId()]);
+      const selectedId = storedProfiles.some((profile) => profile.id === storedActive)
+        ? storedActive as string
+        : storedProfiles[0]?.id ?? '';
       if (!cancelled) {
         setProfiles(storedProfiles);
-        setActiveProfileId(storedActive ?? '');
+        setActiveProfileId(selectedId);
       }
+      // When profiles exist, their own secure token is the source of truth.
+      // This prevents a stale global token from loading the previous account
+      // after switching to a profile that has no token.
+      const profileToken = selectedId ? await loadProfileToken(selectedId) : '';
+      const startupToken = storedProfiles.length > 0 ? profileToken : stored;
+      if (storedProfiles.length > 0) {
+        try {
+          if (profileToken) await saveToken(profileToken);
+          else await removeToken();
+        } catch {
+          // The profile remains usable in this session; SecureStore may be unavailable.
+        }
+      }
+      if (cancelled) return;
       // Токен теперь лежит в зашифрованном виде: пока не введён код,
       // расшифровать нечего, поэтому сразу ставим замок.
       const hasSealed = await hasVault();
@@ -293,13 +314,13 @@ const Root: React.FC = () => {
         setLoading(false);
         return;
       }
-      setToken(stored);
-      if (stored && !p.refreshOnOpen) {
+      setToken(startupToken);
+      if (startupToken && !p.refreshOnOpen) {
         setDemo(false);
         setData(EMPTY_PORTFOLIO);
         setNeedsLoad(true);
       } else {
-        await load(stored, { silent: true });
+        await load(startupToken, { silent: true });
         // Ошибка загрузки обрабатывается в load(): там же поднимается офлайн-снимок.
       }
       if (!cancelled) setLoading(false);
@@ -498,31 +519,60 @@ const Root: React.FC = () => {
   );
 
   // Переключение портфеля: свой токен на каждый профиль
+  // Переключение портфеля: сначала убираем данные старого счёта,
+  // затем поднимаем токен и загружаем новый. Старый снимок нельзя показывать
+  // при ошибке нового профиля.
   const switchProfile = useCallback(
     async (id: string) => {
       if (!id || id === activeProfileId) {
         setProfileOpen(false);
         return;
       }
+      const switchId = ++profileSwitchRef.current;
+      requestId.current++;
       setProfileOpen(false);
-      const tok = await loadProfileToken(id);
-      await saveActiveId(id);
-      setActiveProfileId(id);
-      // Всё, что привязано к прошлому счёту (история, выплаты, календарь,
-      // кэш), сбрасываем сразу — иначе чужие данные мелькают на новом портфеле
+      setData(EMPTY_PORTFOLIO);
+      setDemo(false);
+      setNeedsLoad(true);
+      setFromCache(false);
+      setOffline(false);
+      setUpdatedAt(null);
+      setAccountName('');
+      setError(null);
       setHistory(null);
+      setHistoryLoading(false);
       setIncome(null);
+      setIncomeLoading(false);
       setUpcoming(null);
       setForecast(null);
       lastFetch.current = null;
-      void removeSnapshot();
+      await removeSnapshot();
+
+      const tok = await loadProfileToken(id);
+      if (switchId !== profileSwitchRef.current) return;
+      await saveActiveId(id);
+      if (switchId !== profileSwitchRef.current) return;
+      setActiveProfileId(id);
+
       if (tok) {
         setToken(tok);
-        await saveToken(tok);
-        await load(tok, { force: true });
+        try {
+          await saveToken(tok);
+        } catch {
+          setError('Не удалось сохранить токен выбранного портфеля в защищённом хранилище.');
+          return;
+        }
+        if (switchId === profileSwitchRef.current) await load(tok, { force: true });
       } else {
         setToken('');
+        try {
+          await removeToken();
+        } catch {
+          setError('Не удалось очистить предыдущий токен из защищённого хранилища.');
+        }
+        if (switchId !== profileSwitchRef.current) return;
         setDemo(true);
+        setNeedsLoad(false);
         setData(getMockPortfolio());
       }
     },
@@ -531,6 +581,8 @@ const Root: React.FC = () => {
 
   // Создание нового портфеля (пока пустого — токен вводится уже в настройках)
   const createProfile = useCallback(async () => {
+    ++profileSwitchRef.current;
+    requestId.current++;
     const id = `p${Date.now().toString(36)}`;
     const next = [...profiles, { id, name: `Портфель ${profiles.length + 1}`, accountId: '' }];
     setProfiles(next);
@@ -539,6 +591,26 @@ const Root: React.FC = () => {
     setActiveProfileId(id);
     setProfileOpen(false);
     setToken('');
+    tokenRef.current = '';
+    try {
+      await removeToken();
+    } catch {
+      setError('Не удалось очистить токен предыдущего портфеля.');
+    }
+    await removeSnapshot();
+    lastFetch.current = null;
+    setHistory(null);
+    setHistoryLoading(false);
+    setIncome(null);
+    setIncomeLoading(false);
+    setUpcoming(null);
+    setForecast(null);
+    setUpdatedAt(null);
+    setAccountName('');
+    setFromCache(false);
+    setOffline(false);
+    setError(null);
+    setNeedsLoad(false);
     setDemo(true);
     setData(getMockPortfolio());
   }, [profiles]);
@@ -555,25 +627,77 @@ const Root: React.FC = () => {
 
   const deleteProfile = useCallback(
     async (id: string) => {
+      const wasActive = id === activeProfileId;
+      const switchId = wasActive ? ++profileSwitchRef.current : profileSwitchRef.current;
+      if (wasActive) {
+        requestId.current++;
+        setData(EMPTY_PORTFOLIO);
+        setDemo(false);
+        setNeedsLoad(true);
+        setFromCache(false);
+        setOffline(false);
+        setUpdatedAt(null);
+        setAccountName('');
+        setError(null);
+        setHistory(null);
+        setHistoryLoading(false);
+        setIncome(null);
+        setIncomeLoading(false);
+        setUpcoming(null);
+        setForecast(null);
+        lastFetch.current = null;
+        await removeSnapshot();
+      }
+
       const next = profiles.filter((p) => p.id !== id);
       setProfiles(next);
       await saveProfiles(next);
       await removeProfileToken(id);
-      if (id === activeProfileId) {
-        const first = next[0];
-        if (first) {
-          await saveActiveId(first.id);
-          setActiveProfileId(first.id);
-          const tok = await loadProfileToken(first.id);
-          setToken(tok);
-          if (tok) await load(tok, { force: true });
-          else setDemo(true);
-        } else {
-          setActiveProfileId('');
-          setToken('');
-          setDemo(true);
-          setData(getMockPortfolio());
+
+      if (!wasActive) return;
+      const first = next[0];
+      if (!first) {
+        await saveActiveId('');
+        if (switchId !== profileSwitchRef.current) return;
+        setActiveProfileId('');
+        setToken('');
+        tokenRef.current = '';
+        try {
+          await removeToken();
+        } catch {
+          setError('Не удалось очистить токен удалённого портфеля.');
         }
+        setDemo(true);
+        setNeedsLoad(false);
+        setData(getMockPortfolio());
+        return;
+      }
+
+      await saveActiveId(first.id);
+      if (switchId !== profileSwitchRef.current) return;
+      setActiveProfileId(first.id);
+      const tok = await loadProfileToken(first.id);
+      if (switchId !== profileSwitchRef.current) return;
+      if (tok) {
+        setToken(tok);
+        try {
+          await saveToken(tok);
+        } catch {
+          setError('Не удалось сохранить токен выбранного портфеля.');
+          return;
+        }
+        await load(tok, { force: true });
+      } else {
+        setToken('');
+        try {
+          await removeToken();
+        } catch {
+          setError('Не удалось очистить токен удалённого портфеля.');
+        }
+        if (switchId !== profileSwitchRef.current) return;
+        setDemo(true);
+        setNeedsLoad(false);
+        setData(getMockPortfolio());
       }
     },
     [profiles, activeProfileId, load],
@@ -595,14 +719,18 @@ const Root: React.FC = () => {
   }, []);
 
   const onClear = useCallback(async () => {
+    ++profileSwitchRef.current;
+    requestId.current++;
     try {
       await removeToken();
     } catch {
       // хранилище может быть недоступно — состояние всё равно сбрасываем
     }
+    await removeProfileToken(activeProfileId || 'main');
+    tokenRef.current = '';
     // Шифрованная копия тоже уходит: иначе после сброса код всё ещё что-то открывает
     await wipeVault();
-    void removeSnapshot();
+    await removeSnapshot();
     requestId.current++;
     lastFetch.current = null;
     setFromCache(false);
@@ -614,7 +742,7 @@ const Root: React.FC = () => {
     setError(null);
     setUpdatedAt(null);
     setAccountName('');
-  }, []);
+  }, [activeProfileId]);
 
   const onDemo = useCallback(() => {
     setData(getMockPortfolio());
@@ -667,6 +795,8 @@ const Root: React.FC = () => {
 
   // Забыли код: стираем шифрованную копию и просим токен заново
   const onForgotPin = useCallback(async () => {
+    ++profileSwitchRef.current;
+    requestId.current++;
     await wipeVault();
     // Открытая копия в обычном хранилище тоже должна уйти, иначе код
     // не защищает токен: он читается из loadToken() при следующем запуске
@@ -675,7 +805,9 @@ const Root: React.FC = () => {
     } catch {
       // хранилище недоступно — vault уже стёрт, этого достаточно
     }
-    void removeSnapshot();
+    await removeProfileToken(activeProfileId || 'main');
+    tokenRef.current = '';
+    await removeSnapshot();
     lockSession();
     setLocked(false);
     setToken('');
@@ -683,7 +815,7 @@ const Root: React.FC = () => {
     setDemo(true);
     setNeedsLoad(false);
     updatePrefsRef.current?.({ onboarded: false });
-  }, []);
+  }, [activeProfileId]);
 
   // Уход в фон: портфель скрывается замком, чтобы в списке недавних
   // приложений не висели суммы и бумаги. При возврате просим код заново.
