@@ -391,7 +391,7 @@ ${DONATE_CARD}
 Донат ни на что не влияет — приложение и так полностью бесплатно.`,
       buttons: [
         { text: 'Закрыть' },
-        { text: 'Скопировать', onPress: () => void Share.share({ message: DONATE_CARD }) },
+        { text: 'Поделиться', onPress: () => void Share.share({ message: DONATE_CARD }).catch((e: unknown) => setDlg({ title: 'Не удалось открыть меню отправки', message: e instanceof Error ? e.message : 'Попробуйте позже', buttons: [{ text: 'Закрыть' }] })) },
       ],
     });
 
