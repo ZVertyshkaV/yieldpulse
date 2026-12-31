@@ -380,12 +380,12 @@ const Root: React.FC = () => {
       .finally(() => {
         if (!cancelled) setIncomeLoading(false);
       });
-    fetchUpcomingDividends(token, data.positions)
+    fetchUpcomingDividends(token, data.positions, prefs.taxRate)
       .catch(() => [] as UpcomingDividend[])
       .then((r) => {
         if (cancelled) return undefined;
         setUpcoming(r);
-        return fetchDividendForecast(token, data.positions, r).catch(() => [] as DividendForecast[]);
+        return fetchDividendForecast(token, data.positions, r, prefs.taxRate).catch(() => [] as DividendForecast[]);
       })
       .then((f) => {
         if (!cancelled && f) setForecast(f);
@@ -394,7 +394,7 @@ const Root: React.FC = () => {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [demo, token, data.accountId, positionsKey]);
+  }, [demo, token, data.accountId, positionsKey, prefs.taxRate]);
 
   useEffect(() => {
     setPeriod(prefs.defaultPeriod);
