@@ -1,6 +1,6 @@
 {
   "name": "yieldpulse",
-  "version": "3.0.1",
+  "version": "3.0.2",
   "private": true,
   "main": "index.ts",
   "scripts": {
@@ -11,7 +11,8 @@
     "typecheck": "tsc --noEmit",
     "verify:16kb": "powershell -ExecutionPolicy Bypass -File scripts/verify-16kb.ps1",
     "lint": "eslint src --max-warnings 0",
-    "verify:release": "node scripts/verify-release-metadata.js"
+    "verify:release": "node scripts/verify-release-metadata.js",
+    "verify:secure-store": "node scripts/verify-secure-store-keys.js"
   },
   "dependencies": {
     "@noble/ciphers": "^2.5.0",

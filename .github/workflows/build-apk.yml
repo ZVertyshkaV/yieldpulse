@@ -35,6 +35,9 @@ jobs:
       - name: Verify release metadata
         run: npm run verify:release
 
+      - name: Verify SecureStore keys
+        run: npm run verify:secure-store
+
       - name: TypeScript validation
         run: npm run typecheck
 
