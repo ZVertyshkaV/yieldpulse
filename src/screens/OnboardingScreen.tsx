@@ -176,22 +176,75 @@ export const OnboardingScreen: React.FC<Props> = ({ onCheckToken, onDone }) => {
           </>
         )}
 
-        {/* Шаг 2: приветствие */}
+        {/* Шаг 2: приветствие — фирменный тёмно-зелёный и золотой стиль */}
         {step === 'welcome' && (
           <>
-            <Text style={{ color: C.text, fontSize: 30, fontWeight: '600', lineHeight: 37, marginTop: 8 }}>
-              {tr('welcomeTitle')}
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 8, marginBottom: 22 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
+                <View style={{ width: 42, height: 42, borderRadius: 14, backgroundColor: '#1C2A20', borderWidth: 1, borderColor: '#35452C', alignItems: 'center', justifyContent: 'center', marginRight: 12 }}>
+                  <Text style={{ color: '#E8C875', fontSize: 25, fontWeight: '800' }}>Y</Text>
+                </View>
+                <View>
+                  <Text style={{ color: '#F3F4EF', fontSize: 17, fontWeight: '800', letterSpacing: 1.2 }}>TRUE YIELDI</Text>
+                  <Text style={{ color: '#A8B5AA', fontSize: 10, fontWeight: '700', letterSpacing: 1.5, marginTop: 3 }}>УПРАВЛЯЙТЕ КАПИТАЛОМ</Text>
+                </View>
+              </View>
+              <View style={{ backgroundColor: '#14231C', borderWidth: 1, borderColor: '#2A3A30', borderRadius: 13, paddingHorizontal: 13, paddingVertical: 9 }}>
+                <Text style={{ color: '#D9E1D8', fontSize: 12, fontWeight: '700' }}>RU · EN</Text>
+              </View>
+            </View>
+
+            <View style={{ flexDirection: 'row', gap: 7, marginBottom: 28 }}>
+              {[0, 1, 2, 3].map((n) => (
+                <View key={n} style={{ flex: 1 }}>
+                  <View style={{ height: 4, borderRadius: 3, backgroundColor: n === 0 ? '#E8C875' : '#1D2A24' }} />
+                  <Text style={{ color: n === 0 ? '#E8C875' : '#7F8D83', fontSize: 10, fontWeight: n === 0 ? '700' : '500', marginTop: 6 }}>
+                    {['Старт', 'Условия', 'Портфель', 'Защита'][n]}
+                  </Text>
+                </View>
+              ))}
+            </View>
+
+            <View style={{ backgroundColor: '#10251C', borderRadius: 27, borderWidth: 1, borderColor: '#2A4033', padding: 22, overflow: 'hidden' }}>
+              <View style={{ position: 'absolute', width: 190, height: 190, borderRadius: 95, borderWidth: 1, borderColor: 'rgba(232,200,117,0.15)', top: -88, right: -58 }} />
+              <View style={{ position: 'absolute', width: 140, height: 140, borderRadius: 70, borderWidth: 1, borderColor: 'rgba(232,200,117,0.10)', top: -58, right: -33 }} />
+              <View style={{ alignSelf: 'flex-start', backgroundColor: 'rgba(232,200,117,0.13)', borderRadius: 20, paddingHorizontal: 12, paddingVertical: 7, marginBottom: 30 }}>
+                <Text style={{ color: '#E8C875', fontSize: 11, fontWeight: '800', letterSpacing: 1.1 }}>YIELDI · 3.0</Text>
+              </View>
+              <Text style={{ color: '#C4D0C6', fontSize: 12, fontWeight: '800', letterSpacing: 1.3, marginBottom: 12 }}>УПРАВЛЯЙТЕ КАПИТАЛОМ</Text>
+              <Text style={{ color: '#F3F4EF', fontSize: 34, lineHeight: 40, fontWeight: '800', letterSpacing: -0.8 }}>
+                {tr('welcomeTitle')}
+              </Text>
+              <Text style={{ color: '#B3C1B6', fontSize: 15, lineHeight: 23, marginTop: 16 }}>
+                {tr('welcomeText')}
+              </Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 24 }}>
+                {[tr('welcomePoint1'), tr('welcomePoint2'), tr('welcomePoint3')].map((p) => (
+                  <View key={p} style={{ borderWidth: 1, borderColor: '#385044', backgroundColor: 'rgba(255,255,255,0.035)', borderRadius: 22, paddingHorizontal: 11, paddingVertical: 8 }}>
+                    <Text style={{ color: '#DCE5DC', fontSize: 11, fontWeight: '600' }}>{p}</Text>
+                  </View>
+                ))}
+              </View>
+            </View>
+
+            <Text style={{ color: '#F0F2EC', fontSize: 20, fontWeight: '800', marginTop: 28, marginBottom: 8 }}>
+              Всё важное — в одном месте
             </Text>
-            <Text style={{ color: C.dim, fontSize: 14, lineHeight: 21, marginTop: 12 }}>
-              {tr('welcomeText')}
-            </Text>
-            {[tr('welcomePoint1'), tr('welcomePoint2'), tr('welcomePoint3')].map((p) => (
-              <View key={p} style={{ flexDirection: 'row', marginTop: 14, alignItems: 'flex-start' }}>
-                <Text style={{ color: C.accent, fontSize: 15, fontWeight: '600', marginRight: 9, marginTop: 1 }}>✓</Text>
-                <Text style={{ color: C.text, fontSize: 14, lineHeight: 21, flex: 1 }}>{p}</Text>
+            {[tr('welcomePoint1'), tr('welcomePoint2'), tr('welcomePoint3')].map((p, i) => (
+              <View key={p} style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 13, borderBottomWidth: i === 2 ? 0 : 1, borderBottomColor: '#1D2A24' }}>
+                <View style={{ width: 34, height: 34, borderRadius: 11, backgroundColor: '#202B1D', alignItems: 'center', justifyContent: 'center', marginRight: 13 }}>
+                  <Text style={{ color: '#E8C875', fontSize: 14, fontWeight: '800' }}>{i + 1}</Text>
+                </View>
+                <Text style={{ color: '#DCE4DC', fontSize: 14, lineHeight: 20, fontWeight: '600', flex: 1 }}>{p}</Text>
               </View>
             ))}
-            {primary(tr('continue'), () => setStep('legal'))}
+            <Pressable
+              onPress={() => setStep('legal')}
+              style={{ minHeight: 56, backgroundColor: '#E8C875', borderRadius: 18, alignItems: 'center', justifyContent: 'center', marginTop: 18 }}
+              accessibilityRole="button"
+            >
+              <Text style={{ color: '#172016', fontSize: 17, fontWeight: '800' }}>{tr('continue')}</Text>
+            </Pressable>
             {ghost(tr('back'), back)}
           </>
         )}
