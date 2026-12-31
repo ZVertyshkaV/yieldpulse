@@ -127,8 +127,10 @@ export const PositionDetail: React.FC<Props> = ({ token, accountId, position, de
     let cancelled = false;
     setPayouts(null);
     const now = Date.now();
-    const load = isBond ? fetchBondCoupons : fetchDividends;
-    load(token, position.figi, now - 3 * 365 * DAY, now + 365 * DAY)
+    const request = isBond
+      ? fetchBondCoupons(token, position.figi, now - 3 * 365 * DAY, now + 365 * DAY)
+      : fetchDividends(token, position.figi, now - 3 * 365 * DAY, now + 365 * DAY, taxRate);
+    request
       .then((items) => {
         if (!cancelled) setPayouts(items);
       })
@@ -138,7 +140,7 @@ export const PositionDetail: React.FC<Props> = ({ token, accountId, position, de
     return () => {
       cancelled = true;
     };
-  }, [token, position.figi, demo, isShare, isBond]);
+  }, [token, position.figi, demo, isShare, isBond, taxRate]);
 
   const first = detail && detail.closes.length ? detail.closes[0].price : 0;
   const last = detail && detail.closes.length ? detail.closes[detail.closes.length - 1].price : 0;
