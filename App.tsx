@@ -505,10 +505,10 @@ const Root: React.FC = () => {
         const list = profiles.some((p) => p.id === profileId)
           ? profiles.map((p) => (p.id === profileId ? { ...p, name: p.name || 'Основной' } : p))
           : [...profiles, { id: profileId, name: 'Основной', accountId: '' }];
-        await saveProfiles(list);
-        await saveActiveId(profileId);
         await saveProfileToken(profileId, clean);
         await saveToken(clean);
+        await saveProfiles(list);
+        await saveActiveId(profileId);
         // A newly saved token may point to a different account. Invalidate all
         // old requests and snapshots before showing data from the new credential.
         requestId.current++;
