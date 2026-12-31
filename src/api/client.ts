@@ -1039,7 +1039,7 @@ export interface UpcomingDividend {
 const YEAR_MS = 365 * DAY_MS;
 // If the API returns only dividendNet (already after personal income tax), we reconstruct the pre-tax base
 // so that the goal does not subtract the tax a second time.
-const DIVIDEND_TAX_RATE = 0.13;
+const DEFAULT_DIVIDEND_TAX_RATE = 0.13;
 
 // Income for the last 12 months, based on the account's operations.
 // Заодно собираем 24 календарных месяца для графика: 12 текущих + 12 прошлых.
@@ -1137,7 +1137,13 @@ export const fetchIncome = async (token: string, accountId: string): Promise<Inc
 };
 
 // Dividends of a security over a period (payment date, amount per one security)
-export const fetchDividends = async (token: string, figi: string, from: number, to: number): Promise<PayoutItem[]> => {
+export const fetchDividends = async (
+  token: string,
+  figi: string,
+  from: number,
+  to: number,
+  taxRatePct = DEFAULT_DIVIDEND_TAX_RATE * 100,
+): Promise<PayoutItem[]> => {
   const data = await post<{
     dividends?: Array<{
       paymentDate?: string;
@@ -1154,7 +1160,10 @@ export const fetchDividends = async (token: string, figi: string, from: number, 
     .map((d) => {
       const gross = quotationToNumber(d.dividendGross);
       const net = quotationToNumber(d.dividendNet);
-      const amount = gross > 0 ? gross : net > 0 ? net / (1 - DIVIDEND_TAX_RATE) : 0;
+      // If the broker omits gross, reconstruct it using the user's selected
+      // dividend tax rate (13% or 15%), not a fixed 13% assumption.
+      const taxRate = Math.min(0.99, Math.max(0, Number.isFinite(taxRatePct) ? taxRatePct / 100 : DEFAULT_DIVIDEND_TAX_RATE));
+      const amount = gross > 0 ? gross : net > 0 ? net / (1 - taxRate) : 0;
       const money = d.dividendGross ?? d.dividendNet;
       return {
         t: Date.parse(d.paymentDate ?? ''),
@@ -1190,7 +1199,11 @@ export const fetchBondCoupons = async (token: string, figi: string, from: number
 export const CALENDAR_END = Date.UTC(2035, 11, 31, 23, 59, 59);
 
 // Ближайшие выплаты до 2035 года: объявленные дивиденды по акциям и купоны по облигациям
-export const fetchUpcomingDividends = async (token: string, positions: Position[]): Promise<UpcomingDividend[]> => {
+export const fetchUpcomingDividends = async (
+  token: string,
+  positions: Position[],
+  taxRatePct = DEFAULT_DIVIDEND_TAX_RATE * 100,
+): Promise<UpcomingDividend[]> => {
   const now = Date.now();
   const rates = await fetchRubRates(token);
   const held = positions.filter((p) => p.figi && p.quantity > 0 && !p.fxMissing);
@@ -1204,7 +1217,7 @@ export const fetchUpcomingDividends = async (token: string, positions: Position[
         // за годы (PositionDetail уже запрашивает так 4 года). Дробление по годам
         // давало 10 запросов на каждую бумагу при каждом обновлении.
         const items: PayoutItem[] = isShare
-          ? await fetchDividends(token, p.figi, now, CALENDAR_END)
+          ? await fetchDividends(token, p.figi, now, CALENDAR_END, taxRatePct)
           : await fetchBondCoupons(token, p.figi, now, CALENDAR_END);
         return items
           .map((d) => {
@@ -1275,6 +1288,7 @@ export const fetchDividendForecast = async (
   token: string,
   positions: Position[],
   declared: UpcomingDividend[],
+  taxRatePct = DEFAULT_DIVIDEND_TAX_RATE * 100,
 ): Promise<DividendForecast[]> => {
   const now = Date.now();
   const rates = await fetchRubRates(token);
@@ -1282,7 +1296,7 @@ export const fetchDividendForecast = async (
   const lists = await Promise.all(
     shares.map(async (p) => {
       try {
-        const hist = (await fetchDividends(token, p.figi, now - 3 * YEAR_MS, now)).filter((d) => d.t <= now);
+        const hist = (await fetchDividends(token, p.figi, now - 3 * YEAR_MS, now, taxRatePct)).filter((d) => d.t <= now);
         const last = hist.filter((d) => d.t > now - YEAR_MS);
         const prev = hist.filter((d) => d.t <= now - YEAR_MS && d.t > now - 2 * YEAR_MS);
         const sumLast = last.reduce((acc, d) => acc + d.amount, 0);
