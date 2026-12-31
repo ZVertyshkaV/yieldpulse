@@ -190,10 +190,13 @@ const Root: React.FC = () => {
   // Подложка стекла: контейнерный цвет Material You или сам акцент.
   const glassTint = materialYou?.accentContainer ?? effectiveAccent;
   const glassTarget = useRef<ComponentRef<typeof View> | null>(null);
+  const [, setThemeRevision] = useState(0);
   // Theme application mutates the shared palette used by child screens.
-  // Run it as a layout effect, not as a useMemo calculation with side effects.
+  // Force one synchronous layout re-render so every screen reads the new palette
+  // before paint, without remounting tabs or discarding their local state.
   useLayoutEffect(() => {
     applyTheme(dark, effectiveAccent, TEXT_SCALE[prefs.textSize] ?? 1, glass);
+    setThemeRevision((revision) => revision + 1);
   }, [dark, glass, effectiveAccent, prefs.textSize]);
 
   const requestId = useRef(0);
