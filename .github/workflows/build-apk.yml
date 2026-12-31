@@ -3,6 +3,8 @@ name: Build APK
 on:
   push:
     branches: [main, master, 'redesign/3.0']
+  pull_request:
+    branches: [main, master]
   workflow_dispatch:
 
 jobs:
