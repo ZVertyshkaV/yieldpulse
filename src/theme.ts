@@ -1,5 +1,5 @@
-// True Yieldi 3.0 — Verdant Wealth design system.
-// Глубокий графит с зелёным подтоном, шампань и живые финансовые акценты.
+// True Yieldi 3.0 — dark plum / vivid pink design system.
+// Сохраняем существующую компоновку, меняем только визуальную палитру.
 // Контракт Palette сохранён: бизнес-логика и экраны не зависят от визуальной темы.
 export type Palette = {
   bg: string; card: string; card2: string; line: string; text: string; dim: string;
@@ -17,7 +17,7 @@ export const ACCENTS: Record<string, string> = {
   red: '#ED7180',
   orange: '#EE985A',
   teal: '#4CCDBB',
-  pink: '#E88AB8',
+  pink: '#EE3B98',
   lime: '#B7D96C',
   indigo: '#8795E8',
   cyan: '#6CCEDB',
@@ -47,32 +47,32 @@ const luminance = (hex: string): number => {
 };
 
 export const buildPalette = (dark: boolean, accent: string, glass = false): Palette => {
-  const text = dark ? '#F1F6F2' : '#17231E';
-  const bg = dark ? '#09110F' : '#F4F7F3';
+  const text = dark ? '#F8F2F7' : '#261B25';
+  const bg = dark ? '#130D16' : '#F7F2F6';
   return {
-    bg: glass ? '#08110F' : bg,
+    bg: glass ? '#120B14' : bg,
     card: glass
       ? 'rgba(17,31,26,0.86)'
       : dark ? '#111E19' : '#FFFFFF',
     card2: glass
       ? 'rgba(29,48,40,0.82)'
       : dark ? '#1B2B24' : '#EAF0EA',
-    chartBg: dark ? '#0D1914' : '#EEF3EE',
+    chartBg: dark ? '#1A111C' : '#F1EAF1',
     line: glass
       ? 'rgba(198,220,204,0.17)'
       : dark ? 'rgba(198,220,204,0.10)' : 'rgba(28,52,39,0.12)',
     text,
-    dim: dark ? '#A5B6AA' : '#65766A',
+    dim: dark ? '#BCAEBB' : '#756674',
     green: dark ? '#5AD6A5' : '#16865D',
     red: dark ? '#F07883' : '#C93F50',
     accent,
     onAccent: luminance(accent) > 0.58 ? '#101812' : '#FFFFFF',
     accentSoft: withAlpha(accent, glass ? 0.17 : dark ? 0.13 : 0.10),
-    grey: dark ? '#75877B' : '#87968A',
+    grey: dark ? '#887A87' : '#958995',
   };
 };
 
-export const C: Palette = buildPalette(true, ACCENTS.gold);
+export const C: Palette = buildPalette(true, ACCENTS.pink);
 
 // Диаграммы: контрастная, но не кислотная палитра с различимыми секторами.
 export const PALETTE = [
