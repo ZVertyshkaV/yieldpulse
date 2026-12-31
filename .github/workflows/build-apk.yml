@@ -32,6 +32,9 @@ jobs:
       - name: Install dependencies
         run: npm install --legacy-peer-deps --no-audit --no-fund
 
+      - name: Verify release metadata
+        run: npm run verify:release
+
       - name: TypeScript validation
         run: npm run typecheck
 

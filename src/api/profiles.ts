@@ -62,10 +62,11 @@ export const loadProfileToken = async (id: string): Promise<string> => {
   }
 };
 
-export const removeProfileToken = async (id: string): Promise<void> => {
+export const removeProfileToken = async (id: string): Promise<boolean> => {
   try {
     await SecureStore.deleteItemAsync(tokenKey(id), { keychainService: tokenKey(id) });
+    return true;
   } catch {
-    // нечего удалять
+    return false;
   }
 };

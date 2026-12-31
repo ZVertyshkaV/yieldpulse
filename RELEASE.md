@@ -1,10 +1,13 @@
 # True Yieldi — чек-лист релиза
 
+Текущая подготовленная версия ветки `redesign/3.0`: **3.0.1**, Android `versionCode: 40`. Перед публикацией проверьте, что все метаданные совпадают и сборка Actions прошла.
+
 ## Перед релизом
 - [ ] `npm run typecheck` — нет ошибок TS
 - [ ] `npm run lint` — нет предупреждений
 - [ ] `app.json` — версия и versionCode; `package.json` / `package-lock.json` — та же версия (в `App.tsx` APP_VERSION больше нет, он берётся из `expoConfig`)
 - [ ] `changelog.json` — запись для новой версии с заголовком `title` и массивом `items`
+- [ ] `npm run verify:release` — app/package/lock/changelog версии синхронизированы
 - [ ] `npm run verify:16kb` — все `.so` выровнены на 16 КБ (Android 15)
 - [ ] Токен Т-Инвестиций работает (проверка в настройках)
 - [ ] APK устанавливается на чистое устройство
@@ -13,6 +16,8 @@
 ```bash
 # Обновить версию:
 # app.json: version + android.versionCode
+# package.json / package-lock.json: та же версия
+# changelog.json: release notes
 # package.json / package-lock.json: version
 # changelog.json: добавить запись в начало entries[]
 # App.tsx не трогать — APP_VERSION берётся из expoConfig

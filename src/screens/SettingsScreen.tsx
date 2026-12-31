@@ -242,6 +242,16 @@ export const SettingsScreen: React.FC<Props> = ({
   const [dlg, setDlg] = useState<DialogState>(null);
   const [legal, setLegal] = useState<'privacy' | 'terms' | null>(null);
 
+  const openExternal = useCallback((url: string, title = 'Не удалось открыть ссылку') => {
+    void Linking.openURL(url).catch((error: unknown) => {
+      setDlg({
+        title,
+        message: error instanceof Error ? error.message : 'На устройстве нет подходящего приложения для этой ссылки.',
+        buttons: [{ text: 'Закрыть' }],
+      });
+    });
+  }, []);
+
   // Состояние обновления через GitHub Releases
   const [latest, setLatest] = useState<LatestRelease | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
@@ -296,14 +306,14 @@ export const SettingsScreen: React.FC<Props> = ({
               setDlg({
                 title: 'Не удалось открыть браузер',
                 message: e instanceof Error ? e.message : 'Попробуйте позже',
-                buttons: [{ text: 'Закрыть' }, { text: 'Открыть ссылку', onPress: () => void Linking.openURL(APK_URL) }],
+                buttons: [{ text: 'Закрыть' }, { text: 'Открыть ссылку', onPress: () => openExternal(APK_URL, 'Не удалось открыть страницу APK') }],
               });
             });
           },
         },
       ],
     });
-  }, [latest, runCheck]);
+  }, [latest, runCheck, openExternal]);
 
   // RuStore: карточка приложения в магазине — там обновление ставит магазин
   const onRuStorePress = useCallback(() => {
@@ -314,11 +324,11 @@ export const SettingsScreen: React.FC<Props> = ({
         message: 'Скорее всего магазин не установлен. Скачайте его с rustore.ru и попробуйте снова.',
         buttons: [
           { text: 'Закрыть' },
-          { text: 'Сайт RuStore', onPress: () => void Linking.openURL('https://www.rustore.ru/') },
+          { text: 'Сайт RuStore', onPress: () => openExternal('https://www.rustore.ru/', 'Не удалось открыть RuStore') },
         ],
       });
     });
-  }, []);
+  }, [openExternal]);
 
   useEffect(() => setDraft(token), [token]);
 
@@ -340,11 +350,17 @@ export const SettingsScreen: React.FC<Props> = ({
     });
 
   const handleCheck = async () => {
-    if (!trimmed) return;
+    if (!trimmed || checking) return;
     setChecking(true);
     try {
       const r = await onCheck(trimmed);
       setDlg({ title: r.title, message: r.message, buttons: [{ text: 'Понятно' }] });
+    } catch (error) {
+      setDlg({
+        title: 'Не удалось проверить токен',
+        message: error instanceof Error ? error.message : 'Проверьте соединение и повторите попытку.',
+        buttons: [{ text: 'Закрыть' }],
+      });
     } finally {
       setChecking(false);
     }
@@ -763,10 +779,10 @@ ${DONATE_CARD}
         <MotionPressable style={[s.btn, s.btnGhost]} onPress={() => setDlg({ title: 'Как выпустить токен', message: TOKEN_HELP, buttons: [{ text: 'Понятно' }] })}>
           <Text style={s.btnGhostText}>Как выпустить токен Т-Инвестиций</Text>
         </MotionPressable>
-        <MotionPressable style={[s.btn, s.btnGhost]} onPress={() => void Linking.openURL(INVEST_URL)}>
+        <MotionPressable style={[s.btn, s.btnGhost]} onPress={() => openExternal(INVEST_URL, 'Не удалось открыть Т-Инвестиции')}>
           <Text style={s.btnGhostText}>Открыть Т-Инвестиции</Text>
         </MotionPressable>
-        <MotionPressable style={[s.btn, s.btnGhost]} onPress={() => void Linking.openURL(INVEST_PROFILE_URL)}>
+        <MotionPressable style={[s.btn, s.btnGhost]} onPress={() => openExternal(INVEST_PROFILE_URL, 'Не удалось открыть профиль разработчика')}>
           <Text style={s.btnGhostText}>Профиль разработчика в Т-Инвестициях</Text>
         </MotionPressable>
         <MotionPressable style={[s.btn, s.btnGhost]} onPress={handleDonate}>
@@ -815,7 +831,7 @@ ${DONATE_CARD}
         <MotionPressable style={[s.btn, s.btnGhost]} onPress={() => setLegal('terms')}>
           <Text style={s.btnGhostText}>{TERMS_TITLE}</Text>
         </MotionPressable>
-        <MotionPressable style={[s.btn, s.btnGhost]} onPress={() => void Linking.openURL(`mailto:${SUPPORT_EMAIL}`)}>
+        <MotionPressable style={[s.btn, s.btnGhost]} onPress={() => openExternal(`mailto:${SUPPORT_EMAIL}`, 'Не удалось открыть почту')}>
           <Text style={s.btnGhostText}>Связаться с разработчиком</Text>
         </MotionPressable>
       </View>

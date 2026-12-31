@@ -1,6 +1,6 @@
 {
   "name": "yieldpulse",
-  "version": "2.1.1",
+  "version": "3.0.1",
   "private": true,
   "main": "index.ts",
   "scripts": {
@@ -10,7 +10,8 @@
     "apk": "cd android && ./gradlew assembleRelease --no-daemon",
     "typecheck": "tsc --noEmit",
     "verify:16kb": "powershell -ExecutionPolicy Bypass -File scripts/verify-16kb.ps1",
-    "lint": "eslint src --max-warnings 0"
+    "lint": "eslint src --max-warnings 0",
+    "verify:release": "node scripts/verify-release-metadata.js"
   },
   "dependencies": {
     "@noble/ciphers": "^2.5.0",

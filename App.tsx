@@ -522,23 +522,52 @@ const Root: React.FC = () => {
       const clean = value.trim();
       setBusy(true);
       try {
-        // Сначала проверяем токен: неверный не сохраняем и не переключаем на «Позиции»
         const check = await checkToken(clean);
         if (check.accounts === 0 || !check.account) {
           throw new ApiError('Токен принят, но не найден брокерский счёт для загрузки портфеля');
         }
-        // Портфель = счёт. Сохраняем токен профиля до смены состояния,
-        // чтобы при ошибке SecureStore не осталось ложного «сохранено».
+
         const profileId = activeProfileId || 'main';
+        const [previousProfileToken, previousGlobalToken] = await Promise.all([
+          loadProfileToken(profileId),
+          loadToken(),
+        ]);
         const list = profiles.some((p) => p.id === profileId)
           ? profiles.map((p) => (p.id === profileId ? { ...p, name: p.name || 'Основной', accountId: check.account!.id } : p))
           : [...profiles, { id: profileId, name: 'Основной', accountId: check.account.id }];
-        await saveProfileToken(profileId, clean);
-        await saveToken(clean);
-        await saveProfiles(list);
-        await saveActiveId(profileId);
-        // A newly saved token may point to a different account. Invalidate all
-        // old requests and snapshots before showing data from the new credential.
+
+        try {
+          await saveProfileToken(profileId, clean);
+          await saveToken(clean);
+          await saveProfiles(list);
+          await saveActiveId(profileId);
+        } catch (writeError) {
+          const rollbackErrors: string[] = [];
+          try {
+            if (previousProfileToken) await saveProfileToken(profileId, previousProfileToken);
+            else if (!(await removeProfileToken(profileId))) throw new Error('profile-token');
+          } catch {
+            rollbackErrors.push('токен портфеля');
+          }
+          try {
+            if (previousGlobalToken) await saveToken(previousGlobalToken);
+            else await removeToken();
+          } catch {
+            rollbackErrors.push('общий токен');
+          }
+          try {
+            await saveProfiles(profiles);
+            await saveActiveId(activeProfileId || '');
+          } catch {
+            rollbackErrors.push('список портфелей');
+          }
+          const detail = writeError instanceof Error ? writeError.message : String(writeError);
+          if (rollbackErrors.length > 0) {
+            throw new Error('Запись не удалась (' + detail + '). Не удалось восстановить: ' + rollbackErrors.join(', ') + '.');
+          }
+          throw writeError;
+        }
+
         requestId.current++;
         lastFetch.current = null;
         await removeSnapshot();
@@ -562,7 +591,7 @@ const Root: React.FC = () => {
         await load(clean, { force: true, accountId: check.account.id });
         setTab('portfolio');
       } catch (e) {
-        setError(`Токен не сохранился: ${describeError(e)}`);
+        setError('Токен не сохранился: ' + describeError(e));
       } finally {
         setBusy(false);
       }
@@ -784,13 +813,12 @@ const Root: React.FC = () => {
   const onClear = useCallback(async () => {
     ++profileSwitchRef.current;
     requestId.current++;
-    const cleanupFailures: string[] = [];
-    await Promise.all([
-      removeToken().catch(() => cleanupFailures.push('global-token')),
-      removeProfileToken(activeProfileId || 'main').catch(() => cleanupFailures.push('profile-token')),
-      wipeVault().catch(() => cleanupFailures.push('vault')),
-      removeSnapshot().catch(() => cleanupFailures.push('snapshot')),
+    const [globalOk, profileOk, vaultOk] = await Promise.all([
+      removeToken().then(() => true).catch(() => false),
+      removeProfileToken(activeProfileId || 'main'),
+      wipeVault().then(() => true).catch(() => false),
     ]);
+    await removeSnapshot();
     requestId.current++;
     lastFetch.current = null;
     setFromCache(false);
@@ -801,8 +829,8 @@ const Root: React.FC = () => {
     setData(getMockPortfolio());
     setDemo(true);
     setError(
-      cleanupFailures.length > 0
-        ? 'Не удалось полностью очистить защищённое хранилище. Перезапустите приложение и повторите очистку.'
+      !globalOk || !profileOk || !vaultOk
+        ? 'Не удалось удалить все копии токена или кода из защищённого хранилища. Проверьте устройство перед повторным подключением.'
         : null,
     );
     setUpdatedAt(null);
@@ -891,13 +919,12 @@ const Root: React.FC = () => {
   const onForgotPin = useCallback(async () => {
     ++profileSwitchRef.current;
     requestId.current++;
-    const cleanupFailures: string[] = [];
-    await Promise.all([
-      wipeVault().catch(() => cleanupFailures.push('vault')),
-      removeToken().catch(() => cleanupFailures.push('global-token')),
-      removeProfileToken(activeProfileId || 'main').catch(() => cleanupFailures.push('profile-token')),
-      removeSnapshot().catch(() => cleanupFailures.push('snapshot')),
+    const [vaultOk, globalOk, profileOk] = await Promise.all([
+      wipeVault().then(() => true).catch(() => false),
+      removeToken().then(() => true).catch(() => false),
+      removeProfileToken(activeProfileId || 'main'),
     ]);
+    await removeSnapshot();
     tokenRef.current = '';
     lockSession();
     setLocked(false);
@@ -912,8 +939,8 @@ const Root: React.FC = () => {
     setUpcoming(null);
     setForecast(null);
     updatePrefsRef.current?.({ onboarded: false, lockEnabled: false, biometricEnabled: false });
-    if (cleanupFailures.length > 0) {
-      setError('Не удалось полностью удалить старый код или токен. Проверьте защищённое хранилище перед повторным подключением.');
+    if (!vaultOk || !globalOk || !profileOk) {
+      setError('Не удалось удалить все записи защищённого хранилища. Старый токен мог сохраниться на устройстве.');
     }
   }, [activeProfileId]);
 
@@ -956,7 +983,7 @@ const Root: React.FC = () => {
             await sealToken(r.token, r.pin);
           } else {
             // Access-code protection is opt-in. The token remains in Android SecureStore.
-            await wipeVault().catch(() => undefined);
+            await wipeVault();
           }
           await saveProfileToken(profileId, r.token);
           await saveToken(r.token);
@@ -978,10 +1005,15 @@ const Root: React.FC = () => {
         setDemo(false);
       } else {
         // Demo is a complete no-token path: no PIN, no network request and no stale snapshot.
-        await wipeVault().catch(() => undefined);
-        await removeToken().catch(() => undefined);
-        await removeProfileToken(profileId).catch(() => undefined);
-        await removeSnapshot().catch(() => undefined);
+        const [vaultOk, globalOk, profileOk] = await Promise.all([
+          wipeVault().then(() => true).catch(() => false),
+          removeToken().then(() => true).catch(() => false),
+          removeProfileToken(profileId),
+        ]);
+        if (!vaultOk || !globalOk || !profileOk) {
+          throw new Error('Не удалось очистить старый токен или код доступа. Повторите попытку или проверьте хранилище Android.');
+        }
+        await removeSnapshot();
         tokenRef.current = '';
         setToken('');
         setData(getMockPortfolio());
