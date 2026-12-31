@@ -1,6 +1,6 @@
 
 // Корневой файл приложения: состояние, загрузка, настройки, вкладки
-import React, { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import {
   ActivityIndicator,
   AppState,
@@ -158,7 +158,9 @@ const Root: React.FC = () => {
   // Подложка стекла: контейнерный цвет Material You или сам акцент.
   const glassTint = materialYou?.accentContainer ?? effectiveAccent;
   const glassTarget = useRef<ComponentRef<typeof View> | null>(null);
-  useMemo(() => {
+  // Theme application mutates the shared palette used by child screens.
+  // Run it as a layout effect, not as a useMemo calculation with side effects.
+  useLayoutEffect(() => {
     applyTheme(dark, effectiveAccent, TEXT_SCALE[prefs.textSize] ?? 1, glass);
   }, [dark, glass, effectiveAccent, prefs.textSize]);
 
