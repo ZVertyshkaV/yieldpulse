@@ -45,7 +45,7 @@ const ensureChannel = async (): Promise<void> => {
       name: 'Выплаты',
       importance: Notifications.AndroidImportance.DEFAULT,
       vibrationPattern: [0, 200, 100, 200],
-      lightColor: '#E8B44C',
+      lightColor: '#E8C77A',
     });
     channelReady = true;
   } catch {

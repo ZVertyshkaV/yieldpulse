@@ -2,6 +2,7 @@
 // Активный портфель определяет, какой счёт показывается в приложении.
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
+import { profileTokenStorageKey } from './secure-store-key';
 
 export interface PortfolioProfile {
   id: string;
@@ -11,10 +12,6 @@ export interface PortfolioProfile {
 
 const LIST_KEY = 'profiles-v1';
 const ACTIVE_KEY = 'profiles-active-v1';
-const TOKEN_PREFIX = 'profile-token:';
-
-const tokenKey = (id: string): string => `${TOKEN_PREFIX}${id}`;
-
 export const loadProfiles = async (): Promise<PortfolioProfile[]> => {
   try {
     const raw = await AsyncStorage.getItem(LIST_KEY);
@@ -51,21 +48,27 @@ export const saveActiveId = async (id: string): Promise<void> => {
 
 // Токен конкретного портфеля — в защищённом хранилище
 export const saveProfileToken = async (id: string, token: string): Promise<void> => {
-  await SecureStore.setItemAsync(tokenKey(id), token.trim(), { keychainService: tokenKey(id) });
+  const key = profileTokenStorageKey(id);
+  const cleanToken = token.trim();
+  if (!cleanToken) throw new Error('Токен пустой');
+  await SecureStore.setItemAsync(key, cleanToken, { keychainService: key });
 };
 
 export const loadProfileToken = async (id: string): Promise<string> => {
   try {
-    return (await SecureStore.getItemAsync(tokenKey(id), { keychainService: tokenKey(id) })) ?? '';
+    const key = profileTokenStorageKey(id);
+    return (await SecureStore.getItemAsync(key, { keychainService: key })) ?? '';
   } catch {
     return '';
   }
 };
 
-export const removeProfileToken = async (id: string): Promise<void> => {
+export const removeProfileToken = async (id: string): Promise<boolean> => {
   try {
-    await SecureStore.deleteItemAsync(tokenKey(id), { keychainService: tokenKey(id) });
+    const key = profileTokenStorageKey(id);
+    await SecureStore.deleteItemAsync(key, { keychainService: key });
+    return true;
   } catch {
-    // нечего удалять
+    return false;
   }
 };

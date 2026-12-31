@@ -1,8 +1,9 @@
 
 // Экран «Позиции»: стоимость, график, список бумаг и криптовалюты
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Pressable,
+  Animated,
+  Easing,
   RefreshControl,
   ScrollView,
   Text,
@@ -10,7 +11,9 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
+import { MotionPressable, ScreenTransition, useReducedMotion } from '../components/Motion';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { LiquidGlass } from '../components/glass/LiquidGlass';
 
 import { PERIOD_LIST, type ChartPeriod, type HistoryResult, type Portfolio, type Position, periodLabel, type Prefs } from '../types';
 import { C } from '../theme';
@@ -45,6 +48,27 @@ const PositionRow: React.FC<{
   viewCurrency?: string;
 }> = ({ item, share, currency, hidden, convert, viewCurrency }) => {
   const up = item.yieldProfit >= 0;
+  const reduceMotion = useReducedMotion();
+  const sharePct = Math.min(Math.max(share * 100, 2), 100);
+  const shareProgress = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (reduceMotion) {
+      shareProgress.setValue(sharePct);
+      return;
+    }
+    const animation = Animated.timing(shareProgress, {
+      toValue: sharePct,
+      duration: 420,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: false,
+    });
+    animation.start();
+    return () => animation.stop();
+  }, [reduceMotion, sharePct, shareProgress]);
+  const animatedShareWidth = shareProgress.interpolate({
+    inputRange: [0, 100],
+    outputRange: ['0%', '100%'],
+  });
   const digits = item.quantity % 1 === 0 ? 0 : 2;
   const cur = item.currency || currency;
   const out = viewCurrency || currency;
@@ -87,11 +111,11 @@ const PositionRow: React.FC<{
 
       {/* Доля позиции — тонкая полоска на всю ширину строки */}
       <View style={s.shareTrack}>
-        <View
+        <Animated.View
           style={[
             s.shareFill,
             {
-              width: `${Math.min(Math.max(share * 100, 2), 100)}%`,
+              width: animatedShareWidth,
               backgroundColor: up ? C.green : C.red,
             },
           ]}
@@ -154,7 +178,7 @@ export const PortfolioScreen: React.FC<Props> = ({
 }) => {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const chartWidth = Math.max(width - 64, 100);
+  const chartWidth = Math.max(width - 74, 100);
   const [chartMode, setChartMode] = useState<'line' | 'candles'>('line');
   const [selected, setSelected] = useState<Position | null>(null);
 
@@ -246,16 +270,18 @@ export const PortfolioScreen: React.FC<Props> = ({
 
   if (selected && selectedLive) {
     return (
-      <PositionDetail
-        token={token}
-        accountId={data.accountId}
-        position={selectedLive}
-        demo={demo}
-        currency={data.currency}
-        hidden={prefs.hideBalances}
-        taxRate={prefs.taxRate}
-        onBack={() => setSelected(null)}
-      />
+      <ScreenTransition key={`${selectedLive.figi}-${selectedLive.currency}`}>
+        <PositionDetail
+          token={token}
+          accountId={data.accountId}
+          position={selectedLive}
+          demo={demo}
+          currency={data.currency}
+          hidden={prefs.hideBalances}
+          taxRate={prefs.taxRate}
+          onBack={() => setSelected(null)}
+        />
+      </ScreenTransition>
     );
   }
 
@@ -282,67 +308,79 @@ export const PortfolioScreen: React.FC<Props> = ({
           <Text style={s.demoText}>Нет сети · показан последний сохранённый портфель</Text>
         </View>
       )}
-      <Text style={s.label}>Стоимость портфеля</Text>
-      <Pressable onPress={cycleCurrency} accessibilityRole="button" accessibilityLabel="Сменить валюту стоимости">
-        <Text
-          style={s.bigValue}
-          numberOfLines={1}
-          adjustsFontSizeToFit
-          minimumFontScale={0.6}
-          accessibilityRole="text"
-        >
+      <LiquidGlass
+        intensity={0.38}
+        borderRadius={26}
+        blurAmount={32}
+        style={{ borderRadius: 26, paddingHorizontal: 19, paddingTop: 18, paddingBottom: 16, marginBottom: 16, borderWidth: 1, borderColor: C.line }}
+      >
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
+          <Text style={s.label}>Стоимость портфеля</Text>
+          <View style={{ backgroundColor: C.accentSoft, borderRadius: 20, paddingHorizontal: 10, paddingVertical: 5 }}>
+            <Text style={{ color: C.accent, fontSize: 11, fontWeight: '700' }}>{CURRENCY_SIGN[viewCurrency]} · ПОРТФЕЛЬ</Text>
+          </View>
+        </View>
+        <MotionPressable onPress={cycleCurrency} accessibilityRole="button" accessibilityLabel="Сменить валюту стоимости">
+          <Text
+            style={s.bigValue}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.6}
+            accessibilityRole="text"
+          >
+            {prefs.hideBalances
+              ? '•••••'
+              : (() => {
+                  const v = inView(data.totalValue);
+                  // Курс ещё не пришёл — показываем рубли, чтобы не было прочерка
+                  if (v === null) return money(data.totalValue, 2, 'RUB');
+                  return money(v, 2, viewCurrency);
+                })()}
+          </Text>
+        </MotionPressable>
+        <Text style={[s.hint, { marginTop: 5 }]}>
           {prefs.hideBalances
-            ? '•••••'
-            : (() => {
-                const v = inView(data.totalValue);
-                // Курс ещё не пришёл — показываем рубли, чтобы не было прочерка
-                if (v === null) return money(data.totalValue, 2, 'RUB');
-                return money(v, 2, viewCurrency);
-              })()}
+            ? 'Нажмите на сумму, чтобы сменить валюту'
+            : inView(data.totalValue) === null
+              ? 'Курс не получен — показываем в рублях'
+              : `Валюта: ${CURRENCY_SIGN[viewCurrency]} · нажмите на сумму, чтобы сменить`}
         </Text>
-      </Pressable>
-      <Text style={s.hint}>
-        {prefs.hideBalances
-          ? 'Нажмите на сумму, чтобы сменить валюту'
-          : inView(data.totalValue) === null
-            ? 'Курс не получен — показываем в рублях'
-            : `Валюта: ${CURRENCY_SIGN[viewCurrency]} · нажмите на сумму, чтобы сменить`}
-      </Text>
 
-      <View style={s.heroRow}>
-        <Pill value={data.yieldPercent} />
-        <Text style={[s.heroProfit, { color: up ? C.green : C.red }]} numberOfLines={1}>
-          {up ? '+' : ''}
-          {prefs.hideBalances
-            ? '•••••'
-            : (() => {
-                const v = inView(data.totalYield);
-                if (v === null) return money(data.totalYield, 2, 'RUB');
-                return money(v, 2, viewCurrency);
-              })()}{' '}
-          · всего, с покупки
-        </Text>
-      </View>
+        <View style={[s.heroRow, { marginBottom: 0 }]}>
+          <Pill value={data.yieldPercent} />
+          <Text style={[s.heroProfit, { color: up ? C.green : C.red }]} numberOfLines={1}>
+            {up ? '+' : ''}
+            {prefs.hideBalances
+              ? '•••••'
+              : (() => {
+                  const v = inView(data.totalYield);
+                  if (v === null) return money(data.totalYield, 2, 'RUB');
+                  return money(v, 2, viewCurrency);
+                })()}{' '}
+            · всего, с покупки
+          </Text>
+        </View>
+      </LiquidGlass>
 
-      <View style={s.chartCard}>
+      <LiquidGlass intensity={0.34} borderRadius={26} blurAmount={30} style={s.chartCard}>
         <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 6, gap: 8 }}>
           <Text style={{ flex: 1, color: C.dim, fontSize: 12 }}>График</Text>
-          <Pressable
+          <MotionPressable
             onPress={() => setChartMode('line')}
             style={[s.periodEq, chartMode === 'line' && s.periodBtnActive, { paddingHorizontal: 10 }]}
             accessibilityRole="button"
             accessibilityLabel="График линией"
           >
             <Text style={[s.periodText, chartMode === 'line' && s.periodTextActive]} numberOfLines={1}>Линия</Text>
-          </Pressable>
-          <Pressable
+          </MotionPressable>
+          <MotionPressable
             onPress={() => setChartMode('candles')}
             style={[s.periodEq, chartMode === 'candles' && s.periodBtnActive, { paddingHorizontal: 10 }]}
             accessibilityRole="button"
             accessibilityLabel="График свечами"
           >
             <Text style={[s.periodText, chartMode === 'candles' && s.periodTextActive]} numberOfLines={1}>Свечи</Text>
-          </Pressable>
+          </MotionPressable>
         </View>
         {demo ? (
           <Text style={s.emptyHint}>График появится после подключения токена</Text>
@@ -379,7 +417,7 @@ export const PortfolioScreen: React.FC<Props> = ({
         </View>
         <View style={s.periodRowEq}>
           {PERIODS.map((p) => (
-            <Pressable
+            <MotionPressable
               key={p}
               onPress={() => onPeriodChange(p)}
               style={[s.periodEq, period === p && s.periodBtnActive]}
@@ -387,10 +425,10 @@ export const PortfolioScreen: React.FC<Props> = ({
               accessibilityLabel={`Период: ${periodLabel(p)}`}
             >
               <Text style={[s.periodText, period === p && s.periodTextActive]} numberOfLines={1} adjustsFontSizeToFit>{periodLabel(p)}</Text>
-            </Pressable>
+            </MotionPressable>
           ))}
         </View>
-      </View>
+      </LiquidGlass>
 
       <View style={s.sectionHead}>
         <Text style={s.sectionTitle}>Позиции</Text>
@@ -421,13 +459,13 @@ export const PortfolioScreen: React.FC<Props> = ({
             ['loss', 'В минусе'],
           ] as const
         ).map(([key, label]) => (
-          <Pressable
+          <MotionPressable
             key={key}
             onPress={() => onPrefs({ profitFilter: key })}
             style={[s.chipBtn, prefs.profitFilter === key && s.chipBtnActive]}
           >
             <Text style={[s.chipText, prefs.profitFilter === key && s.chipTextActive]}>{label}</Text>
-          </Pressable>
+          </MotionPressable>
         ))}
       </View>
 
@@ -440,13 +478,14 @@ export const PortfolioScreen: React.FC<Props> = ({
 
       {!needsLoad &&
         visible.map((p) => (
-          <Pressable
+          <MotionPressable
             key={`${p.figi}-${p.currency}`}
-            style={s.card}
+            style={{ marginBottom: 12 }}
             onPress={() => setSelected(p)}
             accessibilityRole="button"
             accessibilityLabel={`Открыть ${p.name}`}
           >
+            <LiquidGlass intensity={0.24} borderRadius={20} blurAmount={24} style={[s.card, { marginBottom: 0 }]}>
             <PositionRow
               item={p}
               share={accountedValue > 0 && !p.fxMissing ? p.totalValue / accountedValue : 0}
@@ -455,7 +494,8 @@ export const PortfolioScreen: React.FC<Props> = ({
               convert={inView}
               viewCurrency={viewCurrency}
             />
-          </Pressable>
+            </LiquidGlass>
+          </MotionPressable>
         ))}
 
       {!needsLoad && visible.length === 0 && (
@@ -469,9 +509,9 @@ export const PortfolioScreen: React.FC<Props> = ({
               : 'Купите бумагу, проверьте фильтры в настройках или токен'}
           </Text>
           {!demo && (
-            <Pressable style={[s.btn, s.btnGhost, s.emptyBtn]} onPress={onReconnect}>
+            <MotionPressable style={[s.btn, s.btnGhost, s.emptyBtn]} onPress={onReconnect}>
               <Text style={s.btnGhostText}>Переподключиться</Text>
-            </Pressable>
+            </MotionPressable>
           )}
         </View>
       )}

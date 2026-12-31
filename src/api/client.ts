@@ -119,10 +119,24 @@ const toApiError = (e: unknown): ApiError => {
 // An absolute URL is mandatory: axios would join a relative path with a "/",
 // whereas T-Invest requires a dot between the package and the service name.
 //
-// Retry the request on network failures and 5xx errors (except 401/403/404):
-// up to 3 attempts with pauses of 400 → 900 → 2000 ms. This smooths over brief
-// mobile network drops and occasional 500s from the broker.
-const RETRY_DELAYS = [400, 900, 2000];
+// Retry read-only API calls on transient network failures, 429 and 5xx errors.
+// Four attempts total. Transient errors use short backoff; HTTP 429 honors Retry-After.
+// Authentication and not-found errors are never retried.
+const RETRY_DELAYS = [500, 1500, 3500];
+
+const retryDelay = (raw: unknown, attempt: number): number => {
+  if (axios.isAxiosError(raw) && raw.response?.status === 429) {
+    const header = raw.response.headers?.['retry-after'];
+    const retryAfter = Array.isArray(header) ? header[0] : header;
+    const seconds = typeof retryAfter === 'number' ? retryAfter : Number(retryAfter);
+    const dateDelay = typeof retryAfter === 'string' && !Number.isFinite(seconds)
+      ? Date.parse(retryAfter) - Date.now()
+      : 0;
+    const requested = Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : dateDelay;
+    return Math.max(1000, Math.min(Number.isFinite(requested) && requested > 0 ? requested : 5000, 60_000));
+  }
+  return RETRY_DELAYS[attempt] ?? RETRY_DELAYS[RETRY_DELAYS.length - 1];
+};
 
 const shouldRetry = (e: unknown): boolean => {
   if (e instanceof ApiError) {
@@ -161,7 +175,7 @@ const post = async <T>(
       lastError = raw;
       const err = toApiError(raw);
       if (attempt === RETRY_DELAYS.length || !shouldRetry(err)) throw err;
-      await wait(RETRY_DELAYS[attempt]);
+      await wait(retryDelay(raw, attempt));
     }
   }
   throw toApiError(lastError);
@@ -357,8 +371,11 @@ const FX_PAIRS: Array<{ code: string; ticker: string }> = [
 const FX_TTL_MS = 10 * 60 * 1000;
 let fxCache: { at: number; rates: Record<string, number> } | null = null;
 
-export const fetchRubRates = async (token: string): Promise<Record<string, number>> => {
-  if (fxCache && Date.now() - fxCache.at < FX_TTL_MS) return fxCache.rates;
+let fxPartialCache: { at: number; rates: Record<string, number> } | null = null;
+let fxInFlight: Promise<Record<string, number>> | null = null;
+const FX_PARTIAL_TTL_MS = 60_000;
+
+const fetchRubRatesOnce = async (token: string): Promise<Record<string, number>> => {
   const rates: Record<string, number> = { RUB: 1 };
 
   // Фолбэк на ЦБ РФ: не у всех токенов есть доступ к FindInstrument, а курс
@@ -369,31 +386,41 @@ export const fetchRubRates = async (token: string): Promise<Record<string, numbe
     // проверка «больше одного курса» пропускала фолбэк, когда приходил только USD,
     // и EUR/CNY-позиции помечались как «курс неизвестен» на все 10 минут кэша
     if (FX_PAIRS.every((p) => rates[p.code])) return;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 8000);
     try {
-      const res = await fetch('https://www.cbr-xml-daily.ru/daily_json.js');
+      const res = await fetch('https://www.cbr-xml-daily.ru/daily_json.js', { signal: controller.signal });
+      if (!res.ok) return;
       const json = (await res.json()) as { Valute?: Record<string, { Value?: number; Nominal?: number }> };
       for (const code of ['USD', 'EUR', 'CNY']) {
         const v = json.Valute?.[code];
-        if (!v || !v.Value || !v.Nominal) continue;
-        const perUnit = v.Value / v.Nominal;
-        if (perUnit > 0) rates[code] = perUnit;
+        if (!v || !Number.isFinite(v.Value) || !Number.isFinite(v.Nominal) || !v.Nominal || v.Value! <= 0) continue;
+        const perUnit = v.Value! / v.Nominal;
+        if (Number.isFinite(perUnit) && perUnit > 0) rates[code] = perUnit;
       }
     } catch {
-      // сети нет — считаем только в рублях
+      // Сеть недоступна или запрос прерван по таймауту — остаёмся на доступных курсах.
+    } finally {
+      clearTimeout(timeout);
     }
   };
 
   try {
     const found = await Promise.all(
       FX_PAIRS.map(async (pair) => {
-        const data = await post<{ instruments?: Array<{ figi?: string; ticker?: string }> }>(
-          'InstrumentsService',
-          'FindInstrument',
-          token,
-          { query: pair.ticker, instrumentKind: 'INSTRUMENT_TYPE_CURRENCY', apiTradeOnly: false },
-        );
-        const hit = (data.instruments ?? []).find((i) => i.ticker === pair.ticker && i.figi);
-        return { code: pair.code, figi: hit?.figi ?? '' };
+        try {
+          const data = await post<{ instruments?: Array<{ figi?: string; ticker?: string }> }>(
+            'InstrumentsService',
+            'FindInstrument',
+            token,
+            { query: pair.ticker, instrumentKind: 'INSTRUMENT_TYPE_CURRENCY', apiTradeOnly: false },
+          );
+          const hit = (data.instruments ?? []).find((i) => i.ticker === pair.ticker && i.figi);
+          return { code: pair.code, figi: hit?.figi ?? '' };
+        } catch {
+          // A missing entitlement or instrument for one pair must not discard the other FX pairs.
+          return { code: pair.code, figi: '' };
+        }
       }),
     );
     const figis = found.map((f) => f.figi).filter(Boolean);
@@ -416,8 +443,30 @@ export const fetchRubRates = async (token: string): Promise<Record<string, numbe
   await cbrFallback();
   // В кэш — только полный набор курсов. Неполный держим в памяти на один запрос:
   // иначе EUR/CNY-позиции «теряли» стоимость на все 10 минут
-  if (FX_PAIRS.every((p) => rates[p.code])) fxCache = { at: Date.now(), rates };
+  if (FX_PAIRS.every((p) => rates[p.code])) {
+    fxCache = { at: Date.now(), rates };
+    fxPartialCache = null;
+  } else {
+    // Partial results are better than no rates, but retry them periodically
+    // instead of repeating three instrument lookups for every screen.
+    fxPartialCache = { at: Date.now(), rates };
+  }
   return rates;
+};
+
+export const fetchRubRates = async (token: string): Promise<Record<string, number>> => {
+  const now = Date.now();
+  if (fxCache && now - fxCache.at < FX_TTL_MS) return fxCache.rates;
+  if (fxPartialCache && now - fxPartialCache.at < FX_PARTIAL_TTL_MS) return fxPartialCache.rates;
+  if (fxInFlight) return fxInFlight;
+
+  const request = fetchRubRatesOnce(token);
+  fxInFlight = request;
+  try {
+    return await request;
+  } finally {
+    if (fxInFlight === request) fxInFlight = null;
+  }
 };
 
 const buildPosition = (
@@ -511,9 +560,11 @@ export const fetchPortfolio = async (
 ): Promise<Portfolio> => {
   const accounts = await fetchAccounts(token);
   const account = accountId ? accounts.find((a) => a.id === accountId) ?? null : pickAccount(accounts);
-  if (!accountId && !account) throw new ApiError('Нет активных брокерских счетов');
-  const acc = account ?? { id: accountId as string };
-  if (!acc.id) throw new ApiError('Не удалось определить счёт');
+  if (accountId && !account) {
+    throw new ApiError('Сохранённый брокерский счёт не найден или больше недоступен. Проверьте портфель и выберите действующий токен.');
+  }
+  if (!account) throw new ApiError('Нет активных брокерских счетов');
+  const acc = account;
 
   const data = await post<PortfolioResponse>(
     'OperationsService',
@@ -534,7 +585,16 @@ export const fetchPortfolio = async (
 
   const positions: Position[] = [];
   const byKey = new Map<string, Position>();
-  const rates = await fetchRubRates(token);
+  // Most Russian portfolios contain only RUB instruments. Avoid an FX round-trip
+  // (three instrument lookups plus market prices) when no position needs it.
+  const needsFx = rawPositions.some((position, index) => {
+    const currency =
+      normalizeCurrency(posCurrency(position)) ||
+      normalizeCurrency(infos[index]?.currency) ||
+      'RUB';
+    return currency !== 'RUB';
+  });
+  const rates = needsFx ? await fetchRubRates(token) : { RUB: 1 };
 
   rawPositions.forEach((p, i) => {
     const pos = buildPosition(p, infos[i], rates);
@@ -611,6 +671,7 @@ const SECURITY_PLUS = new Set(['BUY', 'BUY_CARD', 'INPUT_SECURITIES']);
 const SECURITY_MINUS = new Set(['SELL', 'SELL_CARD', 'OUTPUT_SECURITIES']);
 
 interface RawOperation {
+  id?: string;
   figi?: string;
   operationType?: string;
   state?: string;
@@ -669,8 +730,26 @@ const fetchOperationsChunked = async (
   to: number,
 ): Promise<RawOperation[]> => {
   const out: RawOperation[] = [];
+  const seen = new Set<string>();
   for (let a = from; a < to; a += CHUNK_MS) {
-    out.push(...(await fetchOperations(token, accountId, a, Math.min(a + CHUNK_MS, to))));
+    const chunk = await fetchOperations(token, accountId, a, Math.min(a + CHUNK_MS, to));
+    for (const operation of chunk) {
+      // The API may include the shared end/start timestamp in adjacent yearly
+      // ranges. Prefer the operation ID; the fallback key covers older payloads.
+      const key = operation.id
+        ? `id:${operation.id}`
+        : [
+            operation.figi ?? '',
+            operation.operationType ?? '',
+            operation.date ?? '',
+            String(operation.quantity ?? ''),
+            String(quotationToNumber(operation.payment)),
+            operation.payment?.currency ?? '',
+          ].join('|');
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(operation);
+    }
   }
   return out;
 };
@@ -711,8 +790,9 @@ const fetchCandlesRange = async (
   interval: 'CANDLE_INTERVAL_DAY' | 'CANDLE_INTERVAL_HOUR' | 'CANDLE_INTERVAL_15_MIN' = 'CANDLE_INTERVAL_DAY',
 ): Promise<{ candles?: Array<{ time?: string; open?: Quotation; high?: Quotation; low?: Quotation; close?: Quotation }> }> => {
   type RawCandle = { time?: string; open?: Quotation; high?: Quotation; low?: Quotation; close?: Quotation };
-  const candles: RawCandle[] = [];
-  // A failed chunk must not erase the candles already loaded
+  const candlesByTime = new Map<string, RawCandle>();
+  // A failed chunk must not erase the candles already loaded. Candles at a
+  // shared chunk boundary have the same timestamp, so keep only one copy.
   for (let a = from; a < to; a += CHUNK_MS) {
     const b = Math.min(a + CHUNK_MS, to);
     try {
@@ -722,13 +802,16 @@ const fetchCandlesRange = async (
         token,
         { instrumentId: figi, from: isoDate(a), to: isoDate(b), interval },
       );
-      candles.push(...(data.candles ?? []));
+      for (const candle of data.candles ?? []) {
+        if (!candle.time) continue;
+        candlesByTime.set(candle.time, candle);
+      }
     } catch {
       // The very first chunk failing with nothing loaded is a real error
-      if (candles.length === 0 && b >= to) throw new ApiError('Не удалось загрузить свечи');
+      if (candlesByTime.size === 0 && b >= to) throw new ApiError('Не удалось загрузить свечи');
     }
   }
-  return { candles };
+  return { candles: [...candlesByTime.values()].sort((a, b) => Date.parse(a.time ?? '') - Date.parse(b.time ?? '')) };
 };
 
 const mapLimit = async <T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> => {
@@ -1029,7 +1112,7 @@ export interface UpcomingDividend {
 const YEAR_MS = 365 * DAY_MS;
 // If the API returns only dividendNet (already after personal income tax), we reconstruct the pre-tax base
 // so that the goal does not subtract the tax a second time.
-const DIVIDEND_TAX_RATE = 0.13;
+const DEFAULT_DIVIDEND_TAX_RATE = 0.13;
 
 // Income for the last 12 months, based on the account's operations.
 // Заодно собираем 24 календарных месяца для графика: 12 текущих + 12 прошлых.
@@ -1051,7 +1134,11 @@ export const fetchIncome = async (token: string, accountId: string): Promise<Inc
   const fromMs = Date.parse(`${monthKeys[0]}-01T00:00:00Z`);
 
   const ops = await fetchOperationsChunked(token, accountId, fromMs, now);
-  const rates = await fetchRubRates(token);
+  const needsFx = ops.some((operation) => {
+    const currency = normalizeCurrency(operation.payment?.currency);
+    return currency !== '' && currency !== 'RUB';
+  });
+  const rates = needsFx ? await fetchRubRates(token) : { RUB: 1 };
   const out: IncomeSummary = {
     dividends: 0,
     coupons: 0,
@@ -1127,7 +1214,13 @@ export const fetchIncome = async (token: string, accountId: string): Promise<Inc
 };
 
 // Dividends of a security over a period (payment date, amount per one security)
-export const fetchDividends = async (token: string, figi: string, from: number, to: number): Promise<PayoutItem[]> => {
+export const fetchDividends = async (
+  token: string,
+  figi: string,
+  from: number,
+  to: number,
+  taxRatePct = DEFAULT_DIVIDEND_TAX_RATE * 100,
+): Promise<PayoutItem[]> => {
   const data = await post<{
     dividends?: Array<{
       paymentDate?: string;
@@ -1144,7 +1237,10 @@ export const fetchDividends = async (token: string, figi: string, from: number, 
     .map((d) => {
       const gross = quotationToNumber(d.dividendGross);
       const net = quotationToNumber(d.dividendNet);
-      const amount = gross > 0 ? gross : net > 0 ? net / (1 - DIVIDEND_TAX_RATE) : 0;
+      // If the broker omits gross, reconstruct it using the user's selected
+      // dividend tax rate (13% or 15%), not a fixed 13% assumption.
+      const taxRate = Math.min(0.99, Math.max(0, Number.isFinite(taxRatePct) ? taxRatePct / 100 : DEFAULT_DIVIDEND_TAX_RATE));
+      const amount = gross > 0 ? gross : net > 0 ? net / (1 - taxRate) : 0;
       const money = d.dividendGross ?? d.dividendNet;
       return {
         t: Date.parse(d.paymentDate ?? ''),
@@ -1180,51 +1276,64 @@ export const fetchBondCoupons = async (token: string, figi: string, from: number
 export const CALENDAR_END = Date.UTC(2035, 11, 31, 23, 59, 59);
 
 // Ближайшие выплаты до 2035 года: объявленные дивиденды по акциям и купоны по облигациям
-export const fetchUpcomingDividends = async (token: string, positions: Position[]): Promise<UpcomingDividend[]> => {
+export const fetchUpcomingDividends = async (
+  token: string,
+  positions: Position[],
+  taxRatePct = DEFAULT_DIVIDEND_TAX_RATE * 100,
+): Promise<UpcomingDividend[]> => {
   const now = Date.now();
-  const rates = await fetchRubRates(token);
   const held = positions.filter((p) => p.figi && p.quantity > 0 && !p.fxMissing);
-  const lists = await Promise.all(
-    held.map(async (p) => {
-      const isShare = /share/i.test(p.type);
-      const isBond = /bond/i.test(p.type);
-      if (!isShare && !isBond) return [];
-      try {
-        // Один запрос на весь горизонт: API спокойно отдаёт купоны и дивиденды
-        // за годы (PositionDetail уже запрашивает так 4 года). Дробление по годам
-        // давало 10 запросов на каждую бумагу при каждом обновлении.
-        const items: PayoutItem[] = isShare
-          ? await fetchDividends(token, p.figi, now, CALENDAR_END)
-          : await fetchBondCoupons(token, p.figi, now, CALENDAR_END);
-        return items
-          .map((d) => {
-            const rate = d.currency === 'RUB' ? 1 : rates[d.currency];
-            if (!rate) return null;
-            return {
-              kind: (isShare ? 'dividend' : 'coupon') as 'dividend' | 'coupon',
-              figi: p.figi,
-              ticker: p.ticker,
-              name: p.name,
-              t: d.t,
-              perShare: d.amount,
-              quantity: p.quantity,
-              total: round2(d.amount * p.quantity * rate),
-              currency: d.currency,
-            };
-          })
-          .filter((x): x is UpcomingDividend => x !== null);
-      } catch {
-        return [];
-      }
-    }),
-  );
-  // Границы годов могут дать одну выплату дважды — убираем дубли
+  type PendingPayout = {
+    kind: 'dividend' | 'coupon';
+    position: Position;
+    payout: PayoutItem;
+  };
+
+  // Fetch payout calendars with a small concurrency cap to avoid API 429s
+  // on portfolios containing many shares and bonds.
+  const lists = await mapLimit(held, 4, async (p): Promise<PendingPayout[]> => {
+    const isShare = /share/i.test(p.type);
+    const isBond = /bond/i.test(p.type);
+    if (!isShare && !isBond) return [];
+    try {
+      const items = isShare
+        ? await fetchDividends(token, p.figi, now, CALENDAR_END, taxRatePct)
+        : await fetchBondCoupons(token, p.figi, now, CALENDAR_END);
+      return items.map((payout) => ({
+        kind: isShare ? 'dividend' : 'coupon',
+        position: p,
+        payout,
+      }));
+    } catch {
+      return [];
+    }
+  });
+
+  const pending = lists.flat();
+  const needsFx = pending.some((item) => item.payout.currency !== 'RUB');
+  const rates = needsFx ? await fetchRubRates(token) : { RUB: 1 };
+
   const seen = new Set<string>();
-  return lists
-    .flat()
-    .filter((d) => d.t >= now && d.t <= CALENDAR_END)
-    .filter((d) => {
-      const key = `${d.kind}-${d.figi}-${d.t}`;
+  return pending
+    .map(({ kind, position, payout }) => {
+      const rate = payout.currency === 'RUB' ? 1 : rates[payout.currency];
+      if (!rate) return null;
+      return {
+        kind,
+        figi: position.figi,
+        ticker: position.ticker,
+        name: position.name,
+        t: payout.t,
+        perShare: payout.amount,
+        quantity: position.quantity,
+        total: round2(payout.amount * position.quantity * rate),
+        currency: payout.currency,
+      };
+    })
+    .filter((item): item is UpcomingDividend => item !== null)
+    .filter((item) => item.t >= now && item.t <= CALENDAR_END)
+    .filter((item) => {
+      const key = `${item.kind}-${item.figi}-${item.t}`;
       if (seen.has(key)) return false;
       seen.add(key);
       return true;
@@ -1243,6 +1352,7 @@ export const clearDictionaries = async (): Promise<void> => {
   instrumentsCache.clear();
   clearBondCache();
   fxCache = null;
+  fxPartialCache = null;
 };
 
 // ---------- Прогноз дивидендов по истории выплат ----------
@@ -1265,55 +1375,73 @@ export const fetchDividendForecast = async (
   token: string,
   positions: Position[],
   declared: UpcomingDividend[],
+  taxRatePct = DEFAULT_DIVIDEND_TAX_RATE * 100,
 ): Promise<DividendForecast[]> => {
   const now = Date.now();
-  const rates = await fetchRubRates(token);
   const shares = positions.filter((p) => /share/i.test(p.type) && p.figi && p.quantity > 0 && !p.fxMissing);
-  const lists = await Promise.all(
-    shares.map(async (p) => {
-      try {
-        const hist = (await fetchDividends(token, p.figi, now - 3 * YEAR_MS, now)).filter((d) => d.t <= now);
-        const last = hist.filter((d) => d.t > now - YEAR_MS);
-        const prev = hist.filter((d) => d.t <= now - YEAR_MS && d.t > now - 2 * YEAR_MS);
-        const sumLast = last.reduce((acc, d) => acc + d.amount, 0);
-        const sumPrev = prev.reduce((acc, d) => acc + d.amount, 0);
-        const raw = sumLast > 0 && sumPrev > 0 ? sumLast / sumPrev - 1 : 0;
-        // Рост дивиденда в год ограничен ±10%: на горизонте до 2035 года иначе прогноз уходит в нереальные суммы
-        const growth = Math.max(-0.1, Math.min(0.1, raw));
-        const out: DividendForecast[] = [];
-        for (const d of last) {
-          const rate = d.currency === 'RUB' ? 1 : rates[d.currency];
-          if (!rate) continue;
-          // Та же дата в каждом следующем году до 2035, сумма растёт на growth за каждый год
-          for (let k = 1; ; k++) {
-            const dt = new Date(d.t);
-            dt.setUTCFullYear(new Date(d.t).getUTCFullYear() + k);
-            const t = dt.getTime();
-            if (t > CALENDAR_END) break;
-            if (t <= now) continue;
-            const dup = declared.some((x) => x.figi === p.figi && Math.abs(x.t - t) < 25 * DAY_MS);
-            if (dup) continue;
-            const perShare = round2(d.amount * Math.pow(1 + growth, k));
-            out.push({
-              figi: p.figi,
-              ticker: p.ticker,
-              name: p.name,
-              t,
-              perShare,
-              currency: d.currency,
-              quantity: p.quantity,
-              total: round2(perShare * p.quantity * rate),
-              growthPct: round2(growth * 100),
-            });
-          }
+  type PendingForecast = {
+    figi: string;
+    ticker: string;
+    name: string;
+    t: number;
+    perShare: number;
+    currency: string;
+    quantity: number;
+    growthPct: number;
+  };
+
+  const lists = await mapLimit(shares, 4, async (p): Promise<PendingForecast[]> => {
+    try {
+      const hist = (await fetchDividends(token, p.figi, now - 3 * YEAR_MS, now, taxRatePct)).filter((d) => d.t <= now);
+      const last = hist.filter((d) => d.t > now - YEAR_MS);
+      const prev = hist.filter((d) => d.t <= now - YEAR_MS && d.t > now - 2 * YEAR_MS);
+      const sumLast = last.reduce((acc, d) => acc + d.amount, 0);
+      const sumPrev = prev.reduce((acc, d) => acc + d.amount, 0);
+      const raw = sumLast > 0 && sumPrev > 0 ? sumLast / sumPrev - 1 : 0;
+      // Рост дивиденда в год ограничен ±10%: на горизонте до 2035 года иначе прогноз уходит в нереальные суммы
+      const growth = Math.max(-0.1, Math.min(0.1, raw));
+      const out: PendingForecast[] = [];
+      for (const d of last) {
+        // Та же дата в каждом следующем году до 2035, сумма растёт на growth за каждый год
+        for (let k = 1; ; k++) {
+          const dt = new Date(d.t);
+          dt.setUTCFullYear(dt.getUTCFullYear() + k);
+          const t = dt.getTime();
+          if (t > CALENDAR_END) break;
+          if (t <= now) continue;
+          const dup = declared.some((x) => x.figi === p.figi && Math.abs(x.t - t) < 25 * DAY_MS);
+          if (dup) continue;
+          const perShare = round2(d.amount * Math.pow(1 + growth, k));
+          out.push({
+            figi: p.figi,
+            ticker: p.ticker,
+            name: p.name,
+            t,
+            perShare,
+            currency: d.currency,
+            quantity: p.quantity,
+            growthPct: round2(growth * 100),
+          });
         }
-        return out;
-      } catch {
-        return [];
       }
-    }),
-  );
-  return lists.flat().filter((d) => d.t >= now && d.t <= CALENDAR_END).sort((a, b) => a.t - b.t);
+      return out;
+    } catch {
+      return [];
+    }
+  });
+
+  const pending = lists.flat();
+  const needsFx = pending.some((item) => item.currency !== 'RUB');
+  const rates = needsFx ? await fetchRubRates(token) : { RUB: 1 };
+  return pending
+    .map((item): DividendForecast | null => {
+      const rate = item.currency === 'RUB' ? 1 : rates[item.currency];
+      if (!rate) return null;
+      return { ...item, total: round2(item.perShare * item.quantity * rate) };
+    })
+    .filter((item): item is DividendForecast => item !== null)
+    .filter((item) => item.t >= now && item.t <= CALENDAR_END)
+    .sort((a, b) => a.t - b.t);
 };
 
 // ---------- Bonds: maturity, coupons, accrued coupon interest ----------

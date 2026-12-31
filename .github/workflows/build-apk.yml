@@ -1,7 +1,14 @@
 name: Build APK
 
+concurrency:
+  # Cancel only duplicate runs for the same revision; a newer commit must not cancel the final release build.
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
 on:
   push:
+    branches: [main, master, 'redesign/3.0']
+  pull_request:
     branches: [main, master]
   workflow_dispatch:
 
@@ -20,9 +27,24 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+          cache: gradle
 
       - name: Install dependencies
         run: npm install --legacy-peer-deps --no-audit --no-fund
+
+      - name: Verify release metadata
+        run: npm run verify:release
+
+      - name: Verify SecureStore keys
+        run: npm run verify:secure-store
+
+      - name: TypeScript validation
+        run: npm run typecheck
+
+      - name: ESLint
+        env:
+          ESLINT_USE_FLAT_CONFIG: true
+        run: npm run lint
 
       - name: Generate native Android project
         run: npx expo prebuild --platform android --no-install
@@ -47,3 +69,4 @@ jobs:
           name: yieldpulse-apk
           path: android/app/build/outputs/apk/release/*.apk
           if-no-files-found: error
+          retention-days: 3

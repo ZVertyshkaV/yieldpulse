@@ -43,14 +43,34 @@ export const checkForUpdate = async (): Promise<LatestRelease | null> => {
   if (GITHUB_REPO.startsWith('YOUR_GITHUB_USER')) return null;
   if (updateCache && Date.now() - updateCache.at < UPDATE_TTL_MS) return updateCache.value;
 
-  const res = await fetch(`https://api.github.com/repos/${GITHUB_REPO}/releases/latest`, {
-    headers: { Accept: 'application/vnd.github+json' },
-  });
-  if (!res.ok) throw new Error(`GitHub вернул ошибку ${res.status}`);
-  const json = (await res.json()) as {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 12_000);
+  let json: {
     tag_name?: string;
     assets?: Array<{ name: string; browser_download_url: string; size: number }>;
   };
+  try {
+    const res = await fetch(`https://api.github.com/repos/${GITHUB_REPO}/releases/latest`, {
+      headers: { Accept: 'application/vnd.github+json' },
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      if (res.status === 404) throw new Error('В репозитории пока нет опубликованных релизов');
+      if (res.status === 403 || res.status === 429) throw new Error('GitHub временно ограничил запросы. Повторите проверку позже.');
+      throw new Error(`GitHub вернул ошибку ${res.status}`);
+    }
+    json = (await res.json()) as {
+      tag_name?: string;
+      assets?: Array<{ name: string; browser_download_url: string; size: number }>;
+    };
+  } catch (error) {
+    if (controller.signal.aborted) {
+      throw new Error('GitHub не ответил за 12 секунд. Проверьте соединение и повторите проверку.');
+    }
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+  }
   const version = (json.tag_name ?? '').replace(/^v/i, '');
   const apk = (json.assets ?? []).find((a) => a.name.toLowerCase().endsWith('.apk'));
   if (!version || !apk) throw new Error('В последнем релизе нет APK');

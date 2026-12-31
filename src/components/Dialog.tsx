@@ -1,7 +1,13 @@
 
 // Свои диалоги и окна вместо системных Alert: тёмная/светлая тема, акцент
 import React from 'react';
-import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
+import {
+  Modal,
+  ScrollView,
+  Text,
+  View,
+} from 'react-native';
+import { MotionPressable, ScreenTransition } from './Motion';
 
 import { C } from '../theme';
 
@@ -23,10 +29,11 @@ export const Dialog: React.FC<{
         на Android фон с прозрачностью у тач-контейнера иногда не отрисовывается,
         и диалог повисал прозрачным поверх экрана. */}
     <View style={{ flex: 1, justifyContent: 'center', padding: 24 }}>
-      <Pressable
+      <MotionPressable
         style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'rgba(0,0,0,0.72)' }}
         onPress={onClose}
       />
+      <ScreenTransition duration={180}>
       <View
         style={{
           // В стеклянной теме C.card полупрозрачный — для окна берём плотный фон,
@@ -47,7 +54,7 @@ export const Dialog: React.FC<{
         {message ? <Text style={{ color: C.dim, fontSize: 14, lineHeight: 20 }}>{message}</Text> : null}
         <View style={{ flexDirection: 'row', gap: 10, marginTop: 16, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
           {buttons.map((b) => (
-            <Pressable
+            <MotionPressable
               key={b.text}
               onPress={() => {
                 onClose();
@@ -62,10 +69,11 @@ export const Dialog: React.FC<{
               accessibilityRole="button"
             >
               <Text style={{ color: b.destructive ? C.red : C.text, fontWeight: '500' }}>{b.text}</Text>
-            </Pressable>
+            </MotionPressable>
           ))}
         </View>
       </View>
+      </ScreenTransition>
     </View>
   </Modal>
 );
@@ -81,9 +89,9 @@ export const LegalModal: React.FC<{
     <View style={{ flex: 1, backgroundColor: C.bg, paddingTop: 48 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingBottom: 12 }}>
         <Text style={{ color: C.text, fontSize: 18, fontWeight: '600', flex: 1 }}>{title}</Text>
-        <Pressable onPress={onClose} hitSlop={12} accessibilityRole="button">
+        <MotionPressable onPress={onClose} hitSlop={12} accessibilityRole="button">
           <Text style={{ color: C.accent, fontWeight: '500' }}>Закрыть</Text>
-        </Pressable>
+        </MotionPressable>
       </View>
       <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 48 }}>
         {paragraphs.map((t, i) => (

@@ -3,7 +3,11 @@
 // Календарь показывает, когда придёт деньги; эта таблица — сколько придёт
 // по каждой бумаге и в какой день. Сортировка по дате, внизу итог.
 import React, { useMemo, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import {
+  Text,
+  View,
+} from 'react-native';
+import { MotionPressable } from './Motion';
 
 // Строка календаря: заявленная выплата или прогноз по истории
 type Row = {
@@ -59,7 +63,7 @@ export const DividendTable: React.FC<Props> = ({ rows, hidden, showCoupons, curr
   const head = (key: SortKey, label: string, flex: number, align: 'left' | 'right' = 'left') => {
     const active = sort === key;
     return (
-      <Pressable
+      <MotionPressable
         style={{ flex }}
         onPress={() => {
           if (active) setAsc((v) => !v);
@@ -73,7 +77,7 @@ export const DividendTable: React.FC<Props> = ({ rows, hidden, showCoupons, curr
           {label}
           {active ? (asc ? ' ↑' : ' ↓') : ''}
         </Text>
-      </Pressable>
+      </MotionPressable>
     );
   };
 

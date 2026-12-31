@@ -1,7 +1,6 @@
 // Кросс-версионный «жидкое стекло» для Expo/RN.
 //
-// Android 13+  — нативный AGSL RuntimeShader (модуль modules/liquid-glass):
-//               оттенок, диагональный блик, хроматическая дисперсия, светлая кромка.
+// Android 13+  — expo-blur + лёгкий нативный слой блика и светлой кромки.
 // Android 12  — expo-blur (Dimezis BlurView) + слой Material You оттенка.
 // Android 24–30 — без размытия: полупрозрачная заливка + градиент, чтобы не было лагов.
 // iOS          — expo-blur (нативный UIBlurEffect).
@@ -15,7 +14,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 
 import { C, withAlpha } from '../../theme';
 import { useGlass } from './GlassContext';
-import { androidApi, NativeLiquidGlassView, supportsAgsLiquidGlass } from './native';
+import { androidApi, NativeLiquidGlassView, supportsNativeLiquidGlass } from './native';
 
 export type LiquidGlassProps = {
   children?: React.ReactNode;
@@ -41,9 +40,7 @@ export type LiquidGlassProps = {
   blurAmount?: number;
   /** Тинт blur на iOS. */
   blurTint?: 'light' | 'dark' | 'default';
-  /** Хроматическая дисперсия, 0..1. Работает только на AGSL-пути. */
-  chromatic?: number;
-  /** Принудительно отключить нативный шейдер (полезно для отладки). */
+  /** Принудительно отключить нативный слой блика (полезно для отладки). */
   enableNative?: boolean;
   pointerEvents?: ViewProps['pointerEvents'];
 };
@@ -65,15 +62,14 @@ export const LiquidGlass: React.FC<LiquidGlassProps> = ({
   style,
   contentStyle,
   intensity = 0.62,
-  borderRadius = 18,
+  borderRadius = 20,
   fallbackColor,
   tintColor,
   highlightColor,
   borderColor,
   borderWidth = 1,
-  blurAmount = 42,
+  blurAmount = 34,
   blurTint = 'default',
-  chromatic = 0.5,
   enableNative = true,
   pointerEvents,
 }) => {
@@ -81,7 +77,7 @@ export const LiquidGlass: React.FC<LiquidGlassProps> = ({
   const radius = Math.max(0, borderRadius);
   const tint = tintColor ?? glass.tint ?? C.accent;
   const highlight = highlightColor ?? glass.highlight ?? '#FFFFFF';
-  const edge = borderColor ?? withAlpha(highlight, glass.enabled ? 0.38 : 0.0);
+  const edge = borderColor ?? withAlpha(highlight, glass.enabled ? 0.24 : 0.0);
 
   // BlurView ищет BlurTargetView по node handle в момент mount. Даём подложке
   // смонтироваться и только потом показываем blur — иначе на Android он молча
@@ -116,12 +112,9 @@ export const LiquidGlass: React.FC<LiquidGlassProps> = ({
     );
   }
 
-  const useNative = enableNative && supportsAgsLiquidGlass();
-  // Нативный AGSL-шейдер — это НЕ размытие, а цветной градиент с рамкой:
-  // фон под карточкой он не трогает, поэтому карточка читается как ровная
-  // мутная плашка. Настоящее размытие даёт только BlurView, и он нужен
-  // всегда, когда подложка доступна. Раньше здесь стояло `!useNative`,
-  // из-за чего на Android 13+ размытия не было вообще.
+  const useNative = enableNative && supportsNativeLiquidGlass();
+  // Native view adds only the highlight/rim. Refraction itself comes from
+  // BlurView, so keep both layers when the shared blur target is ready.
   const useAndroidBlur = Platform.OS === 'android' && androidApi() >= 31 && Boolean(glass.target) && targetReady;
   const useIosBlur = Platform.OS === 'ios' && !useNative;
 
@@ -130,29 +123,21 @@ export const LiquidGlass: React.FC<LiquidGlassProps> = ({
       pointerEvents={pointerEvents}
       style={[
         styles.base,
+        style,
         {
           borderRadius: radius,
-          // Заливка тоньше: чем плотнее цвет, тем меньше видно размытие под ним
-          backgroundColor: fallbackColor ?? withAlpha(tint, 0.05),
+          // Surface tint is applied after caller styles so legacy card styles
+          // cannot accidentally make the glass fully opaque.
+          backgroundColor: fallbackColor ?? withAlpha(tint, 0.045),
           borderColor: edge,
           borderWidth,
         },
-        style,
       ]}
     >
       {useNative && NativeLiquidGlassView ? (
         <>
-          <NativeLiquidGlassView
-            pointerEvents="none"
-            style={[StyleSheet.absoluteFill, { borderRadius: radius }]}
-            intensity={clamp01(intensity)}
-            radius={radius}
-            chromatic={clamp01(chromatic)}
-            tint={hexToRgb(tint)}
-            highlight={hexToRgb(highlight)}
-          />
-          {/* Подложка нативного стекла тонкая: без BlurView фон просвечивает
-              ровным серым и выглядит мутно, а не как размытое стекло. */}
+          {/* First blur the content behind the surface, then draw the native rim
+              and light streak above it. This keeps the refraction cue visible. */}
           {useAndroidBlur && (
             <BlurView
               pointerEvents="none"
@@ -163,6 +148,14 @@ export const LiquidGlass: React.FC<LiquidGlassProps> = ({
               blurMethod="dimezisBlurView"
             />
           )}
+          <NativeLiquidGlassView
+            pointerEvents="none"
+            style={[StyleSheet.absoluteFill, { borderRadius: radius }]}
+            intensity={clamp01(intensity)}
+            radius={radius}
+            tint={hexToRgb(tint)}
+            highlight={hexToRgb(highlight)}
+          />
         </>
       ) : (
         <>
@@ -172,7 +165,7 @@ export const LiquidGlass: React.FC<LiquidGlassProps> = ({
               style={[StyleSheet.absoluteFill, { borderRadius: radius }]}
               blurMethod="dimezisBlurViewSdk31Plus"
               blurTarget={glass.target ?? undefined}
-              blurReductionFactor={4}
+              blurReductionFactor={3}
               tint={blurTint}
               intensity={blurAmount}
             />
@@ -194,7 +187,7 @@ export const LiquidGlass: React.FC<LiquidGlassProps> = ({
           {/* Тонкий верхний блик: имитирует отражение на кромке стекла */}
           <View
             pointerEvents="none"
-            style={[styles.topSheen, { backgroundColor: withAlpha(highlight, 0.04) }]}
+            style={[styles.topSheen, { backgroundColor: withAlpha(highlight, 0.065) }]}
           />
         </>
       )}

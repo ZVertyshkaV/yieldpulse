@@ -14,12 +14,12 @@ const build = () => StyleSheet.create({
   header: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingTop: 10,
-    paddingBottom: 10,
+    paddingHorizontal: 20,
+    paddingTop: 13,
+    paddingBottom: 13,
   },
-  logoMark: { width: 10, height: 22, borderRadius: 3, backgroundColor: C.accent, marginRight: 9 },
-  logo: { color: C.text, fontSize: 18, fontWeight: '700', letterSpacing: -0.25 },
+  logoMark: { width: 4, height: 27, borderRadius: 4, backgroundColor: C.accent, marginRight: 9 },
+  logo: { color: C.text, fontSize: 19, fontWeight: '700', letterSpacing: -0.45 },
   statusDot: { width: 7, height: 7, borderRadius: 4, marginRight: 6 },
   // Статус — обычный текст в нижнем регистре: капслок с разрядкой читается как оговорка
   statusText: { color: C.dim, fontSize: 12 },
@@ -33,18 +33,18 @@ const build = () => StyleSheet.create({
   },
   errorText: { color: C.red, fontSize: 12, lineHeight: 17 },
 
-  page: { paddingHorizontal: 16, paddingBottom: 28 },
+  page: { paddingHorizontal: 18, paddingBottom: 32 },
   label: { color: C.dim, fontSize: 13, marginTop: 4 },
   // Крупное число: разрядка -0.8 допустима только на размере 34px, где текст
   // читается как дисплейный. Всё, что меньше 16px, идёт с нулевой разрядкой.
-  bigValue: { color: C.text, fontSize: 36, fontWeight: '700', letterSpacing: -1, marginTop: 2 },
+  bigValue: { color: C.text, fontSize: 40, fontWeight: '700', letterSpacing: -1.25, marginTop: 3 },
   heroRow: { flexDirection: 'row', alignItems: 'center', marginTop: 10, marginBottom: 16 },
   heroProfit: { fontSize: 14, fontWeight: '600', marginLeft: 10, flexShrink: 1 },
 
   chartCard: {
     backgroundColor: C.card,
-    borderRadius: 22,
-    padding: 18,
+    borderRadius: 26,
+    padding: 19,
     borderWidth: 1,
     borderColor: C.line,
   },
@@ -56,7 +56,7 @@ const build = () => StyleSheet.create({
     minHeight: 46,
     paddingHorizontal: 14,
     paddingVertical: 11,
-    borderRadius: 14,
+    borderRadius: 13,
     backgroundColor: C.card2,
     borderWidth: 1,
     borderColor: C.line,
@@ -107,17 +107,17 @@ const build = () => StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'flex-end',
     justifyContent: 'space-between',
-    marginTop: 26,
-    marginBottom: 12,
+    marginTop: 28,
+    marginBottom: 14,
   },
   sectionTitle: { color: C.text, fontSize: 16, fontWeight: '500', marginTop: 6, marginBottom: 10 },
   sectionSub: { color: C.dim, fontSize: 12, marginBottom: 10 },
 
   card: {
     backgroundColor: C.card,
-    borderRadius: 22,
-    padding: 14,
-    marginBottom: 10,
+    borderRadius: 20,
+    padding: 16,
+    marginBottom: 12,
     borderWidth: 1,
     borderColor: C.line,
   },
@@ -369,20 +369,20 @@ const build = () => StyleSheet.create({
     textAlign: 'center',
   },
 
-  tabSafe: { backgroundColor: C.card, borderTopWidth: 1, borderTopColor: C.line },
+  tabSafe: { backgroundColor: C.bg, borderTopWidth: 1, borderTopColor: C.line },
   // Ряд из четырёх равных колонок: flex:1 у каждого пункта делит ширину поровну,
   // поэтому подписи не съезжают относительно своих иконок.
-  tabBar: { flexDirection: 'row', paddingTop: 6, paddingBottom: 4, alignItems: 'stretch' },
+  tabBar: { flexDirection: 'row', paddingTop: 8, paddingBottom: 6, alignItems: 'stretch' },
   // Кнопка нижней навигации должна быть не меньше 44×44 в высоту.
   // Одинаковый зазор «иконка → подпись» у всех вкладок и строгая вертикальная ось
-  tabItem: { flex: 1, minHeight: 58, paddingVertical: 6, alignItems: 'center', justifyContent: 'center', gap: 4 },
+  tabItem: { flex: 1, minHeight: 62, paddingVertical: 7, alignItems: 'center', justifyContent: 'center', gap: 5 },
   // Иконка в одной и той же коробке, чтобы разные глифы не меняли размер кнопки
   tabIcon: { width: 28, height: 24, lineHeight: 24, fontSize: 18, textAlign: 'center', textAlignVertical: 'center', color: C.dim },
   // Иконка вкладки: та же коробка 28×24, что и у глифа, чтобы ряд не сдвигался
   // Жёсткий квадратный бокс 24×24 под каждую иконку: глифы разной формы
   // (мишень круглее, шестерёнка крупнее) больше не меняют высоту пункта
-  tabIconBox: { width: 24, height: 24, alignItems: 'center', justifyContent: 'center' },
-  tabLabel: { fontSize: 11, color: C.dim, fontWeight: '600', textAlign: 'center' },
+  tabIconBox: { width: 26, height: 26, alignItems: 'center', justifyContent: 'center' },
+  tabLabel: { fontSize: 11.5, color: C.dim, fontWeight: '600', textAlign: 'center' },
 });
 
 const base = build();

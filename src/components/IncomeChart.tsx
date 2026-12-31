@@ -5,7 +5,14 @@
 // линия тренда спокойно работают на слабых Android-устройствах. Анимация —
 // только opacity/translateY (native driver), без перерисовки десятков узлов.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import {
+  Animated,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+} from 'react-native';
+import { MotionPressable } from './Motion';
 import Svg, { Line, Path, Rect, Text as SvgText } from 'react-native-svg';
 
 import type { IncomeMonth } from '../api/client';
@@ -173,7 +180,7 @@ export const IncomeChart: React.FC<IncomeChartProps> = ({ months, currency = 'RU
 
       <View style={styles.scaleRow}>
         {SCALES.map((x) => (
-          <Pressable
+          <MotionPressable
             key={x.v}
             onPress={() => {
               setScale(x.v);
@@ -184,7 +191,7 @@ export const IncomeChart: React.FC<IncomeChartProps> = ({ months, currency = 'RU
             accessibilityState={{ selected: scale === x.v }}
           >
             <Text style={[styles.scaleText, scale === x.v && { color: C.accent }]}>{x.label}</Text>
-          </Pressable>
+          </MotionPressable>
         ))}
       </View>
 
@@ -293,7 +300,7 @@ export const IncomeChart: React.FC<IncomeChartProps> = ({ months, currency = 'RU
             </Svg>
 
             {/* Нажатие/тап: выбираем ближайший месяц и показываем подсказку */}
-            <Pressable
+            <MotionPressable
               style={{ position: 'absolute', left: pad.l, top: pad.t, width: innerW, height: innerH }}
               onPress={(e) => pickAt(e.nativeEvent.locationX + pad.l)}
               accessibilityRole="button"

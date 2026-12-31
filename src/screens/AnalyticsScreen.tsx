@@ -1,7 +1,13 @@
 
 // Экран «Аналитика»: структура портфеля, отрасли, доход, календарь дивидендов
 import React, { useEffect, useMemo, useState } from 'react';
-import { Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
+import {
+  ScrollView,
+  Text,
+  useWindowDimensions,
+  View,
+} from 'react-native';
+import { MotionPressable } from '../components/Motion';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { DividendForecast, IncomeSummary, UpcomingDividend } from '../api/client';
@@ -91,21 +97,22 @@ type Props = {
   onOpenPosition?: (p: Position) => void;
   /** Курсы валют к рублю — для пересчёта сумм в валюту просмотра */
   rates?: Record<string, number> | null;
+  /** Общая валюта просмотра с экраном портфеля. */
+  viewCurrency?: ViewCurrency;
+  onViewCurrency?: (currency: ViewCurrency) => void;
 };
 
-export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoading, upcoming, forecast, prefs, onPrefs, onOpenPosition, rates }) => {
+export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoading, upcoming, forecast, prefs, onPrefs, onOpenPosition, rates, viewCurrency = 'RUB', onViewCurrency }) => {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const donutSize = Math.max(Math.min(width - 48, 220), 140);
   const [view, setView] = useState<View3>(prefs.defaultAnalyticsView);
   // Валюта просмотра — как на экране «Позиции»: тап по сумме переключает
   // ₽ → $ → € → ¥. Курсы те же (rates с родителя), поэтому цифры сходятся.
-  const [viewCurrency, setViewCurrency] = useState<ViewCurrency>('RUB');
   const cycleCurrency = () => {
-    setViewCurrency((prev) => {
-      const i = CURRENCIES.indexOf(prev);
-      return CURRENCIES[(i + 1) % CURRENCIES.length];
-    });
+    if (!onViewCurrency) return;
+    const i = CURRENCIES.indexOf(viewCurrency);
+    onViewCurrency(CURRENCIES[(i + 1) % CURRENCIES.length]);
   };
   // Пересчёт из рублей в валюту просмотра; null — курс не пришёл
   const inView = useMemo(() => {
@@ -120,6 +127,11 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
     const v = inView(rub);
     return v === null ? money(rub, d, 'RUB') : money(v, d, viewCurrency);
   };
+  // Значения slices уже пересчитаны в валюту просмотра; не конвертируем их повторно.
+  const displayConverted = (value: number, d: number): string =>
+    viewCurrency !== 'RUB' && (!rates?.[viewCurrency] || rates[viewCurrency] <= 0)
+      ? money(value, d, 'RUB')
+      : money(value, d, viewCurrency);
   // Суммы уже в валюте просмотра (пересчитанные значения для кольца)
   const convOr = (rub: number): number => inView(rub) ?? rub;
   // Стартовый вид применяем и при его смене в настройках: экран не перемонтируется,
@@ -191,7 +203,7 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
     for (const p of data.positions) {
       if (p.totalValue <= 0) continue;
       const k = sectorName(p.sector);
-      map.set(k, (map.get(k) ?? 0) + convOr(p.totalValue));
+      map.set(k, (map.get(k) ?? 0) + p.totalValue);
     }
     const sortedSectors = [...map.entries()].sort((a, b) => b[1] - a[1]);
     const head = sortedSectors.slice(0, 8);
@@ -270,19 +282,19 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
       <View style={s.statRow}>
         <View style={[s.card, s.statCard]}>
           <Text style={s.statLabel}>Прибыль</Text>
-          <Pressable onPress={cycleCurrency} accessibilityRole="button" accessibilityLabel="Сменить валюту">
+          <MotionPressable onPress={cycleCurrency} accessibilityRole="button" accessibilityLabel="Сменить валюту">
             <Text style={[s.statValue, { color: winnerColor }]} numberOfLines={1} adjustsFontSizeToFit>
               {hidden ? '•••••' : m(data.totalYield, 0)}
             </Text>
-          </Pressable>
+          </MotionPressable>
         </View>
         <View style={[s.card, s.statCard]}>
           <Text style={s.statLabel}>Вложено</Text>
-          <Pressable onPress={cycleCurrency} accessibilityRole="button" accessibilityLabel="Сменить валюту">
+          <MotionPressable onPress={cycleCurrency} accessibilityRole="button" accessibilityLabel="Сменить валюту">
             <Text style={s.statValue} numberOfLines={1} adjustsFontSizeToFit>
               {hidden ? '•••••' : m(investValue, 0)}
             </Text>
-          </Pressable>
+          </MotionPressable>
         </View>
       </View>
       <Text style={{ color: C.dim, fontSize: 11, marginTop: 4 }}>
@@ -291,7 +303,7 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
 
       <View style={s.periodRowEq}>
         {VIEWS.map((x) => (
-          <Pressable
+          <MotionPressable
             key={x.v}
             onPress={() => {
               setView(x.v);
@@ -301,12 +313,12 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
             accessibilityRole="button"
           >
             <Text style={[s.periodText, view === x.v && s.periodTextActive]} numberOfLines={1} adjustsFontSizeToFit>{x.label}</Text>
-          </Pressable>
+          </MotionPressable>
         ))}
       </View>
 
       {(view === 'positions' || view === 'sectors' || (view === 'income' && income && slices.length > 0)) && (
-        <View style={[s.card, s.donutCard, { marginTop: 12 }]}>
+        <LiquidGlass intensity={0.34} borderRadius={22} blurAmount={28} style={[s.card, s.donutCard, { marginTop: 12 }]}>
           <View style={{ width: donutSize, height: donutSize, alignItems: 'center', justifyContent: 'center' }}>
             <Donut
               data={slices}
@@ -327,7 +339,7 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
             />
             <View style={{ position: 'absolute', alignItems: 'center', paddingHorizontal: 30 }}>
               {/* Тап в центр: выбран сегмент — открываем его бумагу, иначе снимаем выбор */}
-              <Pressable
+              <MotionPressable
                 onPress={() => {
                   if (picked !== null && view === 'positions' && onOpenPosition) {
                     const p = slicePositions[picked];
@@ -346,7 +358,7 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
                   {sel ? sel.label : view === 'income' ? 'До налога' : 'Всего'}
                 </Text>
                 <Text style={{ color: C.text, fontSize: 16, fontWeight: '600' }} numberOfLines={1} adjustsFontSizeToFit>
-                  {hidden ? '•••••' : sel ? m(sel.value, 0) : m(sliceTotal, 0)}
+                  {hidden ? '•••••' : displayConverted(sel ? sel.value : sliceTotal, 0)}
                 </Text>
                 {sel && sliceTotal > 0 && (
                   <Text style={{ color: C.dim, fontSize: 12 }}>{fmt((sel.value / sliceTotal) * 100, 1)}%</Text>
@@ -373,13 +385,13 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
                 {sel && view === 'positions' && onOpenPosition && (
                   <Text style={{ color: C.accent, fontSize: 11, marginTop: 4 }}>нажмите ещё раз</Text>
                 )}
-              </Pressable>
+              </MotionPressable>
             </View>
           </View>
 
           <View style={s.legend}>
             {slices.map((sl, i) => (
-              <Pressable
+              <MotionPressable
                 key={`${sl.label}-${i}`}
                 // Выбранная строка подсвечивается фоном, а не только цветом текста
                 style={[s.legendRow, picked === i && { backgroundColor: C.accentSoft, borderRadius: 10 }]}
@@ -398,12 +410,12 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
                   {sl.label}
                 </Text>
                 <Text style={[s.legendValue, picked === i && { color: C.text }]}>
-                  {hidden ? '•••••' : m(sl.value, 0)} · {sliceTotal > 0 ? fmt((sl.value / sliceTotal) * 100, 1) : '0'}%
+                  {hidden ? '•••••' : displayConverted(sl.value, 0)} · {sliceTotal > 0 ? fmt((sl.value / sliceTotal) * 100, 1) : '0'}%
                 </Text>
-              </Pressable>
+              </MotionPressable>
             ))}
           </View>
-        </View>
+        </LiquidGlass>
       )}
 
       {view === 'income' && (

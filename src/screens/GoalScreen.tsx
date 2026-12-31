@@ -1,10 +1,20 @@
 
 // "Goal" screen: how much passive income (net, RUB per year) the portfolio brings and when
 // it reaches the wanted amount. Large controls, clear blocks and honest captions.
-import React, { useEffect, useMemo, useState } from 'react';
-import { Pressable, ScrollView, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Animated,
+  Easing,
+  ScrollView,
+  Text,
+  TextInput,
+  useWindowDimensions,
+  View,
+} from 'react-native';
+import { MotionPressable, useReducedMotion } from '../components/Motion';
 import Svg, { Circle, Defs, LinearGradient, Line, Path, Rect, Stop, Text as SvgText } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { LiquidGlass } from '../components/glass/LiquidGlass';
 
 import type { IncomeSummary } from '../api/client';
 import { buildGoalPlan, type GoalPlan, type PlannedIncome } from '../api/goal';
@@ -72,29 +82,53 @@ const years = (n: number) => `${n} ${plural(n, ['год', 'года', 'лет'])
 const YEAR_STEPS = [1, 2, 3, 5, 7, 10, 15, 20];
 
 // ---------- Progress ring ----------
+const AnimatedCircle = Animated.createAnimatedComponent(Circle);
+
 const ProgressRing: React.FC<{ progress: number; size: number }> = ({ progress, size }) => {
   const stroke = 12;
   const r = (size - stroke) / 2;
   const circ = 2 * Math.PI * r;
   const clamped = Math.max(0, Math.min(1, Number.isFinite(progress) ? progress : 0));
   const percent = Math.floor(clamped * 100);
+  const reduceMotion = useReducedMotion();
+  const animatedProgress = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    if (reduceMotion) {
+      animatedProgress.setValue(clamped);
+      return;
+    }
+    const animation = Animated.timing(animatedProgress, {
+      toValue: clamped,
+      duration: 650,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: false,
+    });
+    animation.start();
+    return () => animation.stop();
+  }, [animatedProgress, clamped, reduceMotion]);
+
+  const strokeOffset = animatedProgress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [circ, 0],
+  });
+
   return (
     <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
       <Svg width={size} height={size}>
         <Circle cx={size / 2} cy={size / 2} r={r} stroke={C.line} strokeWidth={stroke} fill="none" />
-        {clamped > 0 && (
-          <Circle
-            cx={size / 2}
-            cy={size / 2}
-            r={r}
-            stroke={clamped >= 1 ? C.green : C.accent}
-            strokeWidth={stroke}
-            fill="none"
-            strokeLinecap="round"
-            strokeDasharray={`${circ * clamped} ${circ}`}
-            transform={`rotate(-90 ${size / 2} ${size / 2})`}
-          />
-        )}
+        <AnimatedCircle
+          cx={size / 2}
+          cy={size / 2}
+          r={r}
+          stroke={clamped >= 1 ? C.green : C.accent}
+          strokeWidth={stroke}
+          fill="none"
+          strokeLinecap="round"
+          strokeDasharray={`${circ} ${circ}`}
+          strokeDashoffset={strokeOffset}
+          transform={`rotate(-90 ${size / 2} ${size / 2})`}
+        />
       </Svg>
       <View style={{ position: 'absolute', alignItems: 'center' }}>
         <Text style={{ color: C.text, fontSize: 26, fontWeight: '600' }}>{percent}%</Text>
@@ -134,12 +168,13 @@ export const fmtAxis = (v: number): string => {
   return grp(v);
 };
 
-const ForecastChart: React.FC<{ plan: GoalPlan; target: number; width: number; height: number; cur: string }> = ({
+const ForecastChart: React.FC<{ plan: GoalPlan; target: number; width: number; height: number; cur: string; hidden?: boolean }> = ({
   plan,
   target,
   width,
   height,
   cur,
+  hidden = false,
 }) => {
   const pts = plan.points;
   // Выбранный год: тап по графику показывает сумму за этот год
@@ -191,7 +226,7 @@ const ForecastChart: React.FC<{ plan: GoalPlan; target: number; width: number; h
           <Stop offset="1" stopColor={C.accent} stopOpacity={0} />
         </LinearGradient>
       </Defs>
-      {yLabels.map((l) => (
+      {!hidden && yLabels.map((l) => (
         <SvgText key={l.y} x={pad.l - 8} y={l.y} fill={C.dim} fontSize={11} textAnchor="end">
           {fmtAxis(l.v)}
         </SvgText>
@@ -218,7 +253,7 @@ const ForecastChart: React.FC<{ plan: GoalPlan; target: number; width: number; h
       <Path d={`${path} L${width - pad.r} ${pad.t + h} L${pad.l} ${pad.t + h} Z`} fill={`url(#${gid})`} />
       <Path d={path} stroke={C.accent} strokeWidth={2.5} fill="none" strokeLinejoin="round" />
       {/* Подпись у последней точки: сколько пассивного дохода будет в целевом году */}
-      {(() => {
+      {!hidden && (() => {
         const last = pts[pts.length - 1];
         const lx = xOf(pts.length - 1);
         const ly = yOf(last.income);
@@ -268,8 +303,8 @@ const ForecastChart: React.FC<{ plan: GoalPlan; target: number; width: number; h
         const py = yOf(selPoint.income);
         const lines = [
           `${selPoint.year} год`,
-          `${money(selPoint.income, 0, cur)}/год`,
-          `${money(selPoint.income / 12, 0, cur)}/мес`,
+          hidden ? '•••••/год' : `${money(selPoint.income, 0, cur)}/год`,
+          hidden ? '•••••/мес' : `${money(selPoint.income / 12, 0, cur)}/мес`,
         ];
         const boxW = Math.max(...lines.map((t) => t.length)) * 6.4 + 18;
         const boxH = 58;
@@ -389,7 +424,16 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
   const goalDateText = prefs.goalDate ? isoToDmy(prefs.goalDate) : '';
   const goalTargetText = goalDateText ? `к ${goalDateText}` : `к ${prefs.goalYear}`;
   // Если задана своя дата и она раньше сегодняшней — срок цели истёк
-  const goalDateExpired = Boolean(prefs.goalDate) && new Date(prefs.goalDate as string).getTime() < Date.now();
+  // Дата без времени истекает в конце локального дня, а не в полночь UTC.
+  // Сравнение new Date('YYYY-MM-DD') с Date.now() ошибочно помечало цель
+  // просроченной уже утром в день, который пользователь выбрал.
+  const goalDateExpired = Boolean(prefs.goalDate) && (() => {
+    const [year, month, day] = (prefs.goalDate as string).split('-').map(Number);
+    const targetDay = new Date(year, month - 1, day);
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    return targetDay.getTime() < today.getTime();
+  })();
 
   const loading = incomeLoading || planned === null;
   const plan = useMemo(
@@ -410,7 +454,10 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
   );
 
   const cur = data.currency || 'RUB';
-  const chartWidth = Math.max(width - 64, 0);
+  const hidden = prefs.hideBalances;
+  const showMoney = (value: number, digits = 0): string => hidden ? '•••••' : money(value, digits, cur);
+  const showMoneyShort = (value: number): string => hidden ? '•••••' : moneyShort(value, cur);
+  const chartWidth = Math.max(width - 68, 0);
   // Итог горизонта: последняя точка графика (12 лет), а не «10 лет» —
   // раньше подпись «через 10 лет» не совпадала с концом линии на графике.
   const lastPoint = plan.points[plan.points.length - 1];
@@ -420,9 +467,9 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
     plan.manualYield !== null
       ? `Основа: ваша доходность ${fmt(plan.manualYield, 1)}% нетто — ${money(plan.manualIncome ?? 0, 0, cur)} в год. Фактические выплаты не учитываются`
       : plan.basis === 'fact'
-        ? `Основа: фактические выплаты за 12 месяцев (${money(plan.factNet ?? 0, 0, cur)} нетто)`
+        ? `Основа: фактические выплаты за 12 месяцев (${showMoney(plan.factNet ?? 0)} нетто)`
         : plan.basis === 'plan'
-          ? `Основа: объявленные выплаты на 12 месяцев (${money(plan.plannedNet ?? 0, 0, cur)} нетто). Факта за год нет`
+          ? `Основа: объявленные выплаты на 12 месяцев (${showMoney(plan.plannedNet ?? 0)} нетто). Факта за год нет`
           : 'Основа: выплат не найдено, оценка по условной доходности 6% годовых до налога';
 
   let banner: { text: string; color: string };
@@ -472,7 +519,11 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
   };
 
   return (
-    <ScrollView contentContainerStyle={[s.page, { paddingBottom: 28 + insets.bottom }]}>
+    <ScrollView
+      contentContainerStyle={[s.page, { paddingBottom: 28 + insets.bottom }]}
+      keyboardShouldPersistTaps="handled"
+      automaticallyAdjustKeyboardInsets
+    >
       {demo && (
         <View style={s.demoBanner}>
           <Text style={s.demoText}>Демо-режим · данные вымышленные</Text>
@@ -482,13 +533,13 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
       {/* Main block: goal and progress */}
       {/* Карточка цели — плотная тёмная плашка, без матовой дымки:
           на ней много мелкого серого текста, размытие его съедало. */}
-      <View style={[s.card, { paddingVertical: 24, alignItems: 'center' }]}>
+      <LiquidGlass intensity={0.38} borderRadius={22} blurAmount={28} style={[s.card, { paddingVertical: 24, alignItems: 'center' }]}>
         <ProgressRing progress={plan.progress} size={168} />
         <Text style={[s.statLabel, { marginTop: 16 }]}>Пассивный доход сейчас, нетто</Text>
         <Text style={[s.bigValue, { fontSize: 28 }]} numberOfLines={1} adjustsFontSizeToFit>
-          {money(plan.currentNet, 0, cur)}
+          {showMoney(plan.currentNet)}
         </Text>
-        <Text style={[s.label, { marginTop: 4 }]}>Цель: {money(prefs.goalIncome, 0, cur)} в год</Text>
+        <Text style={[s.label, { marginTop: 4 }]}>Цель: {showMoney(prefs.goalIncome)} в год</Text>
 
         {goalDateText ? (
           <View style={s.goalDateBadge}>
@@ -515,7 +566,7 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
             Не учтено выплат в валюте без курса: {skipped}. Доход может быть занижен.
           </Text>
         )}
-      </View>
+      </LiquidGlass>
 
       {/* Parameters */}
       <Text style={s.sectionTitle}>Параметры цели</Text>
@@ -526,6 +577,7 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
           keyboardType="number-pad"
           value={targetDraft}
           onChangeText={setTargetDraft}
+          secureTextEntry={hidden}
           onSubmitEditing={commitParams}
           placeholder="например, 150000"
           placeholderTextColor={C.dim}
@@ -537,6 +589,7 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
           keyboardType="number-pad"
           value={addDraft}
           onChangeText={setAddDraft}
+          secureTextEntry={hidden}
           onSubmitEditing={commitParams}
           placeholder="0"
           placeholderTextColor={C.dim}
@@ -562,14 +615,14 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
           меняет только эту вкладку.
         </Text>
 
-        <Pressable style={[s.btn, s.btnPrimary]} onPress={commitParams} accessibilityRole="button">
+        <MotionPressable style={[s.btn, s.btnPrimary]} onPress={commitParams} accessibilityRole="button">
           <Text style={s.btnPrimaryText}>Применить параметры</Text>
-        </Pressable>
+        </MotionPressable>
 
         <Text style={[s.inputLabel, { marginTop: 14 }]}>Год достижения</Text>
         <View style={s.periodRowWrap}>
           {yearOptions.map((y) => (
-            <Pressable
+            <MotionPressable
               key={y}
               onPress={() => onPrefs({ goalYear: y, goalDate: null })}
               style={[s.periodThird, prefs.goalYear === y && !prefs.goalDate && s.periodBtnActive]}
@@ -579,15 +632,15 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
                 {y}
                 <Text style={{ color: C.dim, fontSize: 11 }}> · {years(y - currentYear)}</Text>
               </Text>
-            </Pressable>
+            </MotionPressable>
           ))}
-          <Pressable
+          <MotionPressable
             onPress={() => setCustomYear((v) => !v)}
             style={[s.periodThird, customYear && s.periodBtnActive]}
             accessibilityRole="button"
           >
             <Text style={[s.periodText, customYear && s.periodTextActive]}>Своя</Text>
-          </Pressable>
+          </MotionPressable>
         </View>
         {customYear && (
           <View style={{ marginTop: 10 }}>
@@ -620,29 +673,29 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
           accessibilityLabel="Своя дата цели в формате день, месяц, год"
         />
         <View style={s.goalDatePresetRow}>
-          <Pressable onPress={() => applyPresetDate(1)} style={s.periodBtn} accessibilityRole="button">
+          <MotionPressable onPress={() => applyPresetDate(1)} style={s.periodBtn} accessibilityRole="button">
             <Text style={s.periodText}>Через год</Text>
-          </Pressable>
-          <Pressable onPress={() => applyPresetDate(3)} style={s.periodBtn} accessibilityRole="button">
+          </MotionPressable>
+          <MotionPressable onPress={() => applyPresetDate(3)} style={s.periodBtn} accessibilityRole="button">
             <Text style={s.periodText}>Через 3 года</Text>
-          </Pressable>
-          <Pressable onPress={() => applyPresetDate(5)} style={s.periodBtn} accessibilityRole="button">
+          </MotionPressable>
+          <MotionPressable onPress={() => applyPresetDate(5)} style={s.periodBtn} accessibilityRole="button">
             <Text style={s.periodText}>Через 5 лет</Text>
-          </Pressable>
+          </MotionPressable>
           {prefs.goalDate && (
-            <Pressable onPress={clearDate} style={s.periodBtn} accessibilityRole="button">
+            <MotionPressable onPress={clearDate} style={s.periodBtn} accessibilityRole="button">
               <Text style={[s.periodText, { color: C.red }]}>Убрать</Text>
-            </Pressable>
+            </MotionPressable>
           )}
         </View>
         {dateError && <Text style={[s.errorText, { marginTop: 6 }]}>{dateError}</Text>}
-        <Pressable
+        <MotionPressable
           style={[s.btn, s.btnPrimary, { marginTop: 10 }]}
           onPress={commitDate}
           accessibilityRole="button"
         >
           <Text style={s.btnPrimaryText}>Сохранить дату</Text>
-        </Pressable>
+        </MotionPressable>
         <Text style={s.hint}>
           Дата видна отдельным бейджем вверху. Год из неё подставляется в прогноз, а сам
           день сохраняется и показывается в бейдже и параметрах.
@@ -651,14 +704,14 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
         <Text style={[s.inputLabel, { marginTop: 14 }]}>Рост пополнений с инфляцией</Text>
         <View style={s.periodRowEq}>
           {INFLATION_OPTIONS.map((o) => (
-            <Pressable
+            <MotionPressable
               key={o.label}
               onPress={() => onPrefs({ goalInflation: o.v })}
               style={[s.periodEq, prefs.goalInflation === o.v && s.periodBtnActive]}
               accessibilityRole="button"
             >
               <Text style={[s.periodText, prefs.goalInflation === o.v && s.periodTextActive]}>{o.label}</Text>
-            </Pressable>
+            </MotionPressable>
           ))}
         </View>
       </View>
@@ -666,17 +719,17 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
       {/* What we have and what is needed */}
       <Text style={s.sectionTitle}>Доход</Text>
       <View style={s.card}>
-        <Row k="По плану на 12 месяцев, нетто" v={loading ? '…' : plan.plannedNet !== null ? money(plan.plannedNet, 0, cur) : 'нет выплат в плане'} />
-        <Row k="Факт за 12 месяцев, нетто" v={loading ? '…' : plan.factNet !== null ? money(plan.factNet, 0, cur) : 'операций нет'} />
+        <Row k="По плану на 12 месяцев, нетто" v={loading ? '…' : plan.plannedNet !== null ? showMoney(plan.plannedNet) : 'нет выплат в плане'} />
+        <Row k="Факт за 12 месяцев, нетто" v={loading ? '…' : plan.factNet !== null ? showMoney(plan.factNet) : 'операций нет'} />
         <Row k="Доходность нетто" v={`${fmt(plan.netYield * 100, 2)}%`} />
-        <Row k="Стоимость портфеля" v={money(data.totalValue, 0, cur)} />
+        <Row k="Стоимость портфеля" v={showMoney(data.totalValue)} />
       </View>
 
       <Text style={s.sectionTitle}>Что нужно</Text>
       <View style={s.card}>
         <Row
           k={`Капитал для цели при текущей доходности`}
-          v={plan.requiredCapital !== null ? money(plan.requiredCapital, 0, cur) : '—'}
+          v={plan.requiredCapital !== null ? showMoney(plan.requiredCapital) : '—'}
         />
         <Row
           k={`Пополнение в месяц, чтобы успеть ${goalTargetText}`}
@@ -687,23 +740,23 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
                 : '—'
               : plan.requiredMonthly === 0
                 ? 'не нужно'
-                : money(plan.requiredMonthly, 0, cur)
+                : showMoney(plan.requiredMonthly)
           }
         />
-        <Row k={`Портфель в ${lastPoint.year} году`} v={moneyShort(lastPoint.portfolio, cur)} />
-        <Row k={`Доход в ${lastPoint.year} году, в год`} v={money(lastPoint.income, 0, cur)} />
+        <Row k={`Портфель в ${lastPoint.year} году`} v={showMoneyShort(lastPoint.portfolio)} />
+        <Row k={`Доход в ${lastPoint.year} году, в год`} v={showMoney(lastPoint.income)} />
       </View>
 
       {/* Forecast */}
       <Text style={s.sectionTitle}>Прогноз дохода по годам</Text>
       <View style={s.card}>
-        <ForecastChart plan={plan} target={prefs.goalIncome} width={chartWidth} height={190} cur={cur} />
+        <ForecastChart plan={plan} target={prefs.goalIncome} width={chartWidth} height={190} cur={cur} hidden={hidden} />
         <Text style={s.axisText}>
           Доход реинвестируется, цены активов не растут — осторожная оценка. Пополнения растут с инфляцией, если она задана.
         </Text>
       </View>
       <Text style={s.footer}>{DISCLAIMER_SHORT}</Text>
-      <Text style={s.footer}>Налог {Math.round(prefs.taxRate * 100)}% уже учтён в ежегодном доходе.</Text>
+      <Text style={s.footer}>Налог {Math.round(prefs.taxRate)}% уже учтён в ежегодном доходе.</Text>
     </ScrollView>
   );
 };

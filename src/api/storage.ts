@@ -36,7 +36,7 @@ export const DEFAULT_PREFS: Prefs = {
   refreshOnOpen: true,
   autoRefresh: true,
   themeMode: 'dark',
-  accent: 'gold',
+  accent: 'pink',
   wallpaper: 'none',
   payoutNotify: true,
   materialYou: false,
@@ -70,7 +70,7 @@ export const DEFAULT_PREFS: Prefs = {
   // Первый запуск: свежая установка всегда проходит онбординг
   onboarded: false,
   lang: 'ru',
-  lockEnabled: true,
+  lockEnabled: false,
   biometricEnabled: false,
 };
 
@@ -120,7 +120,8 @@ export const loadPrefs = async (): Promise<Prefs> => {
     // Чистим поля от невалидных значений
     merged.defaultPeriod = oneOf(merged.defaultPeriod, VALID_PERIODS, 30);
     merged.themeMode = oneOf(merged.themeMode, VALID_THEMES, 'dark');
-    merged.accent = oneOf(merged.accent, VALID_ACCENTS, 'gold');
+    // Старый стандартный gold заменяем на новый pink; остальные выбранные акценты сохраняем.
+    merged.accent = oneOf(merged.accent === 'gold' ? 'pink' : merged.accent, VALID_ACCENTS, 'pink');
     merged.wallpaper = oneOf(merged.wallpaper, VALID_WALLPAPERS, 'none');
     merged.payoutNotify = merged.payoutNotify !== false;
     merged.materialYou = merged.materialYou === true;
@@ -189,9 +190,9 @@ export const loadPrefs = async (): Promise<Prefs> => {
 
   // Первый запуск и защита. У старой установки флага нет — тогда считаем,
   // что онбординг пройден: обновление не должно выкидывать на приветствие.
-  merged.onboarded = merged.onboarded === true;
+  merged.onboarded = typeof parsed.onboarded === 'boolean' ? parsed.onboarded : true;
   merged.lang = merged.lang === 'en' ? 'en' : 'ru';
-  merged.lockEnabled = merged.lockEnabled === true;
+  merged.lockEnabled = parsed.lockEnabled === true;
   merged.biometricEnabled = merged.biometricEnabled === true;
 
     // Порядок вкладок должен содержать все четыре известные вкладки без повторов

@@ -2,7 +2,12 @@
 // Данные берутся из того же источника, что и список выплат в аналитике:
 // объявленные из API и прогноз по истории. Ничего не выдумываем.
 import React, { useMemo, useState } from 'react';
-import { Pressable, Text, useWindowDimensions, View } from 'react-native';
+import {
+  Text,
+  useWindowDimensions,
+  View,
+} from 'react-native';
+import { MotionPressable } from './Motion';
 import Svg, { Line, Rect, Text as SvgText } from 'react-native-svg';
 
 import type { IncomeSummary } from '../api/client';
@@ -227,29 +232,29 @@ export const PayoutCalendar: React.FC<PayoutCalendarProps> = ({
     <View>
       {/* Период */}
       <View style={s.periodRowWrap}>
-        <Pressable
+        <MotionPressable
           onPress={() => setPeriod(currentYear)}
           style={[s.periodBtn, period === currentYear && s.periodBtnActive]}
           accessibilityRole="button"
         >
           <Text style={[s.periodText, period === currentYear && s.periodTextActive]}>{currentYear}</Text>
-        </Pressable>
-        <Pressable
+        </MotionPressable>
+        <MotionPressable
           onPress={() => setPeriod('next')}
           style={[s.periodBtn, period === 'next' && s.periodBtnActive]}
           accessibilityRole="button"
         >
           <Text style={[s.periodText, period === 'next' && s.periodTextActive]}>На год вперёд</Text>
-        </Pressable>
+        </MotionPressable>
         {years.slice(1).map((y) => (
-          <Pressable
+          <MotionPressable
             key={y}
             onPress={() => setPeriod(y)}
             style={[s.periodBtn, period === y && s.periodBtnActive]}
             accessibilityRole="button"
           >
             <Text style={[s.periodText, period === y && s.periodTextActive]}>{y}</Text>
-          </Pressable>
+          </MotionPressable>
         ))}
       </View>
 
@@ -465,7 +470,7 @@ export const PayoutCalendar: React.FC<PayoutCalendarProps> = ({
       )}
 
       {onToggleCoupons && (
-        <Pressable
+        <MotionPressable
           onPress={onToggleCoupons}
           style={[s.periodBtn, { marginTop: 12, alignSelf: 'flex-start' }]}
           accessibilityRole="switch"
@@ -474,7 +479,7 @@ export const PayoutCalendar: React.FC<PayoutCalendarProps> = ({
           <Text style={[s.periodText, showCoupons && s.periodTextActive]}>
             {showCoupons ? '✓ Купоны учтены' : 'Купоны не учтены'}
           </Text>
-        </Pressable>
+        </MotionPressable>
       )}
 
       <Text style={s.footer}>

@@ -1,7 +1,7 @@
 // Цвета Material You (обои) на Android 12+.
 //
 // Библиотеки с готовым мостом в Expo SDK 58 нет, поэтому мост свой:
-// `modules/liquid-glass/.../MaterialYouColors.kt` читает системные ресурсы
+// `modules/liquid-glass/.../LiquidGlassModule.kt` читает системные ресурсы
 // android.R.color.system_accent1_* / system_neutral1_*. На Android < 12
 // нативный модуль вернёт available=false, и приложение останется на
 // выбранном вручную акценте.

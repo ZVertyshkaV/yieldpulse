@@ -1,389 +1,375 @@
-// Онбординг первого запуска: язык → приветствие → соглашение → токен → PIN.
-//
-// Показывается один раз. Флаг «пройден» лежит в настройках (Prefs.onboarded),
-// поэтому после обновления приложения его не заставит проходить заново.
+// True Yieldi 3.0 — redesigned first-run experience.
+// Flow: welcome → legal → token (or demo) → optional access-code setup.
 
 import React, { useState } from 'react';
-import {
-  ActivityIndicator,
-  Linking,
-  Pressable,
-  ScrollView,
-  Text,
-  TextInput,
-  useWindowDimensions,
-  View,
-} from 'react-native';
+import { ActivityIndicator, Linking, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import { MotionPressable, ScreenTransition } from '../components/Motion';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-
 import { C } from '../theme';
-import { s } from '../styles';
-import { type Lang, LANG_NAMES, LANGS, t } from '../i18n';
+import { type Lang, t } from '../i18n';
 import { LegalModal } from '../components/Dialog';
 import { PRIVACY_TEXT, PRIVACY_TITLE, TERMS_TEXT, TERMS_TITLE } from '../legal';
 import { normalizeToken } from '../api/client';
 
 export type OnboardingResult = {
   lang: Lang;
-  /** Пустая строка — пользователь выбрал демо-режим */
   token: string;
   pin: string;
 };
 
-type Step = 'welcome' | 'lang' | 'legal' | 'token' | 'pin';
-
+type Step = 'welcome' | 'legal' | 'token' | 'pin';
 type Props = {
-  /** Проверить токен у API: true — принят */
   onCheckToken: (token: string) => Promise<boolean>;
-  onDone: (r: OnboardingResult) => Promise<void>;
+  onDone: (result: OnboardingResult) => Promise<void>;
 };
-
 const PIN_LEN = 6;
 
 export const OnboardingScreen: React.FC<Props> = ({ onCheckToken, onDone }) => {
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
-
   const [step, setStep] = useState<Step>('welcome');
   const [lang, setLang] = useState<Lang>('ru');
   const [accepted, setAccepted] = useState(false);
   const [legal, setLegal] = useState<'privacy' | 'terms' | null>(null);
   const [token, setToken] = useState('');
-  const [demo, setDemo] = useState(false);
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState('');
   const [pin, setPin] = useState('');
   const [pin2, setPin2] = useState('');
+  const [pinSetup, setPinSetup] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  const tr = (k: Parameters<typeof t>[1]) => t(lang, k);
+  const ru = lang === 'ru';
+  const tr = (key: Parameters<typeof t>[1]) => t(lang, key);
+  const copy = {
+    brandLine: ru ? 'УПРАВЛЯЙТЕ КАПИТАЛОМ' : 'TAKE CONTROL OF YOUR CAPITAL',
+    welcomeTitle: ru ? 'Ваш капитал.\nПод контролем.' : 'Your capital.\nIn control.',
+    welcomeText: ru
+      ? 'Портфель, доходность и будущие выплаты — в одном спокойном и понятном пространстве.'
+      : 'Portfolio, performance and upcoming payouts — in one clear, focused place.',
+    featurePortfolio: ru ? 'Портфель' : 'Portfolio',
+    featureIncome: ru ? 'Доходность' : 'Performance',
+    featurePayouts: ru ? 'Выплаты' : 'Payouts',
+    continue: tr('continue'),
+    legalTitle: ru ? 'Сначала важное' : 'A few important details',
+    legalText: ru
+      ? 'Ознакомьтесь с условиями и политикой конфиденциальности. Приложение не получает права совершать сделки.'
+      : 'Review the terms and privacy policy. The app does not receive permission to place trades.',
+    accepted: ru ? 'Я прочитал(а) и принимаю документы' : 'I have read and accept the documents',
+    mustAccept: ru ? 'Подтвердите согласие, чтобы продолжить.' : 'Accept the documents to continue.',
+    tokenTitle: ru ? 'Подключить портфель' : 'Connect a portfolio',
+    tokenText: ru
+      ? 'Вставьте read-only токен Т-Инвестиции. Он нужен только для чтения данных. Можно ничего не подключать и сначала попробовать демо.'
+      : 'Paste a read-only T-Investments token. It is used only to read your data. You can skip connection and try the demo first.',
+    tokenLabel: ru ? 'Токен доступа' : 'Access token',
+    tokenPlaceholder: ru ? 'Вставьте токен…' : 'Paste your token…',
+    checkToken: ru ? 'Проверить токен' : 'Validate token',
+    checking: ru ? 'Проверяем подключение…' : 'Checking connection…',
+    demoTitle: ru ? 'Сначала посмотреть демо' : 'Explore the demo first',
+    demoText: ru
+      ? 'Откроется пример портфеля с тестовыми данными. Токен и код доступа не нужны.'
+      : 'Open a sample portfolio with fictional data. No token or access code required.',
+    demoButton: ru ? 'Войти в демо без кода' : 'Enter demo without a code',
+    tokenHint: ru ? 'Токен можно добавить позже в настройках.' : 'You can add a token later in Settings.',
+    securityTitle: ru ? 'Защитить вход?' : 'Protect app access?',
+    securityText: ru
+      ? 'Код доступа необязателен. Без него приложение будет открываться сразу. Токен всё равно хранится в защищённом хранилище Android.'
+      : 'An access code is optional. Without it, the app opens directly. Your token is still kept in Android secure storage.',
+    noPin: ru ? 'Продолжить без кода' : 'Continue without a code',
+    addPin: ru ? 'Добавить код доступа' : 'Add an access code',
+    pinLabel: ru ? 'Новый код · 6 цифр' : 'New code · 6 digits',
+    pinRepeat: ru ? 'Повторите код' : 'Repeat code',
+    saveWithPin: ru ? 'Сохранить с кодом' : 'Save with code',
+    skipPin: ru ? 'Не устанавливать код' : 'Skip access code',
+    back: tr('back'),
+    footer: ru
+      ? 'Информация носит справочный характер и не является индивидуальной инвестиционной рекомендацией.'
+      : 'Information is for reference only and is not individual investment advice.',
+    genericError: ru ? 'Не удалось завершить настройку.' : 'Setup could not be completed.',
+    pinLength: ru ? 'Код должен содержать 6 цифр.' : 'The code must contain 6 digits.',
+    pinMismatch: ru ? 'Коды не совпадают.' : 'The codes do not match.',
+  };
 
   const back = () => {
     setError('');
-    if (step === 'lang') return;
-    if (step === 'welcome') return;
-    else if (step === 'legal') setStep('welcome');
+    if (step === 'legal') setStep('welcome');
     else if (step === 'token') setStep('legal');
-    else if (step === 'pin') setStep('token');
+    else if (step === 'pin') {
+      setStep('token');
+      setPinSetup(false);
+    }
   };
 
-  // Токен проверяем до перехода к PIN, чтобы не заставлять вводить код впустую
   const submitToken = async () => {
-    const v = normalizeToken(token);
-    if (!v) {
+    const value = normalizeToken(token);
+    if (!value) {
       setError(tr('tokenEmpty'));
       return;
     }
+    if (checking) return;
     setChecking(true);
     setError('');
     try {
-      const ok = await onCheckToken(v);
-      if (ok) setStep('pin');
-      else setError(tr('errToken'));
-    } catch {
-      setError(tr('errNetwork'));
+      const valid = await onCheckToken(value);
+      if (valid) {
+        setToken(value);
+        setStep('pin');
+        setPinSetup(false);
+      } else {
+        setError(tr('errToken'));
+      }
+    } catch (e) {
+      const detail = e instanceof Error ? e.message : tr('errNetwork');
+      setError(tr('errNetwork') + ' ' + detail);
     } finally {
       setChecking(false);
     }
   };
 
-  const finish = async () => {
-    if (pin.length !== PIN_LEN) {
-      setError(`PIN — ${PIN_LEN} цифр`);
-      return;
+  const finish = async (withPin: boolean, asDemo = false) => {
+    if (saving) return;
+    if (withPin) {
+      if (pin.length !== PIN_LEN || pin2.length !== PIN_LEN) {
+        setError(copy.pinLength);
+        return;
+      }
+      if (pin !== pin2) {
+        setError(copy.pinMismatch);
+        return;
+      }
     }
-    if (pin !== pin2) {
-      setError(true ? 'PIN не совпал' : 'PIN does not match');
+    const cleanToken = asDemo ? '' : normalizeToken(token);
+    if (!asDemo && !cleanToken) {
+      setError(tr('tokenEmpty'));
+      setStep('token');
       return;
     }
     setSaving(true);
     setError('');
     try {
-      await onDone({ lang, token: demo ? '' : normalizeToken(token), pin });
-    } catch {
-      setError(tr('errUnknown'));
+      await onDone({ lang, token: cleanToken, pin: withPin ? pin : '' });
+    } catch (e) {
+      const detail = e instanceof Error && e.message ? e.message : copy.genericError;
+      setError(detail);
       setSaving(false);
     }
   };
 
-  const primary = (label: string, onPress: () => void, disabled = false) => (
-    <Pressable
+  const button = (
+    label: string,
+    onPress: () => void,
+    variant: 'primary' | 'secondary' = 'primary',
+    disabled = false,
+    loading = false,
+  ) => (
+    <MotionPressable
       onPress={disabled ? undefined : onPress}
-      style={[s.btn, s.btnPrimary, disabled && s.btnDisabled, { marginTop: 18 }]}
+      disabled={disabled}
+      style={{
+        minHeight: 54, borderRadius: 18, marginTop: 12, paddingHorizontal: 18, paddingVertical: 14,
+        alignItems: 'center', justifyContent: 'center',
+        backgroundColor: variant === 'primary' ? C.accent : C.card2,
+        borderWidth: variant === 'primary' ? 0 : 1, borderColor: C.line,
+        opacity: disabled ? 0.48 : 1,
+      }}
       accessibilityRole="button"
       accessibilityState={{ disabled }}
     >
-      <Text style={s.btnPrimaryText}>{label}</Text>
-    </Pressable>
+      {loading ? (
+        <ActivityIndicator color={variant === 'primary' ? C.onAccent : C.text} />
+      ) : (
+        <Text style={{ color: variant === 'primary' ? C.onAccent : C.text, fontSize: 15, fontWeight: '700' }}>
+          {label}
+        </Text>
+      )}
+    </MotionPressable>
   );
 
-  const ghost = (label: string, onPress: () => void) => (
-    <Pressable onPress={onPress} style={[s.btn, s.btnGhost]} accessibilityRole="button">
-      <Text style={s.btnGhostText}>{label}</Text>
-    </Pressable>
-  );
-
-  const dots = (
-    <View style={{ flexDirection: 'row', gap: 6, marginBottom: 18 }}>
-      {(['lang', 'welcome', 'legal', 'token', 'pin'] as Step[]).map((x) => (
-        <View
-          key={x}
-          style={{
-            height: 3,
-            flex: 1,
-            borderRadius: 2,
-            backgroundColor: x === step ? C.accent : C.line,
-          }}
-        />
-      ))}
-    </View>
-  );
+  const stepIndex = ({ welcome: 0, legal: 1, token: 2, pin: 3 } as Record<Step, number>)[step];
+  const steps = ru ? ['Старт', 'Условия', 'Портфель', 'Защита'] : ['Start', 'Terms', 'Portfolio', 'Security'];
 
   return (
-    <View style={{ flex: 1, backgroundColor: C.bg, paddingTop: insets.top + 16 }}>
-      <ScrollView
-        contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: insets.bottom + 28 }}
-        keyboardShouldPersistTaps="handled"
-      >
-        {dots}
+    <View style={{ flex: 1, backgroundColor: C.bg, paddingTop: insets.top + 10 }}>
+      <View style={{ paddingHorizontal: 22, paddingBottom: 10, flexDirection: 'row', alignItems: 'center' }}>
+        <View style={{ width: 42, height: 42, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: C.accentSoft, borderWidth: 1, borderColor: C.line, marginRight: 11 }}>
+          <Text style={{ color: C.accent, fontSize: 22, fontWeight: '800' }}>Y</Text>
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text style={{ color: C.text, fontSize: 15, fontWeight: '800', letterSpacing: 1.5 }}>TRUE YIELDI</Text>
+          <Text style={{ color: C.dim, fontSize: 9, fontWeight: '700', letterSpacing: 1.35, marginTop: 2 }}>{copy.brandLine}</Text>
+        </View>
+        <MotionPressable
+          onPress={() => { setLang((current) => current === 'ru' ? 'en' : 'ru'); setError(''); }}
+          style={{ paddingHorizontal: 13, paddingVertical: 9, borderRadius: 13, borderWidth: 1, borderColor: C.line, backgroundColor: C.card }}
+          accessibilityRole="button"
+          accessibilityLabel={ru ? 'Switch language to English' : 'Переключить язык на русский'}
+        >
+          <Text style={{ color: C.text, fontSize: 12, fontWeight: '800' }}>{ru ? 'RU · EN' : 'EN · RU'}</Text>
+        </MotionPressable>
+      </View>
 
-        {/* Шаг 1: язык */}
-        {step === 'lang' && (
-          <>
-            <Text style={{ color: C.text, fontSize: 26, fontWeight: '600', marginTop: 8 }}>
-              {tr('langTitle')}
+      <View style={{ flexDirection: 'row', paddingHorizontal: 22, gap: 6, marginBottom: 8 }}>
+        {steps.map((label, index) => (
+          <View key={label} style={{ flex: 1 }}>
+            <View style={{ height: 4, borderRadius: 4, backgroundColor: index <= stepIndex ? C.accent : C.line }} />
+            <Text style={{ color: index === stepIndex ? C.text : C.dim, fontSize: 9, marginTop: 5, fontWeight: '700' }}>
+              {label}
             </Text>
-            <Text style={{ color: C.dim, fontSize: 14, lineHeight: 21, marginTop: 10 }}>
-              {tr('langText')}
-            </Text>
-            {LANGS.map((l) => (
-              <Pressable
-                key={l.id}
-                onPress={() => setLang(l.id)}
-                style={[
-                  s.card,
-                  { marginTop: 12, flexDirection: 'row', alignItems: 'center', borderColor: lang === l.id ? C.accent : C.line },
-                ]}
-                accessibilityRole="radio"
-                accessibilityState={{ checked: lang === l.id }}
+          </View>
+        ))}
+      </View>
+
+      <ScreenTransition key={step} duration={240}>
+        <ScrollView
+          style={{ flex: 1 }}
+          contentContainerStyle={{ flexGrow: 1, paddingHorizontal: width < 380 ? 18 : 22, paddingTop: 8, paddingBottom: insets.bottom + 28 }}
+          keyboardShouldPersistTaps="handled"
+          automaticallyAdjustKeyboardInsets
+          showsVerticalScrollIndicator={false}
+        >
+          {step === 'welcome' && (
+            <>
+              <LinearGradient
+                colors={['#3A1834', '#211321', '#120B14']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={{ minHeight: 250, borderRadius: 28, padding: 22, overflow: 'hidden', borderWidth: 1, borderColor: 'rgba(246,190,224,0.18)', justifyContent: 'space-between' }}
               >
-                <Text style={{ color: C.text, fontSize: 16, fontWeight: '500', flex: 1 }}>{l.native}</Text>
-                {lang === l.id && <Text style={{ color: C.accent, fontSize: 18, fontWeight: '600' }}>✓</Text>}
-              </Pressable>
-            ))}
-            {primary(tr('continue'), () => setStep('welcome'))}
-          </>
-        )}
+                <View style={{ position: 'absolute', width: 190, height: 190, borderRadius: 95, borderWidth: 1, borderColor: 'rgba(238,59,152,0.24)', right: -34, top: -50 }} />
+                <View style={{ position: 'absolute', width: 132, height: 132, borderRadius: 66, borderWidth: 1, borderColor: 'rgba(238,59,152,0.18)', right: -5, top: -20 }} />
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <View style={{ backgroundColor: 'rgba(238,59,152,0.16)', paddingHorizontal: 11, paddingVertical: 7, borderRadius: 20 }}>
+                    <Text style={{ color: '#F06BAF', fontSize: 10, fontWeight: '800', letterSpacing: 1.3 }}>YIELDI · 3.0</Text>
+                  </View>
+                  <Text style={{ color: '#C9AFC3', fontSize: 11, fontWeight: '700' }}>● LIVE VIEW</Text>
+                </View>
+                <View style={{ marginTop: 30 }}>
+                  <Text style={{ color: '#EBDCE8', fontSize: 11, fontWeight: '700', letterSpacing: 1.2, marginBottom: 10 }}>{copy.brandLine}</Text>
+                  <Text style={{ color: '#FFF5FB', fontSize: width < 380 ? 31 : 36, lineHeight: width < 380 ? 37 : 43, fontWeight: '800', letterSpacing: -1 }}>
+                    {copy.welcomeTitle}
+                  </Text>
+                  <Text style={{ color: '#D0BCCD', fontSize: 14, lineHeight: 21, marginTop: 13, maxWidth: 340 }}>{copy.welcomeText}</Text>
+                </View>
+                <View style={{ flexDirection: 'row', gap: 8, marginTop: 26, flexWrap: 'wrap' }}>
+                  {[copy.featurePortfolio, copy.featureIncome, copy.featurePayouts].map((label) => (
+                    <View key={label} style={{ borderWidth: 1, borderColor: 'rgba(246,190,224,0.18)', borderRadius: 30, paddingHorizontal: 11, paddingVertical: 7, backgroundColor: 'rgba(255,255,255,0.05)' }}>
+                      <Text style={{ color: '#F0E2EC', fontSize: 11, fontWeight: '600' }}>{label}</Text>
+                    </View>
+                  ))}
+                </View>
+              </LinearGradient>
 
-        {/* Шаг 2: приветствие */}
-        {step === 'welcome' && (
-          <>
-            <Text style={{ color: C.text, fontSize: 30, fontWeight: '600', lineHeight: 37, marginTop: 8 }}>
-              {tr('welcomeTitle')}
-            </Text>
-            <Text style={{ color: C.dim, fontSize: 14, lineHeight: 21, marginTop: 12 }}>
-              {tr('welcomeText')}
-            </Text>
-            {[tr('welcomePoint1'), tr('welcomePoint2'), tr('welcomePoint3')].map((p) => (
-              <View key={p} style={{ flexDirection: 'row', marginTop: 14, alignItems: 'flex-start' }}>
-                <Text style={{ color: C.accent, fontSize: 15, fontWeight: '600', marginRight: 9, marginTop: 1 }}>✓</Text>
-                <Text style={{ color: C.text, fontSize: 14, lineHeight: 21, flex: 1 }}>{p}</Text>
-              </View>
-            ))}
-            {primary(tr('continue'), () => setStep('legal'))}
-            {ghost(tr('back'), back)}
-          </>
-        )}
-
-        {/* Шаг 3: соглашение */}
-        {step === 'legal' && (
-          <>
-            <Text style={{ color: C.text, fontSize: 26, fontWeight: '600', marginTop: 8 }}>
-              {tr('legalTitle')}
-            </Text>
-            <Text style={{ color: C.dim, fontSize: 14, lineHeight: 21, marginTop: 10 }}>
-              {tr('legalText')}
-            </Text>
-
-            <Pressable style={[s.card, { marginTop: 14 }]} onPress={() => setLegal('terms')} accessibilityRole="button">
-              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                <Text style={{ color: C.text, fontSize: 15, flex: 1, fontWeight: '500' }}>{tr('legalTerms')}</Text>
-                <Text style={{ color: C.accent, fontSize: 13 }}>›</Text>
-              </View>
-            </Pressable>
-            <Pressable style={[s.card, { marginTop: 8 }]} onPress={() => setLegal('privacy')} accessibilityRole="button">
-              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                <Text style={{ color: C.text, fontSize: 15, flex: 1, fontWeight: '500' }}>{tr('legalPrivacy')}</Text>
-                <Text style={{ color: C.accent, fontSize: 13 }}>›</Text>
-              </View>
-            </Pressable>
-
-            <Pressable
-              onPress={() => setAccepted((v) => !v)}
-              style={{ flexDirection: 'row', alignItems: 'center', marginTop: 18, minHeight: 44 }}
-              accessibilityRole="checkbox"
-              accessibilityState={{ checked: accepted }}
-            >
-              <View
-                style={{
-                  width: 24,
-                  height: 24,
-                  borderRadius: 6,
-                  borderWidth: 2,
-                  borderColor: accepted ? C.accent : C.dim,
-                  backgroundColor: accepted ? C.accent : 'transparent',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  marginRight: 12,
-                }}
-              >
-                {accepted && <Text style={{ color: C.onAccent, fontSize: 15, fontWeight: '700' }}>✓</Text>}
-              </View>
-              <Text style={{ color: C.text, fontSize: 14, flex: 1 }}>{tr('legalRead')}</Text>
-            </Pressable>
-
-            {primary(tr('continue'), () => setStep('token'), !accepted)}
-            {!accepted && (
-              <Text style={{ color: C.dim, fontSize: 12, marginTop: 8, textAlign: 'center' }}>
-                {tr('legalMustAccept')}
+              <Text style={{ color: C.text, fontSize: 19, fontWeight: '800', marginTop: 24 }}>
+                {ru ? 'Всё важное — в одном месте' : 'Everything that matters, in one place'}
               </Text>
-            )}
-            {ghost(tr('back'), back)}
-          </>
-        )}
+              {[tr('welcomePoint1'), tr('welcomePoint2'), tr('welcomePoint3')].map((item, index) => (
+                <View key={item} style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: C.line }}>
+                  <View style={{ width: 30, height: 30, borderRadius: 10, backgroundColor: C.accentSoft, alignItems: 'center', justifyContent: 'center', marginRight: 12 }}>
+                    <Text style={{ color: C.accent, fontSize: 13, fontWeight: '800' }}>{index + 1}</Text>
+                  </View>
+                  <Text style={{ color: C.text, fontSize: 13, lineHeight: 19, flex: 1 }}>{item}</Text>
+                </View>
+              ))}
+              {button(copy.continue, () => setStep('legal'))}
+            </>
+          )}
 
-        {/* Шаг 4: токен */}
-        {step === 'token' && (
-          <>
-            <Text style={{ color: C.text, fontSize: 26, fontWeight: '600', marginTop: 8 }}>
-              {tr('tokenTitle')}
-            </Text>
-            <Text style={{ color: C.dim, fontSize: 14, lineHeight: 21, marginTop: 10 }}>
-              {tr('tokenText')}
-            </Text>
+          {step === 'legal' && (
+            <>
+              <Text style={{ color: C.text, fontSize: 29, lineHeight: 35, fontWeight: '800', marginTop: 12 }}>{copy.legalTitle}</Text>
+              <Text style={{ color: C.dim, fontSize: 14, lineHeight: 21, marginTop: 10 }}>{copy.legalText}</Text>
+              {[
+                { title: tr('legalTerms'), subtitle: ru ? 'Правила использования приложения' : 'Terms of service', type: 'terms' as const },
+                { title: tr('legalPrivacy'), subtitle: ru ? 'Какие данные хранятся на устройстве' : 'How data is stored on your device', type: 'privacy' as const },
+              ].map((item) => (
+                <MotionPressable key={item.type} onPress={() => setLegal(item.type)} style={{ backgroundColor: C.card, borderRadius: 20, borderWidth: 1, borderColor: C.line, padding: 17, marginTop: 13, flexDirection: 'row', alignItems: 'center' }} accessibilityRole="button">
+                  <View style={{ width: 42, height: 42, borderRadius: 14, backgroundColor: C.accentSoft, alignItems: 'center', justifyContent: 'center', marginRight: 13 }}>
+                    <Text style={{ color: C.accent, fontSize: 18, fontWeight: '800' }}>{item.type === 'terms' ? '§' : '⌑'}</Text>
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ color: C.text, fontSize: 14, fontWeight: '700' }}>{item.title}</Text>
+                    <Text style={{ color: C.dim, fontSize: 11, marginTop: 4 }}>{item.subtitle}</Text>
+                  </View>
+                  <Text style={{ color: C.accent, fontSize: 24, marginLeft: 8 }}>›</Text>
+                </MotionPressable>
+              ))}
+              <MotionPressable onPress={() => setAccepted((value) => !value)} style={{ flexDirection: 'row', alignItems: 'center', marginTop: 21, minHeight: 50, paddingHorizontal: 2 }} accessibilityRole="checkbox" accessibilityState={{ checked: accepted }}>
+                <View style={{ width: 25, height: 25, borderRadius: 8, borderWidth: 1.5, borderColor: accepted ? C.accent : C.dim, backgroundColor: accepted ? C.accent : 'transparent', alignItems: 'center', justifyContent: 'center', marginRight: 12 }}>
+                  {accepted && <Text style={{ color: C.onAccent, fontWeight: '900' }}>✓</Text>}
+                </View>
+                <Text style={{ color: C.text, fontSize: 13, lineHeight: 19, flex: 1 }}>{copy.accepted}</Text>
+              </MotionPressable>
+              {!accepted && <Text style={{ color: C.dim, fontSize: 11, marginTop: 3 }}>{copy.mustAccept}</Text>}
+              {button(copy.continue, () => setStep('token'), 'primary', !accepted)}
+              {button(copy.back, back, 'secondary')}
+            </>
+          )}
 
-            <Text style={[s.inputLabel, { marginTop: 20 }]}>{tr('tokenLabel')}</Text>
-            <TextInput
-              value={token}
-              onChangeText={(v) => {
-                setToken(v);
-                setError('');
-                setDemo(false);
-              }}
-              placeholder={tr('tokenPlaceholder')}
-              placeholderTextColor={C.dim}
-              autoCapitalize="none"
-              autoCorrect={false}
-              style={[s.input, { marginTop: 8, width: Math.max(width - 40, 200) }]}
-            />
-
-            <Pressable onPress={() => setHelpOpen((v) => !v)} hitSlop={8} style={{ marginTop: 12 }}>
-              <Text style={{ color: C.accent, fontSize: 13, fontWeight: '500' }}>
-                {tr('tokenHowTo')} {helpOpen ? '▲' : '▼'}
-              </Text>
-            </Pressable>
-            {helpOpen && (
-              <View style={[s.card, { marginTop: 10 }]}>
-                <Text style={{ color: C.text, fontSize: 13, lineHeight: 20 }}>{tr('tokenHelpText')}</Text>
+          {step === 'token' && (
+            <>
+              <Text style={{ color: C.text, fontSize: 29, lineHeight: 35, fontWeight: '800', marginTop: 12 }}>{copy.tokenTitle}</Text>
+              <Text style={{ color: C.dim, fontSize: 14, lineHeight: 21, marginTop: 10 }}>{copy.tokenText}</Text>
+              <View style={{ backgroundColor: C.card, borderRadius: 22, borderWidth: 1, borderColor: C.line, padding: 17, marginTop: 20 }}>
+                <Text style={{ color: C.text, fontSize: 13, fontWeight: '800' }}>{copy.tokenLabel}</Text>
+                <TextInput value={token} onChangeText={(value) => { setToken(value); setError(''); }} placeholder={copy.tokenPlaceholder} placeholderTextColor={C.dim} autoCapitalize="none" autoCorrect={false} autoComplete="off" spellCheck={false} textContentType="none" style={{ minHeight: 52, borderRadius: 14, backgroundColor: C.card2, color: C.text, borderWidth: 1, borderColor: C.line, paddingHorizontal: 14, marginTop: 10, fontSize: 14 }} accessibilityLabel={copy.tokenLabel} />
+                <MotionPressable onPress={() => setHelpOpen((value) => !value)} hitSlop={8} style={{ marginTop: 13 }}>
+                  <Text style={{ color: C.accent, fontSize: 12, fontWeight: '700' }}>{tr('tokenHowTo')} {helpOpen ? '−' : '+'}</Text>
+                </MotionPressable>
+                {helpOpen && <Text style={{ color: C.dim, fontSize: 12, lineHeight: 19, marginTop: 10 }}>{tr('tokenHelpText')}</Text>}
               </View>
-            )}
+              {error !== '' && <Text accessibilityRole="alert" style={{ color: C.red, fontSize: 12, lineHeight: 18, marginTop: 12 }}>{error}</Text>}
+              {button(checking ? copy.checking : copy.checkToken, () => { void submitToken(); }, 'primary', checking || !normalizeToken(token), checking)}
+              <View style={{ backgroundColor: C.accentSoft, borderRadius: 21, borderWidth: 1, borderColor: C.line, padding: 17, marginTop: 19 }}>
+                <Text style={{ color: C.text, fontSize: 15, fontWeight: '800' }}>{copy.demoTitle}</Text>
+                <Text style={{ color: C.dim, fontSize: 12, lineHeight: 18, marginTop: 6 }}>{copy.demoText}</Text>
+                {button(copy.demoButton, () => { void finish(false, true); }, 'secondary', saving, saving)}
+                <Text style={{ color: C.dim, fontSize: 10, textAlign: 'center', marginTop: 9 }}>{copy.tokenHint}</Text>
+              </View>
+              {button(copy.back, back, 'secondary')}
+            </>
+          )}
 
-            {error !== '' && (
-              <Text style={{ color: C.red, fontSize: 13, marginTop: 12 }}>{error}</Text>
-            )}
-
-            <Pressable
-              onPress={checking ? undefined : submitToken}
-              style={[s.btn, s.btnPrimary, { marginTop: 18 }, checking && s.btnDisabled]}
-              accessibilityRole="button"
-            >
-              {checking ? (
-                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                  <ActivityIndicator color={C.onAccent} />
-                  <Text style={[s.btnPrimaryText, { marginLeft: 10 }]}>{tr('tokenChecking')}</Text>
+          {step === 'pin' && (
+            <>
+              <View style={{ width: 64, height: 64, borderRadius: 21, backgroundColor: C.accentSoft, borderWidth: 1, borderColor: C.line, alignItems: 'center', justifyContent: 'center', marginTop: 16 }}>
+                <Text style={{ color: C.accent, fontSize: 28, fontWeight: '800' }}>⌑</Text>
+              </View>
+              <Text style={{ color: C.text, fontSize: 29, lineHeight: 35, fontWeight: '800', marginTop: 18 }}>{copy.securityTitle}</Text>
+              <Text style={{ color: C.dim, fontSize: 14, lineHeight: 21, marginTop: 10 }}>{copy.securityText}</Text>
+              {!pinSetup ? (
+                <View style={{ marginTop: 23, padding: 17, borderRadius: 21, borderWidth: 1, borderColor: C.line, backgroundColor: C.card }}>
+                  <Text style={{ color: C.text, fontSize: 15, fontWeight: '800' }}>{ru ? 'Быстрый вход' : 'Quick access'}</Text>
+                  <Text style={{ color: C.dim, fontSize: 12, lineHeight: 18, marginTop: 7 }}>
+                    {ru ? 'Не нужно запоминать дополнительный код. Приложение откроется сразу после запуска.' : 'No extra code to remember. The app opens as soon as you launch it.'}
+                  </Text>
+                  {button(copy.noPin, () => { void finish(false); }, 'primary', saving, saving)}
+                  {button(copy.addPin, () => { setPinSetup(true); setError(''); }, 'secondary')}
                 </View>
               ) : (
-                <Text style={s.btnPrimaryText}>{tr('tokenCheck')}</Text>
+                <View style={{ marginTop: 22, padding: 17, borderRadius: 21, borderWidth: 1, borderColor: C.line, backgroundColor: C.card }}>
+                  <Text style={{ color: C.text, fontSize: 12, fontWeight: '800' }}>{copy.pinLabel}</Text>
+                  <TextInput value={pin} onChangeText={(value) => { setPin(value.replace(/\D/g, '').slice(0, PIN_LEN)); setError(''); }} keyboardType="number-pad" secureTextEntry maxLength={PIN_LEN} placeholder="••••••" placeholderTextColor={C.dim} style={{ minHeight: 54, borderRadius: 14, backgroundColor: C.card2, color: C.text, borderWidth: 1, borderColor: C.line, paddingHorizontal: 14, marginTop: 9, fontSize: 20, letterSpacing: 8, textAlign: 'center' }} accessibilityLabel={copy.pinLabel} />
+                  <Text style={{ color: C.text, fontSize: 12, fontWeight: '800', marginTop: 16 }}>{copy.pinRepeat}</Text>
+                  <TextInput value={pin2} onChangeText={(value) => { setPin2(value.replace(/\D/g, '').slice(0, PIN_LEN)); setError(''); }} keyboardType="number-pad" secureTextEntry maxLength={PIN_LEN} placeholder="••••••" placeholderTextColor={C.dim} style={{ minHeight: 54, borderRadius: 14, backgroundColor: C.card2, color: C.text, borderWidth: 1, borderColor: C.line, paddingHorizontal: 14, marginTop: 9, fontSize: 20, letterSpacing: 8, textAlign: 'center' }} accessibilityLabel={copy.pinRepeat} />
+                  {button(copy.saveWithPin, () => { void finish(true); }, 'primary', saving, saving)}
+                  {button(copy.skipPin, () => { void finish(false); }, 'secondary', saving, saving)}
+                </View>
               )}
-            </Pressable>
+              {error !== '' && <Text accessibilityRole="alert" style={{ color: C.red, fontSize: 12, lineHeight: 18, marginTop: 12 }}>{error}</Text>}
+              {button(copy.back, back, 'secondary', saving)}
+            </>
+          )}
 
-            {ghost(tr('tokenDemo'), () => setStep('pin'))}
-            <Text style={{ color: C.dim, fontSize: 12, marginTop: 6, textAlign: 'center' }}>
-              {tr('tokenDemoHint')}
-            </Text>
-            {ghost(tr('back'), back)}
-          </>
-        )}
+          <Text style={{ color: C.dim, fontSize: 10, lineHeight: 16, marginTop: 24, textAlign: 'center' }}>{copy.footer}</Text>
+        </ScrollView>
+      </ScreenTransition>
 
-        {/* Шаг 5: PIN */}
-        {step === 'pin' && (
-          <>
-            <Text style={{ color: C.text, fontSize: 26, fontWeight: '600', marginTop: 8 }}>
-              {true ? 'Код доступа' : 'Access code'}
-            </Text>
-            <Text style={{ color: C.dim, fontSize: 14, lineHeight: 21, marginTop: 10 }}>
-              {`Придумайте код из ${PIN_LEN} цифр. Им шифруется токен: без кода файл настроек бесполезен.`}
-            </Text>
-
-            <Text style={[s.inputLabel, { marginTop: 20 }]}>{true ? 'Код' : 'Code'}</Text>
-            <TextInput
-              value={pin}
-              onChangeText={(v) => {
-                setPin(v.replace(/\D/g, '').slice(0, PIN_LEN));
-                setError('');
-              }}
-              keyboardType="number-pad"
-              secureTextEntry
-              maxLength={PIN_LEN}
-              style={[s.input, { marginTop: 8 }]}
-            />
-
-            <Text style={[s.inputLabel, { marginTop: 14 }]}>{true ? 'Повторите' : 'Repeat'}</Text>
-            <TextInput
-              value={pin2}
-              onChangeText={(v) => {
-                setPin2(v.replace(/\D/g, '').slice(0, PIN_LEN));
-                setError('');
-              }}
-              keyboardType="number-pad"
-              secureTextEntry
-              maxLength={PIN_LEN}
-              style={[s.input, { marginTop: 8 }]}
-            />
-
-            {error !== '' && <Text style={{ color: C.red, fontSize: 13, marginTop: 12 }}>{error}</Text>}
-
-            <Pressable
-              onPress={saving ? undefined : finish}
-              style={[s.btn, s.btnPrimary, { marginTop: 18 }, saving && s.btnDisabled]}
-              accessibilityRole="button"
-            >
-              {saving ? (
-                <ActivityIndicator color={C.onAccent} />
-              ) : (
-                <Text style={s.btnPrimaryText}>{tr('continue')}</Text>
-              )}
-            </Pressable>
-            {ghost(tr('back'), back)}
-          </>
-        )}
-
-        <Text style={[s.footer, { marginTop: 26 }]}>{tr('disclaimerShort')}</Text>
-      </ScrollView>
-
-      <LegalModal
-        visible={legal !== null}
-        title={legal === 'privacy' ? PRIVACY_TITLE : TERMS_TITLE}
-        paragraphs={legal === 'privacy' ? PRIVACY_TEXT : TERMS_TEXT}
-        onClose={() => setLegal(null)}
-      />
+      <LegalModal visible={legal !== null} title={legal === 'privacy' ? PRIVACY_TITLE : TERMS_TITLE} paragraphs={legal === 'privacy' ? PRIVACY_TEXT : TERMS_TEXT} onClose={() => setLegal(null)} />
     </View>
   );
 };
 
-// Ссылка на страницу документов — на случай, если нужно открыть в браузере
 export const DOCS_URL = 'https://zvertyshkav.github.io/trueyieldi-releases/';
 export const openDocs = () => Linking.openURL(DOCS_URL);
-
-export { LANG_NAMES };

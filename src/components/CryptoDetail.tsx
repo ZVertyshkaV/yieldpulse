@@ -2,7 +2,14 @@
 // большая цена, изменение 24ч, статистика, график, периоды.
 // Только просмотр: нижних кнопок-действий нет.
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Modal, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
+import {
+  Modal,
+  ScrollView,
+  Text,
+  useWindowDimensions,
+  View,
+} from 'react-native';
+import { MotionPressable } from './Motion';
 import Svg, { Circle, Defs, LinearGradient, Path, Stop, Text as SvgText } from 'react-native-svg';
 
 import {
@@ -210,9 +217,9 @@ export const CryptoDetailScreen: React.FC<{
     <Modal visible animationType="slide" onRequestClose={onClose} statusBarTranslucent>
       <View style={{ flex: 1, backgroundColor: C.bg }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingTop: 14, paddingBottom: 10 }}>
-          <Pressable onPress={onClose} hitSlop={12} accessibilityRole="button" accessibilityLabel="Назад">
+          <MotionPressable onPress={onClose} hitSlop={12} accessibilityRole="button" accessibilityLabel="Назад">
             <Text style={{ color: C.accent, fontSize: 15, fontWeight: '600' }}>← Назад</Text>
-          </Pressable>
+          </MotionPressable>
         </View>
         <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 32 }}>
           <Text style={{ color: C.text, fontSize: 22, fontWeight: '700' }} numberOfLines={1}>
@@ -262,7 +269,7 @@ export const CryptoDetailScreen: React.FC<{
 
           <View style={s.periodRowEq}>
             {RANGES.map((r) => (
-              <Pressable
+              <MotionPressable
                 key={String(r.v)}
                 onPress={() => setRange(r.v)}
                 style={[s.periodEq, range === r.v && s.periodBtnActive]}
@@ -271,7 +278,7 @@ export const CryptoDetailScreen: React.FC<{
                 <Text style={[s.periodText, range === r.v && s.periodTextActive]} numberOfLines={1} adjustsFontSizeToFit>
                   {r.label}
                 </Text>
-              </Pressable>
+              </MotionPressable>
             ))}
           </View>
 

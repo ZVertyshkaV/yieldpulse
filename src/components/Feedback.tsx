@@ -3,7 +3,11 @@
 // Отзыв хранится только на устройстве (AsyncStorage), никуда не отправляется —
 // разработчик видит его, только когда пользователь присылает его сам.
 import React, { useEffect, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import {
+  Text,
+  View,
+} from 'react-native';
+import { MotionPressable } from './Motion';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import { s } from '../styles';
@@ -47,9 +51,9 @@ const Stars = ({ value, onPick }: { value: number; onPick?: (n: number) => void 
         <Text style={[s.star, on && s.starOn]}>★</Text>
       );
       return onPick ? (
-        <Pressable key={n} onPress={() => onPick(n)} hitSlop={6} accessibilityRole="button" accessibilityLabel={`Оценка ${n} из 5`}>
+        <MotionPressable key={n} onPress={() => onPick(n)} hitSlop={6} accessibilityRole="button" accessibilityLabel={`Оценка ${n} из 5`}>
           {inner}
-        </Pressable>
+        </MotionPressable>
       ) : (
         <View key={n}>{inner}</View>
       );
@@ -124,9 +128,9 @@ export const FeedbackCard: React.FC = () => {
           </View>
         )}
         <Text style={s.hint}>Сохранено {dateTime(saved.at)}</Text>
-        <Pressable style={[s.btn, s.btnGhost]} onPress={startEdit}>
+        <MotionPressable style={[s.btn, s.btnGhost]} onPress={startEdit}>
           <Text style={s.btnGhostText}>Изменить отзыв</Text>
-        </Pressable>
+        </MotionPressable>
       </View>
     );
   }
@@ -146,14 +150,14 @@ export const FeedbackCard: React.FC = () => {
             {tagPool.map((t) => {
               const on = tags.includes(t);
               return (
-                <Pressable
+                <MotionPressable
                   key={t}
                   onPress={() => toggleTag(t)}
                   style={[s.periodBtn, on && s.periodBtnActive]}
                   accessibilityRole="button"
                 >
                   <Text style={[s.periodText, on && s.periodTextActive]}>{t}</Text>
-                </Pressable>
+                </MotionPressable>
               );
             })}
           </View>
@@ -161,9 +165,9 @@ export const FeedbackCard: React.FC = () => {
             Можно выбрать до {MAX_TAGS} вариантов или пропустить. Отзыв сохраняется в приложении и
             никуда не отправляется.
           </Text>
-          <Pressable style={[s.btn, s.btnPrimary]} onPress={() => void submit()}>
-            <Text style={s.btnPrimaryText}>Отправить</Text>
-          </Pressable>
+          <MotionPressable style={[s.btn, s.btnPrimary]} onPress={() => void submit()}>
+            <Text style={s.btnPrimaryText}>Сохранить отзыв</Text>
+          </MotionPressable>
         </>
       )}
     </View>

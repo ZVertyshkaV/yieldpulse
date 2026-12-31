@@ -1,17 +1,18 @@
 
 // Экран «Настройки»: токен, данные, внешний вид, порядок вкладок, документы
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Linking,
-  Pressable,
   ScrollView,
   Share,
   Text,
   TextInput,
   View,
 } from 'react-native';
+import { MotionPressable } from '../components/Motion';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { LiquidGlass } from '../components/glass/LiquidGlass';
 import { Switch as NativeSwitch } from 'react-native-platform-components';
 
 import { PERIOD_LIST, periodLabel, type AccentKey, type ChartPeriod, type Prefs, type Tab, type TextSize, type ThemeMode } from '../types';
@@ -55,6 +56,8 @@ type Props = {
   onClearCache: () => Promise<void>;
   onResetPrefs: () => void;
   onExportCsv: () => Promise<void> | void;
+  onEnablePin: (pin: string) => Promise<void>;
+  onDisablePin: () => Promise<void>;
 };
 
 const Chips = <T extends string | number>({
@@ -70,14 +73,14 @@ const Chips = <T extends string | number>({
     {options.map((o) => {
       const on = value === o.v;
       return (
-        <Pressable
+        <MotionPressable
           key={String(o.v)}
           onPress={() => onChange(o.v)}
           style={[s.periodBtn, on && s.periodBtnActive]}
           accessibilityRole="button"
         >
           <Text style={[s.periodText, on && s.periodTextActive]}>{o.label}</Text>
-        </Pressable>
+        </MotionPressable>
       );
     })}
   </View>
@@ -201,7 +204,7 @@ const ACCENT_OPTIONS: Array<{ v: AccentKey; label: string }> = [
   { v: 'lime', label: 'Лаймовый' },
   { v: 'indigo', label: 'Индиго' },
   { v: 'cyan', label: 'Голубой' },
-  { v: 'magenta', label: 'Черевика' },
+  { v: 'magenta', label: 'Пурпурный' },
   { v: 'brown', label: 'Коричневый' },
   { v: 'steel', label: 'Стальной' },
 ];
@@ -233,6 +236,8 @@ export const SettingsScreen: React.FC<Props> = ({
   onClearCache,
   onResetPrefs,
   onExportCsv,
+  onEnablePin,
+  onDisablePin,
 }) => {
   const insets = useSafeAreaInsets();
   const [draft, setDraft] = useState(token);
@@ -240,22 +245,49 @@ export const SettingsScreen: React.FC<Props> = ({
   const [checking, setChecking] = useState(false);
   const [dlg, setDlg] = useState<DialogState>(null);
   const [legal, setLegal] = useState<'privacy' | 'terms' | null>(null);
+  const [pinSetupOpen, setPinSetupOpen] = useState(false);
+  const [pinDraft, setPinDraft] = useState('');
+  const [pinRepeat, setPinRepeat] = useState('');
+  const [securityBusy, setSecurityBusy] = useState(false);
+  const [securityError, setSecurityError] = useState('');
+
+  const openExternal = useCallback((url: string, title = 'Не удалось открыть ссылку') => {
+    void Linking.openURL(url).catch((error: unknown) => {
+      setDlg({
+        title,
+        message: error instanceof Error ? error.message : 'На устройстве нет подходящего приложения для этой ссылки.',
+        buttons: [{ text: 'Закрыть' }],
+      });
+    });
+  }, []);
 
   // Состояние обновления через GitHub Releases
   const [latest, setLatest] = useState<LatestRelease | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateError, setUpdateError] = useState<string | null>(null);
+  const mountedRef = useRef(false);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const runCheck = useCallback(async () => {
-    setCheckingUpdate(true);
-    setUpdateError(null);
+    if (mountedRef.current) {
+      setCheckingUpdate(true);
+      setUpdateError(null);
+    }
     try {
       const rel = await checkForUpdate();
-      setLatest(rel);
+      if (mountedRef.current) setLatest(rel);
     } catch (e) {
-      setUpdateError(e instanceof Error ? e.message : 'не удалось проверить обновление');
+      if (mountedRef.current) {
+        setUpdateError(e instanceof Error ? e.message : 'не удалось проверить обновление');
+      }
     } finally {
-      setCheckingUpdate(false);
+      if (mountedRef.current) setCheckingUpdate(false);
     }
   }, []);
 
@@ -283,14 +315,14 @@ export const SettingsScreen: React.FC<Props> = ({
               setDlg({
                 title: 'Не удалось открыть браузер',
                 message: e instanceof Error ? e.message : 'Попробуйте позже',
-                buttons: [{ text: 'Закрыть' }, { text: 'Открыть ссылку', onPress: () => void Linking.openURL(APK_URL) }],
+                buttons: [{ text: 'Закрыть' }, { text: 'Открыть ссылку', onPress: () => openExternal(APK_URL, 'Не удалось открыть страницу APK') }],
               });
             });
           },
         },
       ],
     });
-  }, [latest, runCheck]);
+  }, [latest, runCheck, openExternal]);
 
   // RuStore: карточка приложения в магазине — там обновление ставит магазин
   const onRuStorePress = useCallback(() => {
@@ -301,11 +333,11 @@ export const SettingsScreen: React.FC<Props> = ({
         message: 'Скорее всего магазин не установлен. Скачайте его с rustore.ru и попробуйте снова.',
         buttons: [
           { text: 'Закрыть' },
-          { text: 'Сайт RuStore', onPress: () => void Linking.openURL('https://www.rustore.ru/') },
+          { text: 'Сайт RuStore', onPress: () => openExternal('https://www.rustore.ru/', 'Не удалось открыть RuStore') },
         ],
       });
     });
-  }, []);
+  }, [openExternal]);
 
   useEffect(() => setDraft(token), [token]);
 
@@ -327,11 +359,17 @@ export const SettingsScreen: React.FC<Props> = ({
     });
 
   const handleCheck = async () => {
-    if (!trimmed) return;
+    if (!trimmed || checking) return;
     setChecking(true);
     try {
       const r = await onCheck(trimmed);
       setDlg({ title: r.title, message: r.message, buttons: [{ text: 'Понятно' }] });
+    } catch (error) {
+      setDlg({
+        title: 'Не удалось проверить токен',
+        message: error instanceof Error ? error.message : 'Проверьте соединение и повторите попытку.',
+        buttons: [{ text: 'Закрыть' }],
+      });
     } finally {
       setChecking(false);
     }
@@ -340,7 +378,7 @@ export const SettingsScreen: React.FC<Props> = ({
   const handleClear = () =>
     setDlg({
       title: 'Удалить токен?',
-      message: 'Приложение вернётся в демо-режим.',
+      message: 'Текущий портфель вернётся в демо-режим. Другие сохранённые портфели не удаляются.',
       buttons: [{ text: 'Отмена' }, { text: 'Удалить', destructive: true, onPress: onClear }],
     });
 
@@ -378,7 +416,7 @@ ${DONATE_CARD}
 Донат ни на что не влияет — приложение и так полностью бесплатно.`,
       buttons: [
         { text: 'Закрыть' },
-        { text: 'Скопировать', onPress: () => void Share.share({ message: DONATE_CARD }) },
+        { text: 'Поделиться', onPress: () => void Share.share({ message: DONATE_CARD }).catch((e: unknown) => setDlg({ title: 'Не удалось открыть меню отправки', message: e instanceof Error ? e.message : 'Попробуйте позже', buttons: [{ text: 'Закрыть' }] })) },
       ],
     });
 
@@ -395,6 +433,24 @@ ${DONATE_CARD}
       keyboardShouldPersistTaps="handled"
       automaticallyAdjustKeyboardInsets
     >
+      <LiquidGlass
+        intensity={0.34}
+        borderRadius={24}
+        blurAmount={28}
+        style={{ borderRadius: 24, borderWidth: 1, borderColor: C.line, padding: 18, marginTop: 8, marginBottom: 18 }}
+      >
+        <Text style={{ color: C.accent, fontSize: 10, fontWeight: '700', letterSpacing: 1.4 }}>TRUE YIELDI · УПРАВЛЕНИЕ</Text>
+        <Text style={{ color: C.text, fontSize: 24, fontWeight: '700', letterSpacing: -0.5, marginTop: 8 }}>Ваше финансовое пространство</Text>
+        <Text style={{ color: C.dim, fontSize: 13, lineHeight: 19, marginTop: 6 }}>
+          Подключение, безопасность, отображение и управление данными — в одном месте.
+        </Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 14, gap: 8 }}>
+          <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: demo ? C.accent : C.green }} />
+          <Text style={{ color: C.dim, fontSize: 12 }}>{demo ? 'Демонстрационный режим' : 'Портфель подключён'}</Text>
+          <View style={{ flex: 1 }} />
+          <Text style={{ color: C.accent, fontSize: 12, fontWeight: '600' }}>v{appVersion}</Text>
+        </View>
+      </LiquidGlass>
       <Text style={s.sectionTitle}>Подключение</Text>
       <Text style={s.hint}>
         Нужен токен только для чтения. Т-Инвестиции → Настройки → Токены для API → выпустить
@@ -405,9 +461,9 @@ ${DONATE_CARD}
       <View style={s.card}>
         <View style={s.inputHead}>
           <Text style={s.inputLabel}>Read-only токен</Text>
-          <Pressable onPress={() => setVisible((v) => !v)} hitSlop={12}>
+          <MotionPressable onPress={() => setVisible((v) => !v)} hitSlop={12}>
             <Text style={s.eye}>{visible ? 'скрыть' : 'показать'}</Text>
-          </Pressable>
+          </MotionPressable>
         </View>
 
         <TextInput
@@ -424,27 +480,27 @@ ${DONATE_CARD}
           multiline={false}
         />
 
-        <Pressable
+        <MotionPressable
           style={[s.btn, s.btnGhost, (!trimmed || checking) && s.btnDisabled]}
           disabled={!trimmed || checking}
           onPress={handleCheck}
         >
           {checking ? <ActivityIndicator color={C.text} /> : <Text style={s.btnGhostText}>Проверить токен</Text>}
-        </Pressable>
+        </MotionPressable>
 
-        <Pressable style={[s.btn, s.btnPrimary, !canSave && s.btnDisabled]} disabled={!canSave} onPress={handleSave}>
+        <MotionPressable style={[s.btn, s.btnPrimary, !canSave && s.btnDisabled]} disabled={!canSave} onPress={handleSave}>
           {busy ? <ActivityIndicator color={C.onAccent} /> : <Text style={s.btnPrimaryText}>Сохранить и загрузить</Text>}
-        </Pressable>
+        </MotionPressable>
 
-        <Pressable style={[s.btn, s.btnGhost, !token && s.btnDisabled]} onPress={handleClear} disabled={!token}>
+        <MotionPressable style={[s.btn, s.btnGhost, !token && s.btnDisabled]} onPress={handleClear} disabled={!token}>
           <Text style={[s.btnGhostText, !token && { color: C.dim }]}>Удалить токен</Text>
-        </Pressable>
+        </MotionPressable>
 
-        <Pressable style={[s.btn, s.btnGhost, demo && s.btnDisabled]} onPress={onDemo} disabled={demo}>
+        <MotionPressable style={[s.btn, s.btnGhost, demo && s.btnDisabled]} onPress={onDemo} disabled={demo}>
           <Text style={[s.btnGhostText, demo && { color: C.dim }]}>
             {demo ? 'Демо-режим включён' : 'Включить демо-режим'}
           </Text>
-        </Pressable>
+        </MotionPressable>
       </View>
 
       {/* Защита. Языка нет — приложение только на русском.
@@ -570,9 +626,9 @@ ${DONATE_CARD}
         )}
 
         <View style={{ height: 8 }} />
-        <Pressable style={[s.btn, s.btnGhost]} onPress={handleExportCsv} accessibilityRole="button">
+        <MotionPressable style={[s.btn, s.btnGhost]} onPress={handleExportCsv} accessibilityRole="button">
           <Text style={s.btnGhostText}>Экспорт портфеля в CSV</Text>
-        </Pressable>
+        </MotionPressable>
       </View>
 
       <Text style={s.sectionTitle}>Внешний вид</Text>
@@ -586,14 +642,14 @@ ${DONATE_CARD}
           {ACCENT_OPTIONS.map((a) => {
             const active = prefs.accent === a.v;
             return (
-              <Pressable
+              <MotionPressable
                 key={a.v}
                 onPress={() => onPrefs({ accent: a.v })}
                 accessibilityLabel={a.label}
                 style={[s.swatchWrap, active && { borderColor: ACCENTS[a.v] }]}
               >
                 <View style={[s.swatch, { backgroundColor: ACCENTS[a.v] }]} />
-              </Pressable>
+              </MotionPressable>
             );
           })}
         </View>
@@ -604,7 +660,7 @@ ${DONATE_CARD}
           {WALLPAPERS.map((w) => {
             const active = prefs.wallpaper === w.id;
             return (
-              <Pressable
+              <MotionPressable
                 key={w.id}
                 onPress={() => onPrefs({ wallpaper: w.id })}
                 accessibilityLabel={w.label}
@@ -613,7 +669,7 @@ ${DONATE_CARD}
                 <Text style={[s.wallpaperTileText, active && { color: C.accent }]} numberOfLines={1}>
                   {w.label}
                 </Text>
-              </Pressable>
+              </MotionPressable>
             );
           })}
         </View>
@@ -655,22 +711,22 @@ ${DONATE_CARD}
           <View key={key} style={[s.infoRow, { alignItems: 'center' }]}>
             <Text style={s.infoKey}>{TAB_LABELS[key]}</Text>
             <View style={{ flexDirection: 'row', gap: 8 }}>
-              <Pressable
+              <MotionPressable
                 onPress={() => onMoveTab(i, -1)}
                 disabled={i === 0}
                 style={[s.periodBtn, i === 0 && s.btnDisabled]}
                 accessibilityLabel={`Поднять ${TAB_LABELS[key]}`}
               >
                 <Text style={s.periodText}>↑</Text>
-              </Pressable>
-              <Pressable
+              </MotionPressable>
+              <MotionPressable
                 onPress={() => onMoveTab(i, 1)}
                 disabled={i === prefs.tabOrder.length - 1}
                 style={[s.periodBtn, i === prefs.tabOrder.length - 1 && s.btnDisabled]}
                 accessibilityLabel={`Опустить ${TAB_LABELS[key]}`}
               >
                 <Text style={s.periodText}>↓</Text>
-              </Pressable>
+              </MotionPressable>
             </View>
           </View>
         ))}
@@ -700,7 +756,7 @@ ${DONATE_CARD}
         )}
 
         {/* Одна кнопка на всё: проверить или открыть страницу релиза в браузере */}
-        <Pressable
+        <MotionPressable
           style={[s.btn, s.btnPrimary, checkingUpdate && s.btnDisabled]}
           disabled={checkingUpdate}
           onPress={onUpdatePress}
@@ -712,7 +768,7 @@ ${DONATE_CARD}
               {latest ? `Обновить до ${latest.version}` : 'Проверить обновление'}
             </Text>
           )}
-        </Pressable>
+        </MotionPressable>
 
         <Text style={s.updateFootnote}>
           {latest
@@ -721,26 +777,125 @@ ${DONATE_CARD}
         </Text>
 
         {/* Карточка в RuStore: там обновление ставит сам магазин, без APK вручную */}
-        <Pressable style={[s.btn, s.btnGhost]} onPress={onRuStorePress}>
+        <MotionPressable style={[s.btn, s.btnGhost]} onPress={onRuStorePress}>
           <Text style={s.btnGhostText}>Открыть в RuStore</Text>
-        </Pressable>
+        </MotionPressable>
+      </View>
+
+      <Text style={s.sectionTitle}>Безопасность</Text>
+      <View style={s.card}>
+        {prefs.lockEnabled ? (
+          <>
+            <Text style={s.inputLabel}>Код доступа включён</Text>
+            <Text style={s.hint}>При запуске приложение просит шестизначный PIN. Токен отдельно хранится в защищённом хранилище Android.</Text>
+            <MotionPressable
+              style={[s.btn, s.btnGhost]}
+              onPress={() => setDlg({
+                title: 'Отключить код доступа?',
+                message: 'Вы уже вошли в приложение. Дополнительная PIN-блокировка будет удалена; токен и брокерский счёт останутся сохранены.',
+                buttons: [
+                  { text: 'Оставить код' },
+                  {
+                    text: 'Отключить',
+                    destructive: true,
+                    onPress: () => {
+                      void onDisablePin().then(() => {
+                        setDlg({ title: 'Код доступа отключён', message: 'При следующем запуске приложение откроется без PIN.', buttons: [{ text: 'Понятно' }] });
+                      }).catch((error: unknown) => {
+                        setDlg({ title: 'Не удалось отключить код', message: error instanceof Error ? error.message : 'Повторите попытку.', buttons: [{ text: 'Закрыть' }] });
+                      });
+                    },
+                  },
+                ],
+              })}
+              accessibilityRole="button"
+            >
+              <Text style={[s.btnGhostText, { color: C.red }]}>Отключить код доступа</Text>
+            </MotionPressable>
+          </>
+        ) : (
+          <>
+            <Text style={s.inputLabel}>Код доступа не используется</Text>
+            <Text style={s.hint}>PIN необязателен. Можно пользоваться приложением без дополнительной блокировки. При подключённом портфеле его можно добавить здесь в любой момент.</Text>
+            {!demo && Boolean(token) && (
+              <>
+                {!pinSetupOpen ? (
+                  <MotionPressable style={[s.btn, s.btnGhost]} onPress={() => { setPinSetupOpen(true); setSecurityError(''); }} accessibilityRole="button">
+                    <Text style={s.btnGhostText}>Установить код доступа</Text>
+                  </MotionPressable>
+                ) : (
+                  <>
+                    <Text style={[s.inputLabel, { marginTop: 10 }]}>Новый PIN · 6 цифр</Text>
+                    <TextInput
+                      value={pinDraft}
+                      onChangeText={(value) => { setPinDraft(value.replace(/\D/g, '').slice(0, 6)); setSecurityError(''); }}
+                      keyboardType="number-pad"
+                      secureTextEntry
+                      maxLength={6}
+                      placeholder="••••••"
+                      placeholderTextColor={C.dim}
+                      style={[s.input, { marginTop: 8, letterSpacing: 8, textAlign: 'center' }]}
+                      accessibilityLabel="Новый PIN"
+                    />
+                    <Text style={[s.inputLabel, { marginTop: 10 }]}>Повторите PIN</Text>
+                    <TextInput
+                      value={pinRepeat}
+                      onChangeText={(value) => { setPinRepeat(value.replace(/\D/g, '').slice(0, 6)); setSecurityError(''); }}
+                      keyboardType="number-pad"
+                      secureTextEntry
+                      maxLength={6}
+                      placeholder="••••••"
+                      placeholderTextColor={C.dim}
+                      style={[s.input, { marginTop: 8, letterSpacing: 8, textAlign: 'center' }]}
+                      accessibilityLabel="Повтор PIN"
+                    />
+                    {securityError !== '' && <Text accessibilityRole="alert" style={s.description}>{securityError}</Text>}
+                    <MotionPressable
+                      style={[s.btn, s.btnPrimary, (securityBusy || pinDraft.length !== 6 || pinRepeat.length !== 6 || pinDraft !== pinRepeat) && s.btnDisabled]}
+                      disabled={securityBusy || pinDraft.length !== 6 || pinRepeat.length !== 6 || pinDraft !== pinRepeat}
+                      onPress={() => {
+                        if (securityBusy) return;
+                        setSecurityBusy(true);
+                        setSecurityError('');
+                        void onEnablePin(pinDraft).then(() => {
+                          setPinDraft('');
+                          setPinRepeat('');
+                          setPinSetupOpen(false);
+                          setDlg({ title: 'Код доступа включён', message: 'При следующем запуске потребуется PIN.', buttons: [{ text: 'Понятно' }] });
+                        }).catch((error: unknown) => {
+                          setSecurityError(error instanceof Error ? error.message : 'Не удалось включить PIN.');
+                        }).finally(() => setSecurityBusy(false));
+                      }}
+                      accessibilityRole="button"
+                    >
+                      {securityBusy ? <ActivityIndicator color={C.onAccent} /> : <Text style={s.btnPrimaryText}>Сохранить PIN</Text>}
+                    </MotionPressable>
+                    <MotionPressable style={[s.btn, s.btnGhost]} onPress={() => { setPinSetupOpen(false); setPinDraft(''); setPinRepeat(''); setSecurityError(''); }}>
+                      <Text style={s.btnGhostText}>Отмена</Text>
+                    </MotionPressable>
+                  </>
+                )}
+              </>
+            )}
+          </>
+        )}
       </View>
 
       {/* Помощь: инструкция по токену, ссылка на брокера и донат */}
       <Text style={s.sectionTitle}>Помощь</Text>
       <View style={s.card}>
-        <Pressable style={[s.btn, s.btnGhost]} onPress={() => setDlg({ title: 'Как выпустить токен', message: TOKEN_HELP, buttons: [{ text: 'Понятно' }] })}>
+        <MotionPressable style={[s.btn, s.btnGhost]} onPress={() => setDlg({ title: 'Как выпустить токен', message: TOKEN_HELP, buttons: [{ text: 'Понятно' }] })}>
           <Text style={s.btnGhostText}>Как выпустить токен Т-Инвестиций</Text>
-        </Pressable>
-        <Pressable style={[s.btn, s.btnGhost]} onPress={() => void Linking.openURL(INVEST_URL)}>
+        </MotionPressable>
+        <MotionPressable style={[s.btn, s.btnGhost]} onPress={() => openExternal(INVEST_URL, 'Не удалось открыть Т-Инвестиции')}>
           <Text style={s.btnGhostText}>Открыть Т-Инвестиции</Text>
-        </Pressable>
-        <Pressable style={[s.btn, s.btnGhost]} onPress={() => void Linking.openURL(INVEST_PROFILE_URL)}>
+        </MotionPressable>
+        <MotionPressable style={[s.btn, s.btnGhost]} onPress={() => openExternal(INVEST_PROFILE_URL, 'Не удалось открыть профиль разработчика')}>
           <Text style={s.btnGhostText}>Профиль разработчика в Т-Инвестициях</Text>
-        </Pressable>
-        <Pressable style={[s.btn, s.btnGhost]} onPress={handleDonate}>
+        </MotionPressable>
+        <MotionPressable style={[s.btn, s.btnGhost]} onPress={handleDonate}>
           <Text style={s.btnGhostText}>Поддержать разработчика</Text>
-        </Pressable>
+        </MotionPressable>
       </View>
 
       <Text style={s.sectionTitle}>О приложении</Text>
@@ -772,21 +927,21 @@ ${DONATE_CARD}
           <Text style={s.infoVal}>{dateTime(updatedAt)}</Text>
         </View>
 
-        <Pressable style={[s.btn, s.btnGhost]} onPress={handleClearCache}>
+        <MotionPressable style={[s.btn, s.btnGhost]} onPress={handleClearCache}>
           <Text style={s.btnGhostText}>Очистить кэш</Text>
-        </Pressable>
-        <Pressable style={[s.btn, s.btnGhost]} onPress={handleReset}>
+        </MotionPressable>
+        <MotionPressable style={[s.btn, s.btnGhost]} onPress={handleReset}>
           <Text style={s.btnGhostText}>Сбросить настройки</Text>
-        </Pressable>
-        <Pressable style={[s.btn, s.btnGhost]} onPress={() => setLegal('privacy')}>
+        </MotionPressable>
+        <MotionPressable style={[s.btn, s.btnGhost]} onPress={() => setLegal('privacy')}>
           <Text style={s.btnGhostText}>{PRIVACY_TITLE}</Text>
-        </Pressable>
-        <Pressable style={[s.btn, s.btnGhost]} onPress={() => setLegal('terms')}>
+        </MotionPressable>
+        <MotionPressable style={[s.btn, s.btnGhost]} onPress={() => setLegal('terms')}>
           <Text style={s.btnGhostText}>{TERMS_TITLE}</Text>
-        </Pressable>
-        <Pressable style={[s.btn, s.btnGhost]} onPress={() => void Linking.openURL(`mailto:${SUPPORT_EMAIL}`)}>
+        </MotionPressable>
+        <MotionPressable style={[s.btn, s.btnGhost]} onPress={() => openExternal(`mailto:${SUPPORT_EMAIL}`, 'Не удалось открыть почту')}>
           <Text style={s.btnGhostText}>Связаться с разработчиком</Text>
-        </Pressable>
+        </MotionPressable>
       </View>
 
       <Text style={s.footer}>
