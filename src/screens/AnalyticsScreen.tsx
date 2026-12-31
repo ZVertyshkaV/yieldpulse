@@ -92,21 +92,22 @@ type Props = {
   onOpenPosition?: (p: Position) => void;
   /** Курсы валют к рублю — для пересчёта сумм в валюту просмотра */
   rates?: Record<string, number> | null;
+  /** Общая валюта просмотра с экраном портфеля. */
+  viewCurrency?: ViewCurrency;
+  onViewCurrency?: (currency: ViewCurrency) => void;
 };
 
-export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoading, upcoming, forecast, prefs, onPrefs, onOpenPosition, rates }) => {
+export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoading, upcoming, forecast, prefs, onPrefs, onOpenPosition, rates, viewCurrency = 'RUB', onViewCurrency }) => {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const donutSize = Math.max(Math.min(width - 48, 220), 140);
   const [view, setView] = useState<View3>(prefs.defaultAnalyticsView);
   // Валюта просмотра — как на экране «Позиции»: тап по сумме переключает
   // ₽ → $ → € → ¥. Курсы те же (rates с родителя), поэтому цифры сходятся.
-  const [viewCurrency, setViewCurrency] = useState<ViewCurrency>('RUB');
   const cycleCurrency = () => {
-    setViewCurrency((prev) => {
-      const i = CURRENCIES.indexOf(prev);
-      return CURRENCIES[(i + 1) % CURRENCIES.length];
-    });
+    if (!onViewCurrency) return;
+    const i = CURRENCIES.indexOf(viewCurrency);
+    onViewCurrency(CURRENCIES[(i + 1) % CURRENCIES.length]);
   };
   // Пересчёт из рублей в валюту просмотра; null — курс не пришёл
   const inView = useMemo(() => {
