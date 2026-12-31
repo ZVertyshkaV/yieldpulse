@@ -119,9 +119,9 @@ const toApiError = (e: unknown): ApiError => {
 // An absolute URL is mandatory: axios would join a relative path with a "/",
 // whereas T-Invest requires a dot between the package and the service name.
 //
-// Retry the request on network failures and 5xx errors (except 401/403/404):
-// up to 3 attempts with pauses of 400 → 900 → 2000 ms. This smooths over brief
-// mobile network drops and occasional 500s from the broker.
+// Retry read-only API calls on transient network failures, 429 and 5xx errors.
+// Four attempts total, with bounded pauses of 400 → 900 → 2000 ms.
+// Authentication and not-found errors are never retried.
 const RETRY_DELAYS = [400, 900, 2000];
 
 const shouldRetry = (e: unknown): boolean => {
@@ -369,31 +369,41 @@ export const fetchRubRates = async (token: string): Promise<Record<string, numbe
     // проверка «больше одного курса» пропускала фолбэк, когда приходил только USD,
     // и EUR/CNY-позиции помечались как «курс неизвестен» на все 10 минут кэша
     if (FX_PAIRS.every((p) => rates[p.code])) return;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 8000);
     try {
-      const res = await fetch('https://www.cbr-xml-daily.ru/daily_json.js');
+      const res = await fetch('https://www.cbr-xml-daily.ru/daily_json.js', { signal: controller.signal });
+      if (!res.ok) return;
       const json = (await res.json()) as { Valute?: Record<string, { Value?: number; Nominal?: number }> };
       for (const code of ['USD', 'EUR', 'CNY']) {
         const v = json.Valute?.[code];
-        if (!v || !v.Value || !v.Nominal) continue;
-        const perUnit = v.Value / v.Nominal;
-        if (perUnit > 0) rates[code] = perUnit;
+        if (!v || !Number.isFinite(v.Value) || !Number.isFinite(v.Nominal) || !v.Nominal || v.Value! <= 0) continue;
+        const perUnit = v.Value! / v.Nominal;
+        if (Number.isFinite(perUnit) && perUnit > 0) rates[code] = perUnit;
       }
     } catch {
-      // сети нет — считаем только в рублях
+      // Сеть недоступна или запрос прерван по таймауту — остаёмся на доступных курсах.
+    } finally {
+      clearTimeout(timeout);
     }
   };
 
   try {
     const found = await Promise.all(
       FX_PAIRS.map(async (pair) => {
-        const data = await post<{ instruments?: Array<{ figi?: string; ticker?: string }> }>(
-          'InstrumentsService',
-          'FindInstrument',
-          token,
-          { query: pair.ticker, instrumentKind: 'INSTRUMENT_TYPE_CURRENCY', apiTradeOnly: false },
-        );
-        const hit = (data.instruments ?? []).find((i) => i.ticker === pair.ticker && i.figi);
-        return { code: pair.code, figi: hit?.figi ?? '' };
+        try {
+          const data = await post<{ instruments?: Array<{ figi?: string; ticker?: string }> }>(
+            'InstrumentsService',
+            'FindInstrument',
+            token,
+            { query: pair.ticker, instrumentKind: 'INSTRUMENT_TYPE_CURRENCY', apiTradeOnly: false },
+          );
+          const hit = (data.instruments ?? []).find((i) => i.ticker === pair.ticker && i.figi);
+          return { code: pair.code, figi: hit?.figi ?? '' };
+        } catch {
+          // A missing entitlement or instrument for one pair must not discard the other FX pairs.
+          return { code: pair.code, figi: '' };
+        }
       }),
     );
     const figis = found.map((f) => f.figi).filter(Boolean);
