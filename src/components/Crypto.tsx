@@ -3,7 +3,16 @@
 // CoinGecko (например, Hamster Kombat), интерактивный график с ценой под пальцем.
 // Справочный текст — внизу блока.
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { AppState, GestureResponderEvent, PanResponder, Pressable, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import {
+  AppState,
+  GestureResponderEvent,
+  PanResponder,
+  Text,
+  TextInput,
+  useWindowDimensions,
+  View,
+} from 'react-native';
+import { MotionPressable } from './Motion';
 import Svg, { Circle, Defs, LinearGradient, Path, Rect, Stop, Text as SvgText } from 'react-native-svg';
 
 import {
@@ -532,7 +541,7 @@ export const CryptoSection: React.FC<{
                 ? !!onHiddenBaseChange
                 : !!onCoinsChange;
               return (
-                <Pressable
+                <MotionPressable
                   key={q.id}
                   onPress={() => setOpenId(q.id)}
                   style={{ width: '48%', flexGrow: 0, flexShrink: 0 }}
@@ -544,9 +553,9 @@ export const CryptoSection: React.FC<{
                       {coinTitle(q.id, metas)}
                     </Text>
                     {canRemove && (
-                      <Pressable onPress={(event) => { event.stopPropagation(); removeCoin(q.id); }} hitSlop={8} accessibilityRole="button" accessibilityLabel={`Убрать ${q.id}`}>
+                      <MotionPressable onPress={(event) => { event.stopPropagation(); removeCoin(q.id); }} hitSlop={8} accessibilityRole="button" accessibilityLabel={`Убрать ${q.id}`}>
                         <Text style={{ color: C.dim, fontSize: 15, paddingHorizontal: 2 }}>✕</Text>
-                      </Pressable>
+                      </MotionPressable>
                     )}
                   </View>
                   <Text style={[s.statValue, { marginTop: 6 }]} numberOfLines={1} adjustsFontSizeToFit>
@@ -557,7 +566,7 @@ export const CryptoSection: React.FC<{
                     <Pill value={q.change24h} />
                   </View>
                   </LiquidGlass>
-                </Pressable>
+                </MotionPressable>
               );
             })}
           </View>
@@ -567,23 +576,23 @@ export const CryptoSection: React.FC<{
       {/* Добавление любой монеты через поиск CoinGecko; «Убрать все» рядом */}
       {!searchOpen ? (
         <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap', marginTop: 8, alignItems: 'center' }}>
-          <Pressable onPress={() => setSearchOpen(true)} style={s.chipBtn} accessibilityRole="button">
+          <MotionPressable onPress={() => setSearchOpen(true)} style={s.chipBtn} accessibilityRole="button">
             <Text style={s.chipText}>＋ Добавить монету</Text>
-          </Pressable>
+          </MotionPressable>
           {metas.length > 0 && (onCoinsChange || onHiddenBaseChange) && (
-            <Pressable onPress={removeAll} style={s.chipBtn} accessibilityRole="button" accessibilityLabel="Убрать все монеты">
+            <MotionPressable onPress={removeAll} style={s.chipBtn} accessibilityRole="button" accessibilityLabel="Убрать все монеты">
               <Text style={[s.chipText, { color: C.red }]}>Убрать все</Text>
-            </Pressable>
+            </MotionPressable>
           )}
           {hiddenBase.length > 0 && (
-            <Pressable
+            <MotionPressable
               onPress={() => onHiddenBaseChange?.([])}
               style={s.chipBtn}
               accessibilityRole="button"
               accessibilityLabel="Вернуть Bitcoin и Ethereum"
             >
               <Text style={s.chipText}>Вернуть базовые</Text>
-            </Pressable>
+            </MotionPressable>
           )}
         </View>
       ) : (
@@ -598,9 +607,9 @@ export const CryptoSection: React.FC<{
               autoFocus
               accessibilityLabel="Поиск монеты"
             />
-            <Pressable onPress={() => { setSearchOpen(false); setQuery(''); }} hitSlop={8} accessibilityRole="button">
+            <MotionPressable onPress={() => { setSearchOpen(false); setQuery(''); }} hitSlop={8} accessibilityRole="button">
               <Text style={{ color: C.dim, fontSize: 15 }}>✕</Text>
-            </Pressable>
+            </MotionPressable>
           </View>
           {searchBusy && <Text style={s.emptyHint}>Ищем…</Text>}
           {!searchBusy && searchError && <Text style={s.emptyHint}>Поиск не удался: нет сети</Text>}
@@ -610,7 +619,7 @@ export const CryptoSection: React.FC<{
           {!searchBusy && found && found.length > 0 && (
             <View style={{ marginTop: 6 }}>
               {found.map((m) => (
-                <Pressable
+                <MotionPressable
                   key={m.id}
                   onPress={() => addCoin(m)}
                   style={[s.infoRow, { paddingVertical: 9 }]}
@@ -621,7 +630,7 @@ export const CryptoSection: React.FC<{
                     {m.name} · {m.symbol.toUpperCase()}
                   </Text>
                   <Text style={[s.infoVal, { color: C.accent }]}>добавить</Text>
-                </Pressable>
+                </MotionPressable>
               ))}
             </View>
           )}
@@ -646,9 +655,9 @@ export const CryptoSection: React.FC<{
                 {'  '}{fullDate(hover.range[0].t)} — {fullDate(hover.range[1].t)}
               </Text>
             </Text>
-            <Pressable onPress={() => setChartResetKey((k) => k + 1)} hitSlop={8} accessibilityRole="button" accessibilityLabel="Сбросить диапазон">
+            <MotionPressable onPress={() => setChartResetKey((k) => k + 1)} hitSlop={8} accessibilityRole="button" accessibilityLabel="Сбросить диапазон">
               <Text style={{ color: C.accent, fontSize: 13, fontWeight: '500' }}>сбросить</Text>
-            </Pressable>
+            </MotionPressable>
           </View>
         ) : hover.point ? (
           <Text style={{ color: C.text, fontSize: 16, fontWeight: '600', marginTop: 4 }}>
@@ -679,14 +688,14 @@ export const CryptoSection: React.FC<{
 
         <View style={s.periodRowEq}>
           {RANGES.map((r) => (
-            <Pressable
+            <MotionPressable
               key={String(r.v)}
               onPress={() => setRange(r.v)}
               style={[s.periodEq, range === r.v && s.periodBtnActive]}
               accessibilityRole="button"
             >
               <Text style={[s.periodText, range === r.v && s.periodTextActive]} numberOfLines={1} adjustsFontSizeToFit>{r.label}</Text>
-            </Pressable>
+            </MotionPressable>
           ))}
         </View>
 
