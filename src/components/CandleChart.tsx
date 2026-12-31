@@ -1,14 +1,9 @@
-// Свечной график на react-native-trading-charts (нативный OpenGL-рендер: пан,
-// pinch-зум, кроссхейр и тултип обрабатываются движком нативно).
-// Публичный интерфейс (candles/width/height/currency/hint/onPick) оставлен
-// прежним, поэтому оба экрана (крипта и портфель) переключаются без правок.
-import React, { useEffect, useMemo, useRef } from 'react';
+// Безопасный SVG-свечной график.
+// Не использует нативный OpenGL-модуль: он мог ронять Android Activity
+// при переключении режима, оставляя чёрный экран.
+import React, { useMemo } from 'react';
 import { Text, View } from 'react-native';
-import {
-  TradingCharts,
-  TradingChartsView,
-  type OhlcCandle,
-} from 'react-native-trading-charts';
+import Svg, { Line, Rect } from 'react-native-svg';
 
 import { C } from '../theme';
 import { fmt } from '../utils/format';
@@ -24,6 +19,7 @@ export interface Ohlc {
 
 const dmy = (t: number): string => {
   const d = new Date(t);
+  if (!Number.isFinite(d.getTime())) return '—';
   const p = (x: number) => String(x).padStart(2, '0');
   return `${p(d.getDate())}.${p(d.getMonth() + 1)}.${d.getFullYear()}`;
 };
@@ -41,154 +37,93 @@ export const CandleChart: React.FC<{
   currency: string;
   hint?: string;
   onPick?: (c: Ohlc | null) => void;
-}> = ({ candles, width, height, currency, hint, onPick }) => {
-  const chartId = useMemo(
-    () => `yc-${Math.random().toString(36).slice(2, 10)}`,
-    [],
-  );
-  // Фон графика — плотный цвет карточки.
-  // В теме «Стекло» card2 — полупрозрачная плёнка rgba(...), а нативный движок
-  // ждёт #RRGGBB: он вызывал parseChartColor с toLong(16) и не рисовал фон
-  // (либо падал), из-за чего поле графика оставалось чёрным. Берём плотный chartBg.
-  // Читаем в рендере: при смене темы (стекло/не стекло) цвет должен обновиться
-  const bg = C.chartBg;
-
-  // Приводим свечи к формату библиотеки: валидные OHLC с неубыванием времени.
-  const nativeCandles = useMemo<OhlcCandle[]>(() => {
-    const out: OhlcCandle[] = [];
-    let prev = -Infinity;
-    for (const c of candles) {
-      const ts = Math.round(c.t);
-      if (ts <= prev) continue;
-      const o = Number.isFinite(c.o) ? c.o : c.c;
-      const h = Math.max(Number.isFinite(c.h) ? c.h : o, o, c.c);
-      const l = Math.min(Number.isFinite(c.l) ? c.l : o, o, c.c);
-      if (!Number.isFinite(o) || !Number.isFinite(c.c)) continue;
-      out.push({ timestamp: ts, open: o, high: h, low: l, close: c.c, volume: c.v });
-      prev = ts;
+}> = ({ candles, width, height, currency, hint }) => {
+  const safeWidth = Number.isFinite(width) ? Math.max(100, width) : 320;
+  const safeHeight = Number.isFinite(height) ? Math.max(120, height) : 200;
+  const plot = useMemo(() => {
+    const clean = candles
+      .filter((c) =>
+        Number.isFinite(c.t) &&
+        Number.isFinite(c.o) &&
+        Number.isFinite(c.h) &&
+        Number.isFinite(c.l) &&
+        Number.isFinite(c.c) &&
+        c.o > 0 && c.h > 0 && c.l > 0 && c.c > 0 &&
+        c.h >= Math.max(c.o, c.c, c.l) &&
+        c.l <= Math.min(c.o, c.c, c.h),
+      )
+      .sort((a, b) => a.t - b.t)
+      .filter((c, i, arr) => i === 0 || c.t > arr[i - 1].t)
+      .slice(-72);
+    if (!clean.length) return { candles: [], min: 0, max: 1, last: null as Ohlc | null };
+    let min = Math.min(...clean.map((c) => c.l));
+    let max = Math.max(...clean.map((c) => c.h));
+    if (max <= min) {
+      const pad = Math.max(Math.abs(max) * 0.01, 0.01);
+      min -= pad;
+      max += pad;
+    } else {
+      const pad = (max - min) * 0.08;
+      min -= pad;
+      max += pad;
     }
-    return out;
+    return { candles: clean, min, max, last: clean[clean.length - 1] };
   }, [candles]);
 
-  // Загружаем историю в нативный движок при смене данных/диапазона.
-  const onPickRef = useRef(onPick);
-  onPickRef.current = onPick;
-  // Повторяем setHistory при появлении view: первый вызов мог уйти до
-  // монтирования нативной вьюхи и потеряться в очереди
-  const pushHistory = () => {
-    if (!nativeCandles.length) return;
-    try {
-      TradingCharts.setHistory(chartId, nativeCandles);
-    } catch {
-      // движок мог быть ещё не готов — следующая отрисовка повторит
-    }
-  };
-  useEffect(() => {
-    pushHistory();
-    return () => {
-      try {
-        TradingCharts.clear(chartId);
-      } catch {
-        // очистка не критична
-      }
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [chartId, nativeCandles]);
-
-  // Период задаётся по медианному шагу свечей: день или час.
-  const resolution = useMemo(() => {
-    const arr = nativeCandles;
-    if (arr.length < 2) return { unit: 'day' as const };
-    const gaps: number[] = [];
-    for (let i = 1; i < Math.min(arr.length, 12); i += 1) gaps.push(arr[i].timestamp - arr[i - 1].timestamp);
-    gaps.sort((a, b) => a - b);
-    const med = gaps[Math.floor(gaps.length / 2)] || 86_400_000;
-    return med <= 3_600_000 ? { unit: 'hour' as const } : { unit: 'day' as const };
-  }, [nativeCandles]);
-  const visibleCount = Math.min(nativeCandles.length, 40);
-  const last = nativeCandles[nativeCandles.length - 1];
+  const left = 8;
+  const right = 8;
+  const top = 25;
+  const bottom = 22;
+  const plotWidth = Math.max(1, safeWidth - left - right);
+  const plotHeight = Math.max(1, safeHeight - top - bottom);
+  const y = (value: number) => top + ((plot.max - value) / (plot.max - plot.min)) * plotHeight;
+  const count = plot.candles.length;
+  const slot = count ? plotWidth / count : plotWidth;
+  const bodyWidth = Math.max(2, Math.min(9, slot * 0.62));
 
   return (
-    <View style={{ width, height, backgroundColor: bg, borderRadius: 12, overflow: 'hidden' }}>
-      <TradingChartsView
-        chartId={chartId}
-        style={{ width, height, backgroundColor: bg }}
-        onLayout={pushHistory}
-        resolution={resolution}
-        initialVisibleCount={visibleCount > 0 ? visibleCount : 1}
-        defaultScale={1.15}
-        series={{ type: 'candlestick' }}
-        theme={{
-          backgroundColor: bg,
-          gridColor: C.line,
-          axisTextColor: C.dim,
-          upColor: C.green,
-          downColor: C.red,
-          crosshairColor: C.accent,
-          tooltipBackgroundColor: C.card,
-          tooltipTextColor: C.text,
-        }}
-        appearance={{
-          backgroundColor: bg,
-          grid: { color: C.line, opacity: 0.5 },
-          candles: { upColor: C.green, downColor: C.red, radius: 2 },
-          xAxis: { text: { color: C.dim, fontSize: 10 } },
-          yAxis: { text: { color: C.dim, fontSize: 10 } },
-        }}
-        gestures={{ pan: true, zoom: true, yAxisScale: false }}
-        crosshair={{
-          enabled: true,
-          showTooltip: true,
-          lineStyle: 'dashed',
-          tooltipFields: ['open', 'high', 'low', 'close', 'changePercent'],
-        }}
-        currentPrice={
-          last
-            ? { visible: true, showLabel: true, pinToEdge: true }
-            : { visible: false }
-        }
-        onSelectedCandleChange={(c) => {
-          const pick = c
-            ? {
-                t: c.timestamp,
-                o: c.open,
-                h: c.high,
-                l: c.low,
-                c: c.close,
-                v: c.volume,
-              }
-            : null;
-          onPickRef.current?.(pick);
-        }}
-      />
+    <View style={{ width: safeWidth, height: safeHeight, backgroundColor: C.chartBg, borderRadius: 12, overflow: 'hidden' }}>
+      {count ? (
+        <Svg width={safeWidth} height={safeHeight}>
+          {[0, 1, 2, 3].map((i) => {
+            const gy = top + (plotHeight * i) / 3;
+            return <Line key={i} x1={left} x2={safeWidth - right} y1={gy} y2={gy} stroke={C.line} strokeWidth={1} />;
+          })}
+          {plot.candles.map((c, i) => {
+            const x = left + slot * (i + 0.5);
+            const up = c.c >= c.o;
+            const color = up ? C.green : C.red;
+            const bodyTop = y(Math.max(c.o, c.c));
+            const bodyBottom = y(Math.min(c.o, c.c));
+            const bodyHeight = Math.max(1.5, bodyBottom - bodyTop);
+            return (
+              <React.Fragment key={`${c.t}-${i}`}>
+                <Line x1={x} x2={x} y1={y(c.h)} y2={y(c.l)} stroke={color} strokeWidth={1.4} />
+                <Rect
+                  x={x - bodyWidth / 2}
+                  y={bodyTop}
+                  width={bodyWidth}
+                  height={bodyHeight}
+                  rx={1}
+                  fill={color}
+                />
+              </React.Fragment>
+            );
+          })}
+        </Svg>
+      ) : (
+        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+          <Text style={{ color: C.dim, fontSize: 12 }}>Нет корректных данных для свечей</Text>
+        </View>
+      )}
       {hint ? (
-        <Text
-          style={{
-            position: 'absolute',
-            top: 4,
-            left: 6,
-            right: 6,
-            fontSize: 10,
-            color: C.dim,
-          }}
-          numberOfLines={1}
-        >
+        <Text style={{ position: 'absolute', top: 4, left: 6, right: 6, fontSize: 10, color: C.dim }} numberOfLines={1}>
           {hint}
         </Text>
       ) : null}
-      {last ? (
-        <Text
-          style={{
-            position: 'absolute',
-            top: 4,
-            right: 8,
-            fontSize: 11,
-            color: C.text,
-            fontWeight: '600',
-          }}
-          numberOfLines={1}
-        >
-          {dmy(last.timestamp)} · {priceFmt(last.close, currency)}
+      {plot.last ? (
+        <Text style={{ position: 'absolute', top: 4, right: 8, fontSize: 11, color: C.text, fontWeight: '600' }} numberOfLines={1}>
+          {dmy(plot.last.t)} · {priceFmt(plot.last.c, currency)}
         </Text>
       ) : null}
     </View>
@@ -199,22 +134,23 @@ export const buildCandles = (
   points: Array<{ t: number; price: number }>,
   group = 1,
 ): Ohlc[] => {
-  if (!points.length) return [];
+  const step = Number.isFinite(group) ? Math.max(1, Math.floor(group)) : 1;
+  const clean = points.filter((p) => Number.isFinite(p.t) && Number.isFinite(p.price) && p.price > 0)
+    .sort((a, b) => a.t - b.t);
+  if (!clean.length) return [];
   const out: Ohlc[] = [];
-  for (let i = 0; i < points.length; i += group) {
-    const chunk = points.slice(i, i + group);
+  for (let i = 0; i < clean.length; i += step) {
+    const chunk = clean.slice(i, i + step);
     if (!chunk.length) continue;
     const o = chunk[0].price;
     const c = chunk[chunk.length - 1].price;
-    const h = Math.max(...chunk.map((p) => p.price));
-    const l = Math.min(...chunk.map((p) => p.price));
-    out.push({
-      t: chunk[0].t,
-      o,
-      h,
-      l,
-      c,
-    });
+    let h = -Infinity;
+    let l = Infinity;
+    for (const point of chunk) {
+      h = Math.max(h, point.price);
+      l = Math.min(l, point.price);
+    }
+    out.push({ t: chunk[0].t, o, h, l, c });
   }
   return out;
 };
