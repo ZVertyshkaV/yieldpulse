@@ -1070,8 +1070,12 @@ const Root: React.FC = () => {
     return (
       <View style={[s.root, s.center]}>
         <StatusBar barStyle={dark ? 'light-content' : 'dark-content'} />
-        <ActivityIndicator size="large" color={C.accent} />
-        <Text style={s.loadingText}>Загрузка портфеля…</Text>
+        <ScreenTransition duration={180}>
+          <View style={s.center}>
+            <ActivityIndicator size="large" color={C.accent} />
+            <Text style={s.loadingText}>Загрузка портфеля…</Text>
+          </View>
+        </ScreenTransition>
       </View>
     );
   }
