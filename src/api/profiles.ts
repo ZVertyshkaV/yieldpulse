@@ -11,7 +11,8 @@ export interface PortfolioProfile {
 
 const LIST_KEY = 'profiles-v1';
 const ACTIVE_KEY = 'profiles-active-v1';
-const TOKEN_PREFIX = 'profile-token:';
+// SecureStore accepts only letters, digits, '.', '-' and '_'. Colon made every profile-token write fail on Android.
+const TOKEN_PREFIX = 'profile-token.';
 
 const tokenKey = (id: string): string => `${TOKEN_PREFIX}${id}`;
 
@@ -62,10 +63,11 @@ export const loadProfileToken = async (id: string): Promise<string> => {
   }
 };
 
-export const removeProfileToken = async (id: string): Promise<void> => {
+export const removeProfileToken = async (id: string): Promise<boolean> => {
   try {
     await SecureStore.deleteItemAsync(tokenKey(id), { keychainService: tokenKey(id) });
+    return true;
   } catch {
-    // нечего удалять
+    return false;
   }
 };
