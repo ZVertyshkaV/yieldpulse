@@ -660,6 +660,7 @@ const SECURITY_PLUS = new Set(['BUY', 'BUY_CARD', 'INPUT_SECURITIES']);
 const SECURITY_MINUS = new Set(['SELL', 'SELL_CARD', 'OUTPUT_SECURITIES']);
 
 interface RawOperation {
+  id?: string;
   figi?: string;
   operationType?: string;
   state?: string;
@@ -718,8 +719,26 @@ const fetchOperationsChunked = async (
   to: number,
 ): Promise<RawOperation[]> => {
   const out: RawOperation[] = [];
+  const seen = new Set<string>();
   for (let a = from; a < to; a += CHUNK_MS) {
-    out.push(...(await fetchOperations(token, accountId, a, Math.min(a + CHUNK_MS, to))));
+    const chunk = await fetchOperations(token, accountId, a, Math.min(a + CHUNK_MS, to));
+    for (const operation of chunk) {
+      // The API may include the shared end/start timestamp in adjacent yearly
+      // ranges. Prefer the operation ID; the fallback key covers older payloads.
+      const key = operation.id
+        ? `id:${operation.id}`
+        : [
+            operation.figi ?? '',
+            operation.operationType ?? '',
+            operation.date ?? '',
+            String(operation.quantity ?? ''),
+            String(quotationToNumber(operation.payment)),
+            operation.payment?.currency ?? '',
+          ].join('|');
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(operation);
+    }
   }
   return out;
 };
@@ -760,8 +779,9 @@ const fetchCandlesRange = async (
   interval: 'CANDLE_INTERVAL_DAY' | 'CANDLE_INTERVAL_HOUR' | 'CANDLE_INTERVAL_15_MIN' = 'CANDLE_INTERVAL_DAY',
 ): Promise<{ candles?: Array<{ time?: string; open?: Quotation; high?: Quotation; low?: Quotation; close?: Quotation }> }> => {
   type RawCandle = { time?: string; open?: Quotation; high?: Quotation; low?: Quotation; close?: Quotation };
-  const candles: RawCandle[] = [];
-  // A failed chunk must not erase the candles already loaded
+  const candlesByTime = new Map<string, RawCandle>();
+  // A failed chunk must not erase the candles already loaded. Candles at a
+  // shared chunk boundary have the same timestamp, so keep only one copy.
   for (let a = from; a < to; a += CHUNK_MS) {
     const b = Math.min(a + CHUNK_MS, to);
     try {
@@ -771,13 +791,16 @@ const fetchCandlesRange = async (
         token,
         { instrumentId: figi, from: isoDate(a), to: isoDate(b), interval },
       );
-      candles.push(...(data.candles ?? []));
+      for (const candle of data.candles ?? []) {
+        if (!candle.time) continue;
+        candlesByTime.set(candle.time, candle);
+      }
     } catch {
       // The very first chunk failing with nothing loaded is a real error
-      if (candles.length === 0 && b >= to) throw new ApiError('Не удалось загрузить свечи');
+      if (candlesByTime.size === 0 && b >= to) throw new ApiError('Не удалось загрузить свечи');
     }
   }
-  return { candles };
+  return { candles: [...candlesByTime.values()].sort((a, b) => Date.parse(a.time ?? '') - Date.parse(b.time ?? '')) };
 };
 
 const mapLimit = async <T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> => {
