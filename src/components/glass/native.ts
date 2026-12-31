@@ -38,7 +38,6 @@ export const androidApi = (): number => {
 export type NativeLiquidGlassProps = ViewProps & {
   intensity?: number;
   radius?: number;
-  chromatic?: number;
   // Цвета передаём как [r, g, b] в диапазоне 0..1: так не зависим от формата
   // color-пропсов и одинаково работает на всех версиях Expo Modules.
   tint?: number[];
