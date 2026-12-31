@@ -5,6 +5,7 @@ import { Animated, Easing, StyleSheet, View, useWindowDimensions } from 'react-n
 import Svg, { Circle, Defs, LinearGradient, Polygon, Polyline, Rect, Stop } from 'react-native-svg';
 
 import { C, withAlpha } from '../theme';
+import { useReducedMotion } from './Motion';
 
 export type WallpaperId =
   | 'none'
@@ -171,10 +172,15 @@ const Shapes: React.FC<{ id: WallpaperId; accent: string; w: number; h: number }
 export const Wallpaper: React.FC<Props> = ({ id, accent }) => {
   const { width, height } = useWindowDimensions();
   const drift = useRef(new Animated.Value(0)).current;
+  const reduceMotion = useReducedMotion();
 
   // Живые обои: два пятна медленно «дышат» и плывут туда-обратно
   useEffect(() => {
-    if (id !== 'live') return undefined;
+    if (id !== 'live' || reduceMotion) {
+      drift.stopAnimation();
+      drift.setValue(0);
+      return undefined;
+    }
     const loop = Animated.loop(
       Animated.sequence([
         Animated.timing(drift, { toValue: 1, duration: 9000, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
@@ -185,7 +191,7 @@ export const Wallpaper: React.FC<Props> = ({ id, accent }) => {
     return () => {
       loop.stop();
     };
-  }, [id, drift]);
+  }, [id, drift, reduceMotion]);
 
   if (id === 'none') return null;
 
