@@ -22,6 +22,7 @@ import { badgeText, displayName, instrumentLabel } from '../utils/instruments';
 import { Pill, Sparkline, CandleChart, type CandleHover } from '../components/ui';
 import { useBackHandler } from '../components/useBackHandler';
 import { s } from '../styles';
+import { LiquidGlass } from '../components/glass/LiquidGlass';
 import { DISCLAIMER_SHORT } from '../legal';
 
 const PERIODS = PERIOD_LIST;
@@ -236,31 +237,33 @@ export const PositionDetail: React.FC<Props> = ({ token, accountId, position, de
       </Pressable>
       <Text style={s.footer}>{DISCLAIMER_SHORT}</Text>
 
-      <View style={[s.rowTop, { marginBottom: 6 }]}>
-        <View style={s.tickerBadge}>
-          <Text style={s.tickerText} numberOfLines={1}>
-            {badgeText(position)}
-          </Text>
+      <LiquidGlass intensity={0.36} borderRadius={22} blurAmount={28} style={{ padding: 18, marginTop: 6, marginBottom: 14 }}>
+        <View style={[s.rowTop, { marginBottom: 6 }]}>
+          <View style={s.tickerBadge}>
+            <Text style={s.tickerText} numberOfLines={1}>
+              {badgeText(position)}
+            </Text>
+          </View>
+          <View style={s.rowMiddle}>
+            <Text style={s.rowName}>{displayName(position)}</Text>
+            <Text style={s.rowSub}>
+              {instrumentLabel(position.type)} · лот {position.lot}
+              {position.blocked ? ' · заблок.' : ''}
+            </Text>
+          </View>
         </View>
-        <View style={s.rowMiddle}>
-          <Text style={s.rowName}>{displayName(position)}</Text>
-          <Text style={s.rowSub}>
-            {instrumentLabel(position.type)} · лот {position.lot}
-            {position.blocked ? ' · заблок.' : ''}
-          </Text>
-        </View>
-      </View>
 
-      <Text style={s.bigValue} numberOfLines={1} adjustsFontSizeToFit>
-        {money(position.currentPrice, 2, cur)}
-      </Text>
-      <View style={s.heroRow}>
-        <Pill value={position.yieldPercent} />
-        <Text style={[s.heroProfit, { color: up ? C.green : C.red }]}>
-          {up ? '+' : ''}
-          {hidden ? '•••••' : fx ? '—' : money(position.yieldProfit, 2, baseCur)} · всего, с покупки
+        <Text style={s.bigValue} numberOfLines={1} adjustsFontSizeToFit>
+          {money(position.currentPrice, 2, cur)}
         </Text>
-      </View>
+        <View style={[s.heroRow, { marginBottom: 0 }]}>
+          <Pill value={position.yieldPercent} />
+          <Text style={[s.heroProfit, { color: up ? C.green : C.red }]}>
+            {up ? '+' : ''}
+            {hidden ? '•••••' : fx ? '—' : money(position.yieldProfit, 2, baseCur)} · всего, с покупки
+          </Text>
+        </View>
+      </LiquidGlass>
 
       {/* Для облигаций: срок до погашения и ближайший купон — справочные данные внизу экрана */}
 
@@ -272,7 +275,7 @@ export const PositionDetail: React.FC<Props> = ({ token, accountId, position, de
       </View>
 
       {tab === 'overview' && (
-        <View style={[s.card, { marginTop: 12 }]}>
+        <LiquidGlass intensity={0.3} borderRadius={20} blurAmount={26} style={[s.card, { marginTop: 12 }]}>
           <Text style={[s.sectionTitle, { marginTop: 0 }]}>О компании</Text>
           {fundamentalsLoading ? (
             <ActivityIndicator color={C.accent} style={{ marginVertical: 18 }} />
@@ -320,12 +323,12 @@ export const PositionDetail: React.FC<Props> = ({ token, accountId, position, de
           <Text style={[s.axisText, { marginTop: 10 }]}>
             Данные Т-Инвестиций на текущую дату, расчётные мультипликаторы. Не инвестиционная рекомендация.
           </Text>
-        </View>
+        </LiquidGlass>
       )}
 
       {tab === 'price' && (
         <>
-          <View style={[s.chartCard, { marginTop: 12 }]}>
+          <LiquidGlass intensity={0.34} borderRadius={22} blurAmount={28} style={[s.chartCard, { marginTop: 12 }]}>
             <Text style={{ color: chgRub >= 0 ? C.green : C.red, fontSize: 14, fontWeight: '600' }}>
               за {periodLabel(period)}: {chgRub >= 0 ? '+' : ''}
               {money(chgRub, 2, cur)} ({signedPct(chgPct)})
@@ -384,7 +387,7 @@ export const PositionDetail: React.FC<Props> = ({ token, accountId, position, de
                 </Pressable>
               ))}
             </View>
-          </View>
+          </LiquidGlass>
 
         </>
       )}
