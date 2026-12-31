@@ -449,7 +449,7 @@ export const PositionDetail: React.FC<Props> = ({ token, accountId, position, de
                           {x.t > now ? ' · план' : ''}
                         </Text>
                         <Text style={[s.infoVal, { color: x.t > now ? C.dim : C.green }]}>
-                          {money(x.amount, 2, x.currency)} на бумагу
+                          {hidden ? '••••• на бумагу' : `${money(x.amount, 2, x.currency)} на бумагу`}
                         </Text>
                       </View>
                     ))
