@@ -11,7 +11,7 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { LinearGradient } from 'expo-linear-gradient';
+import { LiquidGlass } from '../components/glass/LiquidGlass';
 
 import { PERIOD_LIST, type ChartPeriod, type HistoryResult, type Portfolio, type Position, periodLabel, type Prefs } from '../types';
 import { C } from '../theme';
@@ -283,11 +283,10 @@ export const PortfolioScreen: React.FC<Props> = ({
           <Text style={s.demoText}>Нет сети · показан последний сохранённый портфель</Text>
         </View>
       )}
-      <LinearGradient
-        colors={[C.card2, C.card, C.card]}
-        locations={[0, 0.52, 1]}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
+      <LiquidGlass
+        intensity={0.38}
+        borderRadius={26}
+        blurAmount={32}
         style={{ borderRadius: 26, paddingHorizontal: 19, paddingTop: 18, paddingBottom: 16, marginBottom: 16, borderWidth: 1, borderColor: C.line }}
       >
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
@@ -336,9 +335,9 @@ export const PortfolioScreen: React.FC<Props> = ({
             · всего, с покупки
           </Text>
         </View>
-      </LinearGradient>
+      </LiquidGlass>
 
-      <View style={s.chartCard}>
+      <LiquidGlass intensity={0.34} borderRadius={26} blurAmount={30} style={s.chartCard}>
         <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 6, gap: 8 }}>
           <Text style={{ flex: 1, color: C.dim, fontSize: 12 }}>График</Text>
           <Pressable
@@ -404,7 +403,7 @@ export const PortfolioScreen: React.FC<Props> = ({
             </Pressable>
           ))}
         </View>
-      </View>
+      </LiquidGlass>
 
       <View style={s.sectionHead}>
         <Text style={s.sectionTitle}>Позиции</Text>
@@ -456,11 +455,12 @@ export const PortfolioScreen: React.FC<Props> = ({
         visible.map((p) => (
           <Pressable
             key={`${p.figi}-${p.currency}`}
-            style={s.card}
+            style={{ marginBottom: 12 }}
             onPress={() => setSelected(p)}
             accessibilityRole="button"
             accessibilityLabel={`Открыть ${p.name}`}
           >
+            <LiquidGlass intensity={0.24} borderRadius={20} blurAmount={24} style={s.card}>
             <PositionRow
               item={p}
               share={accountedValue > 0 && !p.fxMissing ? p.totalValue / accountedValue : 0}
@@ -469,6 +469,7 @@ export const PortfolioScreen: React.FC<Props> = ({
               convert={inView}
               viewCurrency={viewCurrency}
             />
+            </LiquidGlass>
           </Pressable>
         ))}
 
