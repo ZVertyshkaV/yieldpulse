@@ -309,7 +309,7 @@ const Root: React.FC = () => {
       // Токен теперь лежит в зашифрованном виде: пока не введён код,
       // расшифровать нечего, поэтому сразу ставим замок.
       const hasSealed = await hasVault();
-      if (hasSealed && p.lockEnabled) {
+      if (hasSealed && p.lockEnabled && startupToken) {
         setLocked(true);
         setLoading(false);
         return;
@@ -594,10 +594,11 @@ const Root: React.FC = () => {
     setProfileOpen(false);
     setToken('');
     tokenRef.current = '';
+    let storageWarning: string | null = null;
     try {
       await removeToken();
     } catch {
-      setError('Не удалось очистить токен предыдущего портфеля.');
+      storageWarning = 'Не удалось очистить токен предыдущего портфеля из защищённого хранилища.';
     }
     await removeSnapshot();
     lastFetch.current = null;
@@ -611,7 +612,7 @@ const Root: React.FC = () => {
     setAccountName('');
     setFromCache(false);
     setOffline(false);
-    setError(null);
+    setError(storageWarning);
     setNeedsLoad(false);
     setDemo(true);
     setData(getMockPortfolio());
