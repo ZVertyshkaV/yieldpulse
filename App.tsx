@@ -272,17 +272,40 @@ const Root: React.FC = () => {
     };
   }, [load]);
 
-  // Автообновление с настраиваемым интервалом и при возвращении в приложение
+  // Автообновление: таймер существует только пока приложение активно.
+  // В фоне не тикаем каждую минуту и не будим JS ради пустой проверки AppState.
   useEffect(() => {
     if (demo || !token || !prefs.autoRefresh) return;
-    const id = setInterval(() => {
-      if (AppState.currentState === 'active') void load(token, { silent: true });
-    }, prefs.refreshIntervalSec * 1000);
-    const sub = AppState.addEventListener('change', (st) => {
-      if (st === 'active') void load(token, { silent: true });
+    const intervalMs = prefs.refreshIntervalSec * 1000;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let cancelled = false;
+
+    const stop = () => {
+      if (timer) clearTimeout(timer);
+      timer = null;
+    };
+    const schedule = () => {
+      stop();
+      if (cancelled || AppState.currentState !== 'active') return;
+      timer = setTimeout(() => {
+        if (cancelled || AppState.currentState !== 'active') return;
+        void load(token, { silent: true });
+        schedule();
+      }, intervalMs);
+    };
+
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        void load(token, { silent: true });
+        schedule();
+      } else {
+        stop();
+      }
     });
+    schedule();
     return () => {
-      clearInterval(id);
+      cancelled = true;
+      stop();
       sub.remove();
     };
   }, [demo, token, prefs.autoRefresh, prefs.refreshIntervalSec, load]);
@@ -360,9 +383,6 @@ const Root: React.FC = () => {
       .then((r) => {
         if (cancelled) return undefined;
         setUpcoming(r);
-        // Напоминания за 3 дня до выплаты — только когда список обновлён
-        if (prefs.payoutNotify) void schedulePayoutNotifications(r);
-        else void cancelPayoutNotifications();
         return fetchDividendForecast(token, data.positions, r).catch(() => [] as DividendForecast[]);
       })
       .then((f) => {
@@ -378,10 +398,15 @@ const Root: React.FC = () => {
     setPeriod(prefs.defaultPeriod);
   }, [prefs.defaultPeriod]);
 
-  // Переключатель напоминаний в настройках: выключили — снимаем запланированные
+  // Список выплат и флаг уведомлений должны работать вместе:
+  // включение после загрузки календаря тоже пересоздаёт напоминания.
   useEffect(() => {
-    if (!prefs.payoutNotify) void cancelPayoutNotifications();
-  }, [prefs.payoutNotify]);
+    if (!prefs.payoutNotify || upcoming === null) {
+      void cancelPayoutNotifications();
+      return;
+    }
+    void schedulePayoutNotifications(upcoming);
+  }, [prefs.payoutNotify, upcoming]);
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
