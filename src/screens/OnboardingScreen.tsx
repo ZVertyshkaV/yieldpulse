@@ -7,7 +7,6 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { MotionPressable, ScreenTransition } from '../components/Motion';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { C } from '../theme';
-import { s } from '../styles';
 import { type Lang, t } from '../i18n';
 import { LegalModal } from '../components/Dialog';
 import { PRIVACY_TEXT, PRIVACY_TITLE, TERMS_TEXT, TERMS_TITLE } from '../legal';
