@@ -4,13 +4,13 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Linking,
-  Pressable,
   ScrollView,
   Share,
   Text,
   TextInput,
   View,
 } from 'react-native';
+import { MotionPressable } from '../components/Motion';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LiquidGlass } from '../components/glass/LiquidGlass';
 import { Switch as NativeSwitch } from 'react-native-platform-components';
@@ -71,14 +71,14 @@ const Chips = <T extends string | number>({
     {options.map((o) => {
       const on = value === o.v;
       return (
-        <Pressable
+        <MotionPressable
           key={String(o.v)}
           onPress={() => onChange(o.v)}
           style={[s.periodBtn, on && s.periodBtnActive]}
           accessibilityRole="button"
         >
           <Text style={[s.periodText, on && s.periodTextActive]}>{o.label}</Text>
-        </Pressable>
+        </MotionPressable>
       );
     })}
   </View>
@@ -424,9 +424,9 @@ ${DONATE_CARD}
       <View style={s.card}>
         <View style={s.inputHead}>
           <Text style={s.inputLabel}>Read-only токен</Text>
-          <Pressable onPress={() => setVisible((v) => !v)} hitSlop={12}>
+          <MotionPressable onPress={() => setVisible((v) => !v)} hitSlop={12}>
             <Text style={s.eye}>{visible ? 'скрыть' : 'показать'}</Text>
-          </Pressable>
+          </MotionPressable>
         </View>
 
         <TextInput
@@ -443,27 +443,27 @@ ${DONATE_CARD}
           multiline={false}
         />
 
-        <Pressable
+        <MotionPressable
           style={[s.btn, s.btnGhost, (!trimmed || checking) && s.btnDisabled]}
           disabled={!trimmed || checking}
           onPress={handleCheck}
         >
           {checking ? <ActivityIndicator color={C.text} /> : <Text style={s.btnGhostText}>Проверить токен</Text>}
-        </Pressable>
+        </MotionPressable>
 
-        <Pressable style={[s.btn, s.btnPrimary, !canSave && s.btnDisabled]} disabled={!canSave} onPress={handleSave}>
+        <MotionPressable style={[s.btn, s.btnPrimary, !canSave && s.btnDisabled]} disabled={!canSave} onPress={handleSave}>
           {busy ? <ActivityIndicator color={C.onAccent} /> : <Text style={s.btnPrimaryText}>Сохранить и загрузить</Text>}
-        </Pressable>
+        </MotionPressable>
 
-        <Pressable style={[s.btn, s.btnGhost, !token && s.btnDisabled]} onPress={handleClear} disabled={!token}>
+        <MotionPressable style={[s.btn, s.btnGhost, !token && s.btnDisabled]} onPress={handleClear} disabled={!token}>
           <Text style={[s.btnGhostText, !token && { color: C.dim }]}>Удалить токен</Text>
-        </Pressable>
+        </MotionPressable>
 
-        <Pressable style={[s.btn, s.btnGhost, demo && s.btnDisabled]} onPress={onDemo} disabled={demo}>
+        <MotionPressable style={[s.btn, s.btnGhost, demo && s.btnDisabled]} onPress={onDemo} disabled={demo}>
           <Text style={[s.btnGhostText, demo && { color: C.dim }]}>
             {demo ? 'Демо-режим включён' : 'Включить демо-режим'}
           </Text>
-        </Pressable>
+        </MotionPressable>
       </View>
 
       {/* Защита. Языка нет — приложение только на русском.
@@ -589,9 +589,9 @@ ${DONATE_CARD}
         )}
 
         <View style={{ height: 8 }} />
-        <Pressable style={[s.btn, s.btnGhost]} onPress={handleExportCsv} accessibilityRole="button">
+        <MotionPressable style={[s.btn, s.btnGhost]} onPress={handleExportCsv} accessibilityRole="button">
           <Text style={s.btnGhostText}>Экспорт портфеля в CSV</Text>
-        </Pressable>
+        </MotionPressable>
       </View>
 
       <Text style={s.sectionTitle}>Внешний вид</Text>
@@ -605,14 +605,14 @@ ${DONATE_CARD}
           {ACCENT_OPTIONS.map((a) => {
             const active = prefs.accent === a.v;
             return (
-              <Pressable
+              <MotionPressable
                 key={a.v}
                 onPress={() => onPrefs({ accent: a.v })}
                 accessibilityLabel={a.label}
                 style={[s.swatchWrap, active && { borderColor: ACCENTS[a.v] }]}
               >
                 <View style={[s.swatch, { backgroundColor: ACCENTS[a.v] }]} />
-              </Pressable>
+              </MotionPressable>
             );
           })}
         </View>
@@ -623,7 +623,7 @@ ${DONATE_CARD}
           {WALLPAPERS.map((w) => {
             const active = prefs.wallpaper === w.id;
             return (
-              <Pressable
+              <MotionPressable
                 key={w.id}
                 onPress={() => onPrefs({ wallpaper: w.id })}
                 accessibilityLabel={w.label}
@@ -632,7 +632,7 @@ ${DONATE_CARD}
                 <Text style={[s.wallpaperTileText, active && { color: C.accent }]} numberOfLines={1}>
                   {w.label}
                 </Text>
-              </Pressable>
+              </MotionPressable>
             );
           })}
         </View>
@@ -674,22 +674,22 @@ ${DONATE_CARD}
           <View key={key} style={[s.infoRow, { alignItems: 'center' }]}>
             <Text style={s.infoKey}>{TAB_LABELS[key]}</Text>
             <View style={{ flexDirection: 'row', gap: 8 }}>
-              <Pressable
+              <MotionPressable
                 onPress={() => onMoveTab(i, -1)}
                 disabled={i === 0}
                 style={[s.periodBtn, i === 0 && s.btnDisabled]}
                 accessibilityLabel={`Поднять ${TAB_LABELS[key]}`}
               >
                 <Text style={s.periodText}>↑</Text>
-              </Pressable>
-              <Pressable
+              </MotionPressable>
+              <MotionPressable
                 onPress={() => onMoveTab(i, 1)}
                 disabled={i === prefs.tabOrder.length - 1}
                 style={[s.periodBtn, i === prefs.tabOrder.length - 1 && s.btnDisabled]}
                 accessibilityLabel={`Опустить ${TAB_LABELS[key]}`}
               >
                 <Text style={s.periodText}>↓</Text>
-              </Pressable>
+              </MotionPressable>
             </View>
           </View>
         ))}
@@ -719,7 +719,7 @@ ${DONATE_CARD}
         )}
 
         {/* Одна кнопка на всё: проверить или открыть страницу релиза в браузере */}
-        <Pressable
+        <MotionPressable
           style={[s.btn, s.btnPrimary, checkingUpdate && s.btnDisabled]}
           disabled={checkingUpdate}
           onPress={onUpdatePress}
@@ -731,7 +731,7 @@ ${DONATE_CARD}
               {latest ? `Обновить до ${latest.version}` : 'Проверить обновление'}
             </Text>
           )}
-        </Pressable>
+        </MotionPressable>
 
         <Text style={s.updateFootnote}>
           {latest
@@ -740,26 +740,26 @@ ${DONATE_CARD}
         </Text>
 
         {/* Карточка в RuStore: там обновление ставит сам магазин, без APK вручную */}
-        <Pressable style={[s.btn, s.btnGhost]} onPress={onRuStorePress}>
+        <MotionPressable style={[s.btn, s.btnGhost]} onPress={onRuStorePress}>
           <Text style={s.btnGhostText}>Открыть в RuStore</Text>
-        </Pressable>
+        </MotionPressable>
       </View>
 
       {/* Помощь: инструкция по токену, ссылка на брокера и донат */}
       <Text style={s.sectionTitle}>Помощь</Text>
       <View style={s.card}>
-        <Pressable style={[s.btn, s.btnGhost]} onPress={() => setDlg({ title: 'Как выпустить токен', message: TOKEN_HELP, buttons: [{ text: 'Понятно' }] })}>
+        <MotionPressable style={[s.btn, s.btnGhost]} onPress={() => setDlg({ title: 'Как выпустить токен', message: TOKEN_HELP, buttons: [{ text: 'Понятно' }] })}>
           <Text style={s.btnGhostText}>Как выпустить токен Т-Инвестиций</Text>
-        </Pressable>
-        <Pressable style={[s.btn, s.btnGhost]} onPress={() => void Linking.openURL(INVEST_URL)}>
+        </MotionPressable>
+        <MotionPressable style={[s.btn, s.btnGhost]} onPress={() => void Linking.openURL(INVEST_URL)}>
           <Text style={s.btnGhostText}>Открыть Т-Инвестиции</Text>
-        </Pressable>
-        <Pressable style={[s.btn, s.btnGhost]} onPress={() => void Linking.openURL(INVEST_PROFILE_URL)}>
+        </MotionPressable>
+        <MotionPressable style={[s.btn, s.btnGhost]} onPress={() => void Linking.openURL(INVEST_PROFILE_URL)}>
           <Text style={s.btnGhostText}>Профиль разработчика в Т-Инвестициях</Text>
-        </Pressable>
-        <Pressable style={[s.btn, s.btnGhost]} onPress={handleDonate}>
+        </MotionPressable>
+        <MotionPressable style={[s.btn, s.btnGhost]} onPress={handleDonate}>
           <Text style={s.btnGhostText}>Поддержать разработчика</Text>
-        </Pressable>
+        </MotionPressable>
       </View>
 
       <Text style={s.sectionTitle}>О приложении</Text>
@@ -791,21 +791,21 @@ ${DONATE_CARD}
           <Text style={s.infoVal}>{dateTime(updatedAt)}</Text>
         </View>
 
-        <Pressable style={[s.btn, s.btnGhost]} onPress={handleClearCache}>
+        <MotionPressable style={[s.btn, s.btnGhost]} onPress={handleClearCache}>
           <Text style={s.btnGhostText}>Очистить кэш</Text>
-        </Pressable>
-        <Pressable style={[s.btn, s.btnGhost]} onPress={handleReset}>
+        </MotionPressable>
+        <MotionPressable style={[s.btn, s.btnGhost]} onPress={handleReset}>
           <Text style={s.btnGhostText}>Сбросить настройки</Text>
-        </Pressable>
-        <Pressable style={[s.btn, s.btnGhost]} onPress={() => setLegal('privacy')}>
+        </MotionPressable>
+        <MotionPressable style={[s.btn, s.btnGhost]} onPress={() => setLegal('privacy')}>
           <Text style={s.btnGhostText}>{PRIVACY_TITLE}</Text>
-        </Pressable>
-        <Pressable style={[s.btn, s.btnGhost]} onPress={() => setLegal('terms')}>
+        </MotionPressable>
+        <MotionPressable style={[s.btn, s.btnGhost]} onPress={() => setLegal('terms')}>
           <Text style={s.btnGhostText}>{TERMS_TITLE}</Text>
-        </Pressable>
-        <Pressable style={[s.btn, s.btnGhost]} onPress={() => void Linking.openURL(`mailto:${SUPPORT_EMAIL}`)}>
+        </MotionPressable>
+        <MotionPressable style={[s.btn, s.btnGhost]} onPress={() => void Linking.openURL(`mailto:${SUPPORT_EMAIL}`)}>
           <Text style={s.btnGhostText}>Связаться с разработчиком</Text>
-        </Pressable>
+        </MotionPressable>
       </View>
 
       <Text style={s.footer}>
