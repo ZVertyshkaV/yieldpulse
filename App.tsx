@@ -847,7 +847,15 @@ const Root: React.FC = () => {
       >
       <StatusBar barStyle={dark ? 'light-content' : 'dark-content'} />
 
-      <SafeAreaView edges={['top']} style={s.topSafe}>
+      <SafeAreaView edges={['top']} style={[s.topSafe, glass && { backgroundColor: 'transparent' }]}>
+        <LiquidGlass
+          intensity={0.24}
+          borderRadius={0}
+          blurAmount={24}
+          fallbackColor={glass ? 'rgba(17,31,26,0.78)' : C.bg}
+          borderColor={glass ? 'rgba(220,240,228,0.12)' : 'transparent'}
+          style={{ borderRadius: 0, borderWidth: 0, borderBottomWidth: glass ? 1 : 0, borderBottomColor: C.line }}
+        >
         <View style={s.header}>
           <View style={s.logoMark} />
           <Pressable
@@ -893,6 +901,7 @@ const Root: React.FC = () => {
             </Text>
           </Pressable>
         </View>
+        </LiquidGlass>
 
         {error && (
           <Pressable onPress={() => setError(null)} style={s.errorBar} accessibilityLabel="Закрыть сообщение об ошибке">
