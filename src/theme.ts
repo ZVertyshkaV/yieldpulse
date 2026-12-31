@@ -1,48 +1,32 @@
-
-// Цвета и константы оформления. C — текущая палитра: её меняет applyTheme (styles.ts)
+// True Yieldi — Aurora Finance design system.
+// Контрастная ночная основа, холодные световые акценты и спокойные поверхности.
+// Контракт Palette сохранён: экраны и бизнес-логика не зависят от новой темы.
 export type Palette = {
-  bg: string;
-  card: string;
-  card2: string;
-  line: string;
-  text: string;
-  dim: string;
-  green: string;
-  red: string;
-  accent: string;
-  // Цвет текста/иконки поверх accent: чёрный на светлом, белый на тёмном.
-  // Нужен для Material You: системный акцент может быть и светлым, и тёмным.
-  onAccent: string;
-  accentSoft: string;
-  grey: string;
-  // Плотная подложка графика: на ней всегда читаются оси и свечи,
-  // даже когда card2 — полупрозрачная плёнка стекла (rgba).
-  chartBg: string;
+  bg: string; card: string; card2: string; line: string; text: string; dim: string;
+  green: string; red: string; accent: string; onAccent: string; accentSoft: string;
+  grey: string; chartBg: string;
 };
 
-// Акценты: тёплая половина спектра ведущая, холодная — как альтернатива.
-// У каждого контраст к тёмному тексту проверен через onAccent в buildPalette.
+// Ключи сохранены для совместимости с уже сохранёнными пользовательскими настройками.
 export const ACCENTS: Record<string, string> = {
-  gold: '#E8B44C',
-  amber: '#E07A3F',
-  copper: '#C97B5A',
-  green: '#4CC38A',
-  blue: '#5B8DEF',
+  gold: '#F4C96B',
+  amber: '#FF9B62',
+  copper: '#D98768',
+  green: '#48D6A0',
+  blue: '#65A9FF',
   purple: '#A78BFA',
-  red: '#E5484D',
-  orange: '#F0913D',
-  teal: '#2FBFB0',
-  pink: '#E879A6',
-  lime: '#9BD14B',
-  indigo: '#6C7BFF',
-  cyan: '#3FC6E8',
-  magenta: '#E055B8',
-  brown: '#A9764E',
-  steel: '#8FA0B5',
+  red: '#FF667A',
+  orange: '#FF9A55',
+  teal: '#43D8C5',
+  pink: '#FF72B6',
+  lime: '#B9E66B',
+  indigo: '#8792FF',
+  cyan: '#5ADCF5',
+  magenta: '#E879D5',
+  brown: '#C18B68',
+  steel: '#A6B7D1',
 };
 
-// #RGB / #RRGGBB -> rgba(...). Нужен стеклу, бейджам и градиентам,
-// чтобы прозрачность считалась от акцента Material You, а не была зашита.
 export const withAlpha = (hex: string, a: number): string => {
   const raw = hex.replace('#', '').trim();
   const full = raw.length === 3 ? raw.split('').map((c) => c + c).join('') : raw;
@@ -51,7 +35,6 @@ export const withAlpha = (hex: string, a: number): string => {
   return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${Math.max(0, Math.min(1, a))})`;
 };
 
-// Относительная яркость sRGB — для выбора контрастного текста на акценте.
 const luminance = (hex: string): number => {
   const raw = hex.replace('#', '');
   const full = raw.length === 3 ? raw.split('').map((c) => c + c).join('') : raw;
@@ -64,42 +47,36 @@ const luminance = (hex: string): number => {
   return 0.2126 * channel((n >> 16) & 255) + 0.7152 * channel((n >> 8) & 255) + 0.0722 * channel(n & 255);
 };
 
-// Палитра: одна нейтральная шкала с тёплым сдвигом (мир продукта — металл, бумага,
-// банковский документ), один акцент. Цвет не заливает поверхности: на графитовых
-// карточках живут данные, а акцент отмечает только то, что важно.
-//
-// accentSoft и line считаются от акцента и текста — так смена акцента не оставляет
-// «сиротских» цветов, привязанных к старой теме.
 export const buildPalette = (dark: boolean, accent: string, glass = false): Palette => {
-  const text = dark ? '#EDEAE4' : '#17150F';
+  const text = dark ? '#F3F6FC' : '#172033';
+  const bg = dark ? '#080D18' : '#F4F7FC';
   return {
-    bg: glass ? '#0A0B0D' : dark ? '#0D0D0E' : '#F7F5F0',
-    // Стекло: едва заметная тёплая плёнка вместо серой заливки
-    card: glass ? 'rgba(235,225,205,0.06)' : dark ? '#17171A' : '#FFFFFF',
-    card2: glass ? 'rgba(235,225,205,0.11)' : dark ? '#212125' : '#EFECE5',
-    chartBg: glass ? '#111214' : dark ? '#212125' : '#EFECE5',
-    line: glass ? 'rgba(237,234,228,0.16)' : dark ? 'rgba(237,234,228,0.09)' : 'rgba(23,21,15,0.10)',
+    bg: glass ? '#090D18' : bg,
+    card: glass
+      ? 'rgba(20,29,49,0.82)'
+      : dark ? '#111B2D' : '#FFFFFF',
+    card2: glass
+      ? 'rgba(34,45,69,0.76)'
+      : dark ? '#1A2940' : '#EDF2FA',
+    chartBg: dark ? '#0D1627' : '#F0F4FA',
+    line: glass
+      ? 'rgba(164,184,220,0.20)'
+      : dark ? 'rgba(164,184,220,0.14)' : 'rgba(38,57,88,0.12)',
     text,
-    // Тёплый серый убран: на графитовой подложке он читался как «грязный».
-    // Теперь нейтральный серый с чуть большим контрастом.
-    dim: glass ? '#A5A7AC' : dark ? '#A6A8AD' : '#63666C',
-    green: dark ? '#4CC38A' : '#16A34A',
-    red: dark ? '#E5484D' : '#DC2626',
+    dim: dark ? '#A8B6CC' : '#65738B',
+    green: dark ? '#45D6A0' : '#159B70',
+    red: dark ? '#FF7185' : '#D94A62',
     accent,
-    onAccent: luminance(accent) > 0.55 ? '#0D0D0E' : '#FFFFFF',
-    accentSoft: withAlpha(accent, glass ? 0.16 : 0.11),
-    grey: glass ? '#6E6A62' : dark ? '#6B665C' : '#9C978C',
+    onAccent: luminance(accent) > 0.58 ? '#101626' : '#FFFFFF',
+    accentSoft: withAlpha(accent, glass ? 0.20 : dark ? 0.15 : 0.11),
+    grey: dark ? '#71809A' : '#8794A8',
   };
 };
 
 export const C: Palette = buildPalette(true, ACCENTS.gold);
 
-// Палитра графиков: та же тёплая шкала. Первые два цвета — основные,
-// остальные нужны только когда в диаграмме больше двух серий.
-export const PALETTE = ['#E8B44C', '#5B8DEF', '#4CC38A', '#E07A3F', '#A78BFA', '#2FBFB0', '#E879A6', '#C97B5A'];
-
-// ============================================================================
-
-// ==============================================================================
-
-// ==============================================================================
+// Сегменты аналитики: различимые цвета с хорошей контрастностью на тёмном фоне.
+export const PALETTE = [
+  '#F4C96B', '#65A9FF', '#48D6A0', '#FF9B62',
+  '#A78BFA', '#43D8C5', '#FF72B6', '#E879D5',
+];
