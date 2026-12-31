@@ -927,53 +927,76 @@ const Root: React.FC = () => {
   const onOnboardingDone = useCallback(
     async (r: OnboardingResult) => {
       let onboardingAccountId: string | undefined;
-      // Код шифрует токен: без него данные на диске бесполезны
+      const profileId = activeProfileId || 'main';
+
       if (r.token) {
         const check = await checkToken(r.token);
         if (!check.account) throw new ApiError('Не найден активный брокерский счёт');
         onboardingAccountId = check.account.id;
-        const profileId = activeProfileId || 'main';
         const list = profiles.some((p) => p.id === profileId)
           ? profiles.map((p) => (p.id === profileId ? { ...p, name: p.name || 'Основной', accountId: check.account!.id } : p))
           : [...profiles, { id: profileId, name: 'Основной', accountId: check.account.id }];
-        await sealToken(r.token, r.pin);
-        await saveProfileToken(profileId, r.token);
-        await saveToken(r.token);
-        await saveProfiles(list);
-        await saveActiveId(profileId);
+
+        try {
+          if (r.pin) {
+            await sealToken(r.token, r.pin);
+          } else {
+            // Access-code protection is opt-in. The token remains in Android SecureStore.
+            await wipeVault().catch(() => undefined);
+          }
+          await saveProfileToken(profileId, r.token);
+          await saveToken(r.token);
+          await saveProfiles(list);
+          await saveActiveId(profileId);
+        } catch (e) {
+          // Roll back partial writes so the next launch cannot open a half-created profile.
+          await wipeVault().catch(() => undefined);
+          await removeProfileToken(profileId).catch(() => undefined);
+          await removeToken().catch(() => undefined);
+          const detail = e instanceof Error ? e.message : String(e);
+          throw new Error('Не удалось сохранить токен на устройстве: ' + detail);
+        }
+
         setProfiles(list);
         setActiveProfileId(profileId);
         tokenRef.current = r.token;
         setToken(r.token);
         setDemo(false);
       } else {
-        // Демо: хранилища нет, замок не нужен
-        await wipeVault();
-        try {
-          await removeToken();
-        } catch {
-          // нечего удалять — продолжаем
-        }
+        // Demo is a complete no-token path: no PIN, no network request and no stale snapshot.
+        await wipeVault().catch(() => undefined);
+        await removeToken().catch(() => undefined);
+        await removeProfileToken(profileId).catch(() => undefined);
+        await removeSnapshot().catch(() => undefined);
+        tokenRef.current = '';
+        setToken('');
+        setData(getMockPortfolio());
         setDemo(true);
+        setNeedsLoad(false);
+        setFromCache(false);
+        setOffline(false);
+        setError(null);
       }
-      updatePrefsRef.current?.({
+
+      const nextPrefs: Prefs = {
+        ...prefs,
         onboarded: true,
         lang: r.lang,
-        lockEnabled: r.token !== '',
-      });
+        lockEnabled: Boolean(r.token && r.pin),
+        biometricEnabled: Boolean(r.token && r.pin && prefs.biometricEnabled),
+      };
+      setPrefs(nextPrefs);
+      await savePrefs(nextPrefs);
       setLocked(false);
-      // Пока грузим портфель — экран загрузки, а не пустой экран
       setLoading(true);
       setError(null);
       try {
-        if (r.token) {
-          await load(r.token, { force: true, accountId: onboardingAccountId });
-        }
+        await load(r.token, { force: true, accountId: onboardingAccountId });
       } finally {
         setLoading(false);
       }
     },
-    [load, profiles, activeProfileId],
+    [load, profiles, activeProfileId, prefs],
   );
 
   const updatePrefs = useCallback((patch: Partial<Prefs>) => {
@@ -1037,7 +1060,24 @@ const Root: React.FC = () => {
     .map((k) => TABS_DEF.find((t) => t.key === k))
     .filter((t): t is (typeof TABS_DEF)[number] => Boolean(t));
 
-  // Первый запуск: приветствие, язык, соглашение, токен, код
+  // Restore persisted state before mounting onboarding, lock or portfolio screens.
+  // Previously onboarding was checked before loading finished, so returning users
+  // could briefly see a stale welcome flow and interact with incomplete profile state.
+  if (loading) {
+    return (
+      <View style={[s.root, s.center]}>
+        <StatusBar barStyle={dark ? 'light-content' : 'dark-content'} />
+        <ScreenTransition duration={180}>
+          <View style={s.center}>
+            <ActivityIndicator size="large" color={C.accent} />
+            <Text style={s.loadingText}>Загрузка True Yieldi…</Text>
+          </View>
+        </ScreenTransition>
+      </View>
+    );
+  }
+
+  // First launch: redesigned 3.0 setup flow.
   if (!prefs.onboarded) {
     return (
       <View style={s.root}>
@@ -1049,7 +1089,7 @@ const Root: React.FC = () => {
     );
   }
 
-  // Замок: портфель закрыт, пока не введён код
+  // Existing users with an enabled access code still use the lock screen.
   if (locked) {
     return (
       <View style={s.root}>
@@ -1061,20 +1101,6 @@ const Root: React.FC = () => {
             attempts={lockAttempts}
             onForgot={onForgotPin}
           />
-        </ScreenTransition>
-      </View>
-    );
-  }
-
-  if (loading) {
-    return (
-      <View style={[s.root, s.center]}>
-        <StatusBar barStyle={dark ? 'light-content' : 'dark-content'} />
-        <ScreenTransition duration={180}>
-          <View style={s.center}>
-            <ActivityIndicator size="large" color={C.accent} />
-            <Text style={s.loadingText}>Загрузка портфеля…</Text>
-          </View>
         </ScreenTransition>
       </View>
     );
