@@ -460,7 +460,7 @@ export const PortfolioScreen: React.FC<Props> = ({
             accessibilityRole="button"
             accessibilityLabel={`Открыть ${p.name}`}
           >
-            <LiquidGlass intensity={0.24} borderRadius={20} blurAmount={24} style={s.card}>
+            <LiquidGlass intensity={0.24} borderRadius={20} blurAmount={24} style={[s.card, { marginBottom: 0 }]}>
             <PositionRow
               item={p}
               share={accountedValue > 0 && !p.fxMissing ? p.totalValue / accountedValue : 0}
