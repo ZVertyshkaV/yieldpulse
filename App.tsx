@@ -290,19 +290,22 @@ const Root: React.FC = () => {
       stop();
       if (cancelled || AppState.currentState !== 'active') return;
       timer = setTimeout(() => {
+        timer = null;
         if (cancelled || AppState.currentState !== 'active') return;
-        void load(token, { silent: true });
-        schedule();
+        // Schedule the next poll only after this request settles; slow mobile
+        // connections must not cause overlapping portfolio refreshes.
+        void load(token, { silent: true }).finally(schedule);
       }, intervalMs);
+    };
+    const refreshNow = () => {
+      stop();
+      if (cancelled || AppState.currentState !== 'active') return;
+      void load(token, { silent: true }).finally(schedule);
     };
 
     const sub = AppState.addEventListener('change', (state) => {
-      if (state === 'active') {
-        void load(token, { silent: true });
-        schedule();
-      } else {
-        stop();
-      }
+      if (state === 'active') refreshNow();
+      else stop();
     });
     schedule();
     return () => {
