@@ -1,7 +1,8 @@
 name: Build APK
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
+  # Cancel only duplicate runs for the same revision; a newer commit must not cancel the final release build.
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}-${{ github.sha }}
   cancel-in-progress: true
 
 on:
