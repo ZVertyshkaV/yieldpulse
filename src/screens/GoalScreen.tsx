@@ -486,7 +486,11 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
   };
 
   return (
-    <ScrollView contentContainerStyle={[s.page, { paddingBottom: 28 + insets.bottom }]}>
+    <ScrollView
+      contentContainerStyle={[s.page, { paddingBottom: 28 + insets.bottom }]}
+      keyboardShouldPersistTaps="handled"
+      automaticallyAdjustKeyboardInsets
+    >
       {demo && (
         <View style={s.demoBanner}>
           <Text style={s.demoText}>Демо-режим · данные вымышленные</Text>
