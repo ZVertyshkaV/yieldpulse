@@ -5,7 +5,6 @@ import {
   ActivityIndicator,
   AppState,
   Modal,
-  Pressable,
   ScrollView,
   Share,
   StatusBar,
@@ -14,6 +13,7 @@ import {
   useColorScheme,
   View,
 } from 'react-native';
+import { MotionPressable } from './src/components/Motion';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import * as Updates from 'expo-updates';
 
@@ -861,7 +861,7 @@ const Root: React.FC = () => {
         >
         <View style={s.header}>
           <View style={s.logoMark} />
-          <Pressable
+          <MotionPressable
             onPress={() => setProfileOpen(true)}
             hitSlop={10}
             accessibilityRole="button"
@@ -872,14 +872,14 @@ const Root: React.FC = () => {
               {activeProfile?.name || 'True Yieldi'}
             </Text>
             <Text style={[s.statusText, { marginLeft: 6 }]}>▾</Text>
-          </Pressable>
+          </MotionPressable>
           {profiles.length > 1 && (
             <Text style={[s.statusText, { marginLeft: 8 }]} numberOfLines={1}>
               {`${profiles.length} портфеля`}
             </Text>
           )}
           <View style={{ flex: 1 }} />
-          <Pressable
+          <MotionPressable
             onPress={() => updatePrefs({ hideBalances: !prefs.hideBalances })}
             hitSlop={10}
             style={{ marginRight: 14 }}
@@ -889,8 +889,8 @@ const Root: React.FC = () => {
             <Text style={[s.statusText, { color: prefs.hideBalances ? C.accent : C.dim }]}>
               {prefs.hideBalances ? 'показать' : 'скрыть'}
             </Text>
-          </Pressable>
-          <Pressable
+          </MotionPressable>
+          <MotionPressable
             onPress={onRefresh}
             disabled={demo || refreshing}
             hitSlop={10}
@@ -902,16 +902,16 @@ const Root: React.FC = () => {
             <Text style={s.statusText}>
               {demo ? 'Демо' : refreshing ? 'Обновление…' : 'Данные актуальны'}
             </Text>
-          </Pressable>
+          </MotionPressable>
         </View>
         </LiquidGlass>
 
         {error && (
-          <Pressable onPress={() => setError(null)} style={s.errorBar} accessibilityLabel="Закрыть сообщение об ошибке">
+          <MotionPressable onPress={() => setError(null)} style={s.errorBar} accessibilityLabel="Закрыть сообщение об ошибке">
             <Text style={s.errorText} numberOfLines={3}>
               {error}
             </Text>
-          </Pressable>
+          </MotionPressable>
         )}
       </SafeAreaView>
 
@@ -1005,7 +1005,7 @@ const Root: React.FC = () => {
           {tabs.map((item) => {
             const active = tab === item.key;
             return (
-              <Pressable
+              <MotionPressable
                 key={item.key}
                 style={[s.tabItem, active && { backgroundColor: C.accentSoft, borderRadius: 16, marginHorizontal: 5 }]}
                 hitSlop={6}
@@ -1026,7 +1026,7 @@ const Root: React.FC = () => {
                 >
                   {item.label}
                 </Text>
-              </Pressable>
+              </MotionPressable>
             );
           })}
         </View>
@@ -1039,9 +1039,9 @@ const Root: React.FC = () => {
           <View style={{ backgroundColor: C.card.startsWith('rgba') ? C.bg : C.card, borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingTop: 18, paddingHorizontal: 18, paddingBottom: 24, maxHeight: '85%' }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 12 }}>
               <Text style={{ flex: 1, color: C.text, fontSize: 17, fontWeight: '700' }}>Мои портфели</Text>
-              <Pressable onPress={() => setProfileOpen(false)} hitSlop={12} accessibilityRole="button" accessibilityLabel="Закрыть">
+              <MotionPressable onPress={() => setProfileOpen(false)} hitSlop={12} accessibilityRole="button" accessibilityLabel="Закрыть">
                 <Text style={{ color: C.accent, fontSize: 15, fontWeight: '600' }}>Готово</Text>
-              </Pressable>
+              </MotionPressable>
             </View>
             <ScrollView style={{ flexGrow: 0, flexShrink: 1 }}>
               {profiles.length === 0 && (
@@ -1062,7 +1062,7 @@ const Root: React.FC = () => {
                       borderBottomColor: C.line,
                     }}
                   >
-                    <Pressable
+                    <MotionPressable
                       style={{ flex: 1, minWidth: 0 }}
                       onPress={() => void switchProfile(p.id)}
                       accessibilityRole="button"
@@ -1074,8 +1074,8 @@ const Root: React.FC = () => {
                       <Text style={{ color: C.dim, fontSize: 11, marginTop: 2 }} numberOfLines={1}>
                         {p.accountId ? `Счёт ${p.accountId}` : 'Счёт не привязан'} {isActive ? '· активный' : ''}
                       </Text>
-                    </Pressable>
-                    <Pressable
+                    </MotionPressable>
+                    <MotionPressable
                       onPress={() => {
                         setRenameId(p.id);
                         setRenameText(p.name);
@@ -1086,8 +1086,8 @@ const Root: React.FC = () => {
                       accessibilityLabel="Переименовать портфель"
                     >
                       <Text style={{ color: C.dim, fontSize: 13 }}>✎</Text>
-                    </Pressable>
-                    <Pressable
+                    </MotionPressable>
+                    <MotionPressable
                       onPress={() => void deleteProfile(p.id)}
                       hitSlop={8}
                       style={{ marginLeft: 14 }}
@@ -1095,18 +1095,18 @@ const Root: React.FC = () => {
                       accessibilityLabel="Удалить портфель"
                     >
                       <Text style={{ color: C.red, fontSize: 13 }}>✕</Text>
-                    </Pressable>
+                    </MotionPressable>
                   </View>
                 );
               })}
             </ScrollView>
-            <Pressable
+            <MotionPressable
               onPress={() => void createProfile()}
               style={{ marginTop: 12, paddingVertical: 12, borderRadius: 12, backgroundColor: C.accent, alignItems: 'center' }}
               accessibilityRole="button"
             >
               <Text style={{ color: '#000', fontSize: 15, fontWeight: '700' }}>+ Добавить портфель</Text>
-            </Pressable>
+            </MotionPressable>
             {renameId && (
               <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 10, gap: 8 }}>
                 <TextInput
@@ -1117,7 +1117,7 @@ const Root: React.FC = () => {
                   style={{ flex: 1, color: C.text, borderWidth: 1, borderColor: C.line, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 8 }}
                   autoFocus
                 />
-                <Pressable
+                <MotionPressable
                   onPress={() => {
                     void renameProfile(renameId, renameText);
                     setRenameId(null);
@@ -1126,7 +1126,7 @@ const Root: React.FC = () => {
                   accessibilityRole="button"
                 >
                   <Text style={{ color: '#000', fontWeight: '700' }}>ОК</Text>
-                </Pressable>
+                </MotionPressable>
               </View>
             )}
             <Text style={{ color: C.dim, fontSize: 11, marginTop: 8 }}>
