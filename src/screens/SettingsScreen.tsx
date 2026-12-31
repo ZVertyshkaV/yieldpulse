@@ -1,6 +1,6 @@
 
 // Экран «Настройки»: токен, данные, внешний вид, порядок вкладок, документы
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Linking,
@@ -246,17 +246,29 @@ export const SettingsScreen: React.FC<Props> = ({
   const [latest, setLatest] = useState<LatestRelease | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateError, setUpdateError] = useState<string | null>(null);
+  const mountedRef = useRef(false);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const runCheck = useCallback(async () => {
-    setCheckingUpdate(true);
-    setUpdateError(null);
+    if (mountedRef.current) {
+      setCheckingUpdate(true);
+      setUpdateError(null);
+    }
     try {
       const rel = await checkForUpdate();
-      setLatest(rel);
+      if (mountedRef.current) setLatest(rel);
     } catch (e) {
-      setUpdateError(e instanceof Error ? e.message : 'не удалось проверить обновление');
+      if (mountedRef.current) {
+        setUpdateError(e instanceof Error ? e.message : 'не удалось проверить обновление');
+      }
     } finally {
-      setCheckingUpdate(false);
+      if (mountedRef.current) setCheckingUpdate(false);
     }
   }, []);
 
