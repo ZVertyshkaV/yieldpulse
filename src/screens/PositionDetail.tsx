@@ -1,7 +1,14 @@
 
 // Детали позиции: график с подписями, доход (дивиденды или купоны), операции
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
+import {
+  ActivityIndicator,
+  ScrollView,
+  Text,
+  useWindowDimensions,
+  View,
+} from 'react-native';
+import { MotionPressable } from '../components/Motion';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
@@ -222,21 +229,21 @@ export const PositionDetail: React.FC<Props> = ({ token, accountId, position, de
     : 0;
 
   const tabBtn = (k: Tab, label: string) => (
-    <Pressable
+    <MotionPressable
       key={k}
       onPress={() => setTab(k)}
       style={[s.periodEq, tab === k && s.periodBtnActive]}
       accessibilityRole="button"
     >
       <Text style={[s.periodText, tab === k && s.periodTextActive]} numberOfLines={1} adjustsFontSizeToFit>{label}</Text>
-    </Pressable>
+    </MotionPressable>
   );
 
   return (
     <ScrollView contentContainerStyle={[s.page, { paddingBottom: 28 + insets.bottom }]}>
-      <Pressable onPress={onBack} hitSlop={12} style={{ paddingVertical: 10 }} accessibilityRole="button">
+      <MotionPressable onPress={onBack} hitSlop={12} style={{ paddingVertical: 10 }} accessibilityRole="button">
         <Text style={[s.eye, { fontSize: 14 }]}>← К позициям</Text>
-      </Pressable>
+      </MotionPressable>
       <Text style={s.footer}>{DISCLAIMER_SHORT}</Text>
 
       <LiquidGlass intensity={0.36} borderRadius={22} blurAmount={28} style={{ padding: 18, marginTop: 6, marginBottom: 14 }}>
@@ -376,7 +383,7 @@ export const PositionDetail: React.FC<Props> = ({ token, accountId, position, de
             </View>
             <View style={s.periodRowEq}>
               {PERIODS.map((p) => (
-                <Pressable
+                <MotionPressable
                   key={p}
                   onPress={() => {
                     setPeriod(p);
@@ -386,7 +393,7 @@ export const PositionDetail: React.FC<Props> = ({ token, accountId, position, de
                   accessibilityRole="button"
                 >
                   <Text style={[s.periodText, period === p && s.periodTextActive]} numberOfLines={1} adjustsFontSizeToFit>{periodLabel(p)}</Text>
-                </Pressable>
+                </MotionPressable>
               ))}
             </View>
           </LiquidGlass>
