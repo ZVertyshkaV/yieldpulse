@@ -30,6 +30,8 @@ jobs:
         run: npm run typecheck
 
       - name: ESLint
+        env:
+          ESLINT_USE_FLAT_CONFIG: true
         run: npm run lint
 
       - name: Generate native Android project
