@@ -122,7 +122,21 @@ const toApiError = (e: unknown): ApiError => {
 // Retry read-only API calls on transient network failures, 429 and 5xx errors.
 // Four attempts total, with bounded pauses of 400 → 900 → 2000 ms.
 // Authentication and not-found errors are never retried.
-const RETRY_DELAYS = [400, 900, 2000];
+const RETRY_DELAYS = [500, 1500, 3500];
+
+const retryDelay = (raw: unknown, attempt: number): number => {
+  if (axios.isAxiosError(raw) && raw.response?.status === 429) {
+    const header = raw.response.headers?.['retry-after'];
+    const retryAfter = Array.isArray(header) ? header[0] : header;
+    const seconds = typeof retryAfter === 'number' ? retryAfter : Number(retryAfter);
+    const dateDelay = typeof retryAfter === 'string' && !Number.isFinite(seconds)
+      ? Date.parse(retryAfter) - Date.now()
+      : 0;
+    const requested = Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : dateDelay;
+    return Math.max(1000, Math.min(Number.isFinite(requested) && requested > 0 ? requested : 5000, 60_000));
+  }
+  return RETRY_DELAYS[attempt] ?? RETRY_DELAYS[RETRY_DELAYS.length - 1];
+};
 
 const shouldRetry = (e: unknown): boolean => {
   if (e instanceof ApiError) {
@@ -161,7 +175,7 @@ const post = async <T>(
       lastError = raw;
       const err = toApiError(raw);
       if (attempt === RETRY_DELAYS.length || !shouldRetry(err)) throw err;
-      await wait(RETRY_DELAYS[attempt]);
+      await wait(retryDelay(raw, attempt));
     }
   }
   throw toApiError(lastError);
@@ -357,8 +371,11 @@ const FX_PAIRS: Array<{ code: string; ticker: string }> = [
 const FX_TTL_MS = 10 * 60 * 1000;
 let fxCache: { at: number; rates: Record<string, number> } | null = null;
 
-export const fetchRubRates = async (token: string): Promise<Record<string, number>> => {
-  if (fxCache && Date.now() - fxCache.at < FX_TTL_MS) return fxCache.rates;
+let fxPartialCache: { at: number; rates: Record<string, number> } | null = null;
+let fxInFlight: Promise<Record<string, number>> | null = null;
+const FX_PARTIAL_TTL_MS = 60_000;
+
+const fetchRubRatesOnce = async (token: string): Promise<Record<string, number>> => {
   const rates: Record<string, number> = { RUB: 1 };
 
   // Фолбэк на ЦБ РФ: не у всех токенов есть доступ к FindInstrument, а курс
@@ -426,8 +443,30 @@ export const fetchRubRates = async (token: string): Promise<Record<string, numbe
   await cbrFallback();
   // В кэш — только полный набор курсов. Неполный держим в памяти на один запрос:
   // иначе EUR/CNY-позиции «теряли» стоимость на все 10 минут
-  if (FX_PAIRS.every((p) => rates[p.code])) fxCache = { at: Date.now(), rates };
+  if (FX_PAIRS.every((p) => rates[p.code])) {
+    fxCache = { at: Date.now(), rates };
+    fxPartialCache = null;
+  } else {
+    // Partial results are better than no rates, but retry them periodically
+    // instead of repeating three instrument lookups for every screen.
+    fxPartialCache = { at: Date.now(), rates };
+  }
   return rates;
+};
+
+export const fetchRubRates = async (token: string): Promise<Record<string, number>> => {
+  const now = Date.now();
+  if (fxCache && now - fxCache.at < FX_TTL_MS) return fxCache.rates;
+  if (fxPartialCache && now - fxPartialCache.at < FX_PARTIAL_TTL_MS) return fxPartialCache.rates;
+  if (fxInFlight) return fxInFlight;
+
+  const request = fetchRubRatesOnce(token);
+  fxInFlight = request;
+  try {
+    return await request;
+  } finally {
+    if (fxInFlight === request) fxInFlight = null;
+  }
 };
 
 const buildPosition = (
@@ -1266,6 +1305,7 @@ export const clearDictionaries = async (): Promise<void> => {
   instrumentsCache.clear();
   clearBondCache();
   fxCache = null;
+  fxPartialCache = null;
 };
 
 // ---------- Прогноз дивидендов по истории выплат ----------
