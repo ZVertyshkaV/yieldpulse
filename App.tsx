@@ -793,19 +793,19 @@ const Root: React.FC = () => {
       setActiveProfileId(first?.id || '');
 
       if (!first) {
-        let globalRemoved = true;
-        try {
-          await removeToken();
-        } catch {
-          globalRemoved = false;
-        }
+        const [globalOk, vaultOk] = await Promise.all([
+          removeToken().then(() => true).catch(() => false),
+          wipeVault().then(() => true).catch(() => false),
+        ]);
         tokenRef.current = '';
         setToken('');
         setDemo(true);
         setNeedsLoad(false);
         setData(getMockPortfolio());
-        if (!globalRemoved) {
-          setError('Портфель удалён, но резервный токен не удалось удалить из SecureStore.');
+        if (globalOk && vaultOk) {
+          updatePrefsRef.current?.({ lockEnabled: false, biometricEnabled: false });
+        } else {
+          setError('Не удалось полностью очистить резервный токен или PIN-хранилище удалённого портфеля.');
         }
         return;
       }
@@ -863,10 +863,12 @@ const Root: React.FC = () => {
   const onClear = useCallback(async () => {
     ++profileSwitchRef.current;
     requestId.current++;
+    const profileId = activeProfileId || 'main';
+    const hasOtherProfiles = profiles.some((profile) => profile.id !== profileId);
     const [globalOk, profileOk, vaultOk] = await Promise.all([
       removeToken().then(() => true).catch(() => false),
-      removeProfileToken(activeProfileId || 'main'),
-      wipeVault().then(() => true).catch(() => false),
+      removeProfileToken(profileId),
+      hasOtherProfiles ? Promise.resolve(true) : wipeVault().then(() => true).catch(() => false),
     ]);
     await removeSnapshot();
     requestId.current++;
@@ -878,6 +880,9 @@ const Root: React.FC = () => {
     setToken('');
     setData(getMockPortfolio());
     setDemo(true);
+    if (!hasOtherProfiles && globalOk && profileOk && vaultOk) {
+      updatePrefsRef.current?.({ lockEnabled: false, biometricEnabled: false });
+    }
     setError(
       !globalOk || !profileOk || !vaultOk
         ? 'Не удалось удалить все копии токена или кода из защищённого хранилища. Проверьте устройство перед повторным подключением.'
@@ -891,7 +896,7 @@ const Root: React.FC = () => {
     setIncomeLoading(false);
     setUpcoming(null);
     setForecast(null);
-  }, [activeProfileId]);
+  }, [activeProfileId, profiles]);
 
   const onDemo = useCallback(() => {
     // Invalidate any live-account request before switching the visible data set.
@@ -969,14 +974,28 @@ const Root: React.FC = () => {
   const onForgotPin = useCallback(async () => {
     ++profileSwitchRef.current;
     requestId.current++;
-    const [vaultOk, globalOk, profileOk] = await Promise.all([
-      wipeVault().then(() => true).catch(() => false),
-      removeToken().then(() => true).catch(() => false),
-      removeProfileToken(activeProfileId || 'main'),
-    ]);
-    await removeSnapshot();
+    setError(null);
+    const profileIds = [...new Set([activeProfileId || 'main', ...profiles.map((profile) => profile.id)])];
+    const profileResults = await Promise.all(profileIds.map((id) => removeProfileToken(id)));
+    if (profileResults.some((ok) => !ok)) {
+      setError('Не удалось удалить токены всех портфелей. PIN-блокировка оставлена включённой; повторите сброс.');
+      return;
+    }
+    try {
+      await removeToken();
+      await saveProfiles([]);
+      await saveActiveId('');
+      await wipeVault();
+      await removeSnapshot();
+    } catch (e) {
+      setError('Не удалось полностью сбросить защищённые данные: ' + describeError(e) + '. PIN-блокировка оставлена включённой; повторите сброс.');
+      return;
+    }
+
     tokenRef.current = '';
     lockSession();
+    setProfiles([]);
+    setActiveProfileId('');
     setLocked(false);
     setToken('');
     setData(getMockPortfolio());
@@ -989,10 +1008,7 @@ const Root: React.FC = () => {
     setUpcoming(null);
     setForecast(null);
     updatePrefsRef.current?.({ onboarded: false, lockEnabled: false, biometricEnabled: false });
-    if (!vaultOk || !globalOk || !profileOk) {
-      setError('Не удалось удалить все записи защищённого хранилища. Старый токен мог сохраниться на устройстве.');
-    }
-  }, [activeProfileId]);
+  }, [activeProfileId, profiles]);
 
   // Уход в фон: портфель скрывается замком, чтобы в списке недавних
   // приложений не висели суммы и бумаги. При возврате просим код заново.
@@ -1222,6 +1238,7 @@ const Root: React.FC = () => {
             onUnlock={onUnlock}
             attempts={lockAttempts}
             onForgot={onForgotPin}
+            externalError={error}
           />
         </ScreenTransition>
       </View>

@@ -22,15 +22,18 @@ type Props = {
   /** Сколько раз уже ошиблись — для предупреждения */
   attempts?: number;
   /** Выйти совсем: забыли PIN */
-  onForgot?: () => void;
+  onForgot?: () => void | Promise<void>;
+  /** Ошибка очистки профилей/хранилища в родительском компоненте */
+  externalError?: string | null;
 };
 
 const PIN_LEN = 6;
 
-export const LockScreen: React.FC<Props> = ({ onUnlock, attempts = 0, onForgot }) => {
+export const LockScreen: React.FC<Props> = ({ onUnlock, attempts = 0, onForgot, externalError }) => {
   const insets = useSafeAreaInsets();
   const [pin, setPin] = useState('');
   const [busy, setBusy] = useState(false);
+  const [forgotBusy, setForgotBusy] = useState(false);
   const [error, setError] = useState('');
 
   // Меню и экраны — только на русском. Английский остаётся лишь на приветствии.
@@ -118,8 +121,10 @@ export const LockScreen: React.FC<Props> = ({ onUnlock, attempts = 0, onForgot }
 
       {busy && <ActivityIndicator color={C.accent} style={{ marginTop: 18 }} />}
 
-      {error !== '' && (
-        <Text style={{ color: C.red, fontSize: 13, marginTop: 16, textAlign: 'center' }}>{error}</Text>
+      {(error !== '' || externalError) && (
+        <Text accessibilityRole="alert" style={{ color: C.red, fontSize: 13, marginTop: 16, textAlign: 'center' }}>
+          {error || externalError}
+        </Text>
       )}
 
       {attempts > 2 && (
@@ -131,8 +136,17 @@ export const LockScreen: React.FC<Props> = ({ onUnlock, attempts = 0, onForgot }
       )}
 
       {onForgot && (
-        <MotionPressable onPress={onForgot} style={{ marginTop: 20, alignItems: 'center' }} hitSlop={8}>
-          <Text style={{ color: C.dim, fontSize: 13 }}>{ru ? 'Забыли код?' : 'Forgot the code?'}</Text>
+        <MotionPressable
+          disabled={forgotBusy}
+          onPress={() => {
+            if (forgotBusy) return;
+            setForgotBusy(true);
+            void Promise.resolve(onForgot()).finally(() => setForgotBusy(false));
+          }}
+          style={{ marginTop: 20, alignItems: 'center', opacity: forgotBusy ? 0.5 : 1 }}
+          hitSlop={8}
+        >
+          {forgotBusy ? <ActivityIndicator color={C.dim} /> : <Text style={{ color: C.dim, fontSize: 13 }}>{ru ? 'Забыли код?' : 'Forgot the code?'}</Text>}
         </MotionPressable>
       )}
     </View>
