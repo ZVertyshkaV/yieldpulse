@@ -560,9 +560,11 @@ export const fetchPortfolio = async (
 ): Promise<Portfolio> => {
   const accounts = await fetchAccounts(token);
   const account = accountId ? accounts.find((a) => a.id === accountId) ?? null : pickAccount(accounts);
-  if (!accountId && !account) throw new ApiError('Нет активных брокерских счетов');
-  const acc = account ?? { id: accountId as string };
-  if (!acc.id) throw new ApiError('Не удалось определить счёт');
+  if (accountId && !account) {
+    throw new ApiError('Сохранённый брокерский счёт не найден или больше недоступен. Проверьте портфель и выберите действующий токен.');
+  }
+  if (!account) throw new ApiError('Нет активных брокерских счетов');
+  const acc = account;
 
   const data = await post<PortfolioResponse>(
     'OperationsService',
