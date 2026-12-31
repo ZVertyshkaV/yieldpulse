@@ -203,13 +203,16 @@ export const changePin = async (oldPin: string, newPin: string): Promise<void> =
 /** Удалить хранилище (сброс токена) */
 export const wipeVault = async (): Promise<void> => {
   sessionKey = null;
-  await SecureStore.deleteItemAsync(VAULT_KEY, { keychainService: VAULT_KEY });
-  await SecureStore.deleteItemAsync(BIOMETRIC_FLAG, { keychainService: BIOMETRIC_FLAG });
-  await SecureStore.deleteItemAsync(GATE_PIN_KEY, { keychainService: GATE_PIN_KEY });
-  await SecureStore.deleteItemAsync(GATE_TOKEN_KEY, { keychainService: GATE_TOKEN_KEY });
-  // Ключ устройства тоже уходит: иначе он остаётся на диске навсегда и
-  // после сброса может открыть случайно восстановленную копию
-  await SecureStore.deleteItemAsync(GATE_KEY, { keychainService: GATE_KEY });
+  // Удаляем все записи независимо: ошибка одного ключа не должна оставлять
+  // PIN или зашифрованный токен в хранилище.
+  const keys = [VAULT_KEY, BIOMETRIC_FLAG, GATE_PIN_KEY, GATE_TOKEN_KEY, GATE_KEY];
+  const results = await Promise.allSettled(
+    keys.map((key) => SecureStore.deleteItemAsync(key, { keychainService: key })),
+  );
+  const failed = results.filter((result) => result.status === 'rejected');
+  if (failed.length) {
+    throw new Error('Не удалось полностью очистить защищённое хранилище Android.');
+  }
 };
 
 /** Разрешена ли биометрия для быстрого входа */
