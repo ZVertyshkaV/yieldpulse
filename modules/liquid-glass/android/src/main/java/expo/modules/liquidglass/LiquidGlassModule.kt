@@ -34,9 +34,6 @@ class LiquidGlassModule : Module() {
       Prop("radius") { view: LiquidGlassView, value: Double ->
         view.cornerRadius = value.toFloat()
       }
-      Prop("chromatic") { view: LiquidGlassView, value: Double ->
-        view.chromatic = value.toFloat()
-      }
       Prop("tint") { view: LiquidGlassView, value: List<Double> ->
         view.tint = value.map { it.toFloat() }.toFloatArray()
       }
