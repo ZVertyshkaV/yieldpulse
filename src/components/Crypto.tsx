@@ -3,7 +3,7 @@
 // CoinGecko (например, Hamster Kombat), интерактивный график с ценой под пальцем.
 // Справочный текст — внизу блока.
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { GestureResponderEvent, PanResponder, Pressable, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { AppState, GestureResponderEvent, PanResponder, Pressable, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import Svg, { Circle, Defs, LinearGradient, Path, Rect, Stop, Text as SvgText } from 'react-native-svg';
 
 import {
@@ -363,7 +363,13 @@ export const CryptoSection: React.FC<{
       setQuotesError(false);
       return;
     }
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const stop = () => {
+      if (timer) clearTimeout(timer);
+      timer = null;
+    };
     const run = () => {
+      if (cancelled || AppState.currentState !== 'active') return;
       fetchCoinQuotes(ids)
         .then((r) => {
           if (cancelled) return;
@@ -372,13 +378,23 @@ export const CryptoSection: React.FC<{
         })
         .catch(() => {
           if (!cancelled) setQuotesError(true);
+        })
+        .finally(() => {
+          // Котировки не опрашиваются в фоне; после возврата запускается новый запрос.
+          if (!cancelled && AppState.currentState === 'active') {
+            timer = setTimeout(run, 60_000);
+          }
         });
     };
-    run();
-    const id = setInterval(run, 60_000);
+    if (AppState.currentState === 'active') run();
+    const sub = AppState.addEventListener('change', (state) => {
+      stop();
+      if (state === 'active') run();
+    });
     return () => {
       cancelled = true;
-      clearInterval(id);
+      stop();
+      sub.remove();
     };
     // metas пересобирается при каждом рендере — зависим только от списка id
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -410,9 +426,11 @@ export const CryptoSection: React.FC<{
     if (!searchOpen || q.length < 2) {
       setFound(null);
       setSearchError(false);
+      setSearchBusy(false);
       return;
     }
     let cancelled = false;
+    setFound(null);
     setSearchBusy(true);
     setSearchError(false);
     const t = setTimeout(() => {
