@@ -389,8 +389,8 @@ const Root: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [demo, token, data.accountId, positionsKey, historyBucket, period, historyRetry]);
 
-  // Фактический доход зависит от счёта, а не от количества позиций или календарного дня.
-  // Не запрашиваем историю операций снова при каждом изменении состава портфеля.
+  // Фактический доход зависит от счёта и обновляется раз в UTC-день.
+  // Не запрашиваем историю операций при каждом изменении состава портфеля.
   useEffect(() => {
     if (demo || !token || !data.accountId || data.accountId === 'DEMO') {
       setIncome(null);
@@ -413,7 +413,7 @@ const Root: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [demo, token, data.accountId]);
+  }, [demo, token, data.accountId, calendarDay]);
 
   // Календарь зависит от бумаг и налоговой ставки. Обновляется также раз в новый UTC-день,
   // чтобы прошедшие выплаты не оставались в «ближайших» и в прогнозе цели.
