@@ -3,8 +3,6 @@ name: Release APK
 on:
   push:
     tags: ['v*']
-    branches: [main]
-    paths: ['.github/workflows/release-apk.yml']
   workflow_dispatch:
 
 permissions:
@@ -12,8 +10,7 @@ permissions:
 
 jobs:
   release:
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') || contains(github.event.head_commit.message, '[release]')
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     steps:
       - name: Check release credentials
         env:
