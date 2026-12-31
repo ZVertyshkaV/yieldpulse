@@ -1,8 +1,7 @@
 // Экран блокировки: открывается при запуске и после ухода в фон.
 //
-// Два способа: биометрия (если включена и доступна) и PIN-код приложения.
-// Ключ шифрования живёт только в памяти, поэтому после полной остановки
-// приложения нужен PIN — биометрия лишь ускоряет ввод.
+// Защищённый вход по PIN. Биометрическая кнопка убрана, пока полноценная
+// разблокировка через биометрию не подключена к ключу хранилища.
 
 import React, { useEffect, useState } from 'react';
 import {
@@ -13,7 +12,6 @@ import {
 } from 'react-native';
 import { MotionPressable } from '../components/Motion';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import * as LocalAuthentication from 'expo-local-authentication';
 
 import { C } from '../theme';
 import { s } from '../styles';
@@ -21,8 +19,6 @@ import { s } from '../styles';
 type Props = {
   /** Открыть токен по PIN. true — разблокировано */
   onUnlock: (pin: string) => Promise<boolean>;
-  /** Была ли включена биометрия */
-  biometricEnabled: boolean;
   /** Сколько раз уже ошиблись — для предупреждения */
   attempts?: number;
   /** Выйти совсем: забыли PIN */
@@ -31,41 +27,14 @@ type Props = {
 
 const PIN_LEN = 6;
 
-export const LockScreen: React.FC<Props> = ({ onUnlock, biometricEnabled, attempts = 0, onForgot }) => {
+export const LockScreen: React.FC<Props> = ({ onUnlock, attempts = 0, onForgot }) => {
   const insets = useSafeAreaInsets();
   const [pin, setPin] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [bioTried, setBioTried] = useState(false);
 
   // Меню и экраны — только на русском. Английский остаётся лишь на приветствии.
   const ru = true;
-
-  // Биометрию спрашиваем сразу при открытии экрана, но только один раз
-  useEffect(() => {
-    if (!biometricEnabled || bioTried) return;
-    setBioTried(true);
-    void (async () => {
-      try {
-        const hasHardware = await LocalAuthentication.hasHardwareAsync();
-        const enrolled = await LocalAuthentication.isEnrolledAsync();
-        if (!hasHardware || !enrolled) return;
-        const res = await LocalAuthentication.authenticateAsync({
-          promptMessage: ru ? 'Открыть True Yieldi' : 'Unlock True Yieldi',
-          cancelLabel: ru ? 'Ввести код' : 'Enter code',
-          disableDeviceFallback: true,
-        });
-        // Биометрия подтвердила личность — ключ всё равно нужен от PIN,
-        // поэтому просто фокусируем ввод: без PIN токен не расшифруется.
-        if (res.success) {
-          setError(ru ? 'Введите код доступа' : 'Enter your access code');
-        }
-      } catch {
-        // Биометрия недоступна — молча остаёмся на PIN
-      }
-    })();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [biometricEnabled, bioTried]);
 
   const submit = async () => {
     if (pin.length !== PIN_LEN || busy) return;
@@ -159,28 +128,6 @@ export const LockScreen: React.FC<Props> = ({ onUnlock, biometricEnabled, attemp
             ? 'Если код забыт — придётся ввести токен заново. Портфель на сервере не пострадает.'
             : 'If you forgot the code, you will need to enter the token again. Your portfolio is unaffected.'}
         </Text>
-      )}
-
-      {biometricEnabled && (
-        <MotionPressable
-          onPress={async () => {
-            try {
-              const res = await LocalAuthentication.authenticateAsync({
-                promptMessage: ru ? 'Открыть True Yieldi' : 'Unlock True Yieldi',
-                cancelLabel: ru ? 'Отмена' : 'Cancel',
-              });
-              if (res.success) setError(ru ? 'Введите код доступа' : 'Enter your access code');
-            } catch {
-              // ничего: остаётся ввод кода
-            }
-          }}
-          style={[s.btn, s.btnGhost, { marginTop: 18 }]}
-          accessibilityRole="button"
-        >
-          <Text style={s.btnGhostText}>
-            {ru ? 'Отпечаток или лицо' : 'Fingerprint or face'}
-          </Text>
-        </MotionPressable>
       )}
 
       {onForgot && (
