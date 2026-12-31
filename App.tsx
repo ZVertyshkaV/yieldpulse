@@ -784,27 +784,35 @@ const Root: React.FC = () => {
   const onClear = useCallback(async () => {
     ++profileSwitchRef.current;
     requestId.current++;
-    try {
-      await removeToken();
-    } catch {
-      // хранилище может быть недоступно — состояние всё равно сбрасываем
-    }
-    await removeProfileToken(activeProfileId || 'main');
-    tokenRef.current = '';
-    // Шифрованная копия тоже уходит: иначе после сброса код всё ещё что-то открывает
-    await wipeVault();
-    await removeSnapshot();
+    const cleanupFailures: string[] = [];
+    await Promise.all([
+      removeToken().catch(() => cleanupFailures.push('global-token')),
+      removeProfileToken(activeProfileId || 'main').catch(() => cleanupFailures.push('profile-token')),
+      wipeVault().catch(() => cleanupFailures.push('vault')),
+      removeSnapshot().catch(() => cleanupFailures.push('snapshot')),
+    ]);
     requestId.current++;
     lastFetch.current = null;
     setFromCache(false);
     setOffline(false);
     setNeedsLoad(false);
+    tokenRef.current = '';
     setToken('');
     setData(getMockPortfolio());
     setDemo(true);
-    setError(null);
+    setError(
+      cleanupFailures.length > 0
+        ? 'Не удалось полностью очистить защищённое хранилище. Перезапустите приложение и повторите очистку.'
+        : null,
+    );
     setUpdatedAt(null);
     setAccountName('');
+    setHistory(null);
+    setHistoryLoading(false);
+    setIncome(null);
+    setIncomeLoading(false);
+    setUpcoming(null);
+    setForecast(null);
   }, [activeProfileId]);
 
   const onDemo = useCallback(() => {
@@ -883,24 +891,30 @@ const Root: React.FC = () => {
   const onForgotPin = useCallback(async () => {
     ++profileSwitchRef.current;
     requestId.current++;
-    await wipeVault();
-    // Открытая копия в обычном хранилище тоже должна уйти, иначе код
-    // не защищает токен: он читается из loadToken() при следующем запуске
-    try {
-      await removeToken();
-    } catch {
-      // хранилище недоступно — vault уже стёрт, этого достаточно
-    }
-    await removeProfileToken(activeProfileId || 'main');
+    const cleanupFailures: string[] = [];
+    await Promise.all([
+      wipeVault().catch(() => cleanupFailures.push('vault')),
+      removeToken().catch(() => cleanupFailures.push('global-token')),
+      removeProfileToken(activeProfileId || 'main').catch(() => cleanupFailures.push('profile-token')),
+      removeSnapshot().catch(() => cleanupFailures.push('snapshot')),
+    ]);
     tokenRef.current = '';
-    await removeSnapshot();
     lockSession();
     setLocked(false);
     setToken('');
     setData(getMockPortfolio());
     setDemo(true);
     setNeedsLoad(false);
-    updatePrefsRef.current?.({ onboarded: false });
+    setHistory(null);
+    setHistoryLoading(false);
+    setIncome(null);
+    setIncomeLoading(false);
+    setUpcoming(null);
+    setForecast(null);
+    updatePrefsRef.current?.({ onboarded: false, lockEnabled: false, biometricEnabled: false });
+    if (cleanupFailures.length > 0) {
+      setError('Не удалось полностью удалить старый код или токен. Проверьте защищённое хранилище перед повторным подключением.');
+    }
   }, [activeProfileId]);
 
   // Уход в фон: портфель скрывается замком, чтобы в списке недавних
@@ -1022,9 +1036,13 @@ const Root: React.FC = () => {
   }, []);
 
   // Portfolio export: CSV through the system share sheet, everything stays on the device
-  const onExportCsv = useCallback(() => {
-    const csv = buildPortfolioCsv(data, accountName || undefined);
-    void Share.share({ message: csv, title: 'True Yieldi — портфель.csv' });
+  const onExportCsv = useCallback(async () => {
+    try {
+      const csv = buildPortfolioCsv(data, accountName || undefined);
+      await Share.share({ message: csv, title: 'True Yieldi — портфель.csv' });
+    } catch (e) {
+      setError('Не удалось открыть меню экспорта: ' + describeError(e));
+    }
   }, [data, accountName]);
 
   const onClearCache = useCallback(async () => {
