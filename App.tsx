@@ -195,7 +195,9 @@ const Root: React.FC = () => {
       profile.id === activeProfileId ? { ...profile, accountId: data.accountId } : profile,
     );
     setProfiles(next);
-    void saveProfiles(next);
+    void saveProfiles(next).catch(() => {
+      // Keep the selected account usable for this session if local storage is unavailable.
+    });
   }, [demo, activeProfileId, data.accountId, profiles]);
 
   const glass = prefs.themeMode === 'glass';
