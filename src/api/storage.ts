@@ -189,7 +189,7 @@ export const loadPrefs = async (): Promise<Prefs> => {
 
   // Первый запуск и защита. У старой установки флага нет — тогда считаем,
   // что онбординг пройден: обновление не должно выкидывать на приветствие.
-  merged.onboarded = merged.onboarded === true;
+  merged.onboarded = typeof parsed.onboarded === 'boolean' ? parsed.onboarded : true;
   merged.lang = merged.lang === 'en' ? 'en' : 'ru';
   merged.lockEnabled = merged.lockEnabled === true;
   merged.biometricEnabled = merged.biometricEnabled === true;
