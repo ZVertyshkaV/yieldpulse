@@ -4,13 +4,13 @@
     "slug": "true-yieldi",
     "version": "2.1.5",
     "orientation": "portrait",
-    "backgroundColor": "#0B0E11",
+    "backgroundColor": "#09110F",
     "userInterfaceStyle": "automatic",
     "icon": "./assets/icon.png",
     "splash": {
       "image": "./assets/splash.png",
       "resizeMode": "contain",
-      "backgroundColor": "#0B0E11"
+      "backgroundColor": "#09110F"
     },
     "android": {
       "package": "com.vertyshka.trueyieldi",
@@ -19,7 +19,7 @@
       "targetSdkVersion": 36,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#0B0E11"
+        "backgroundColor": "#09110F"
       },
       "permissions": [
         "android.permission.INTERNET",
