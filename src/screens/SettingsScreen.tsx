@@ -202,7 +202,7 @@ const ACCENT_OPTIONS: Array<{ v: AccentKey; label: string }> = [
   { v: 'lime', label: 'Лаймовый' },
   { v: 'indigo', label: 'Индиго' },
   { v: 'cyan', label: 'Голубой' },
-  { v: 'magenta', label: 'Черевика' },
+  { v: 'magenta', label: 'Пурпурный' },
   { v: 'brown', label: 'Коричневый' },
   { v: 'steel', label: 'Стальной' },
 ];
@@ -402,7 +402,7 @@ ${DONATE_CARD}
         blurAmount={28}
         style={{ borderRadius: 24, borderWidth: 1, borderColor: C.line, padding: 18, marginTop: 8, marginBottom: 18 }}
       >
-        <Text style={{ color: C.accent, fontSize: 10, fontWeight: '700', letterSpacing: 1.4 }}>TRUE YIELDI · CONTROL CENTER</Text>
+        <Text style={{ color: C.accent, fontSize: 10, fontWeight: '700', letterSpacing: 1.4 }}>TRUE YIELDI · УПРАВЛЕНИЕ</Text>
         <Text style={{ color: C.text, fontSize: 24, fontWeight: '700', letterSpacing: -0.5, marginTop: 8 }}>Ваше финансовое пространство</Text>
         <Text style={{ color: C.dim, fontSize: 13, lineHeight: 19, marginTop: 6 }}>
           Подключение, безопасность, отображение и управление данными — в одном месте.
