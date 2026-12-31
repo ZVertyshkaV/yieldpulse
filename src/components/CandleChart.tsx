@@ -41,6 +41,9 @@ export const CandleChart: React.FC<{
   const safeWidth = Number.isFinite(width) ? Math.max(100, width) : 320;
   const safeHeight = Number.isFinite(height) ? Math.max(120, height) : 200;
   const plot = useMemo(() => {
+    // Сначала ограничиваем объём отображаемых свечей, затем считаем диапазон.
+    // Math.min(...hugeArray) / Math.max(...hugeArray) переполняют стек аргументов
+    // на длинной истории портфеля и могли ронять весь экран Android.
     const clean = candles
       .filter((c) =>
         Number.isFinite(c.t) &&
@@ -56,8 +59,12 @@ export const CandleChart: React.FC<{
       .filter((c, i, arr) => i === 0 || c.t > arr[i - 1].t)
       .slice(-72);
     if (!clean.length) return { candles: [], min: 0, max: 1, last: null as Ohlc | null };
-    let min = Math.min(...clean.map((c) => c.l));
-    let max = Math.max(...clean.map((c) => c.h));
+    let min = Infinity;
+    let max = -Infinity;
+    for (const candle of clean) {
+      if (candle.l < min) min = candle.l;
+      if (candle.h > max) max = candle.h;
+    }
     if (max <= min) {
       const pad = Math.max(Math.abs(max) * 0.01, 0.01);
       min -= pad;
