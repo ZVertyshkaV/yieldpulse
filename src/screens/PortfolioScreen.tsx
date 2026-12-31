@@ -1,7 +1,9 @@
 
 // Экран «Позиции»: стоимость, график, список бумаг и криптовалюты
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Animated,
+  Easing,
   RefreshControl,
   ScrollView,
   Text,
@@ -9,7 +11,7 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
-import { MotionPressable, ScreenTransition } from '../components/Motion';
+import { MotionPressable, ScreenTransition, useReducedMotion } from '../components/Motion';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LiquidGlass } from '../components/glass/LiquidGlass';
 
@@ -46,6 +48,27 @@ const PositionRow: React.FC<{
   viewCurrency?: string;
 }> = ({ item, share, currency, hidden, convert, viewCurrency }) => {
   const up = item.yieldProfit >= 0;
+  const reduceMotion = useReducedMotion();
+  const sharePct = Math.min(Math.max(share * 100, 2), 100);
+  const shareProgress = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (reduceMotion) {
+      shareProgress.setValue(sharePct);
+      return;
+    }
+    const animation = Animated.timing(shareProgress, {
+      toValue: sharePct,
+      duration: 420,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: false,
+    });
+    animation.start();
+    return () => animation.stop();
+  }, [reduceMotion, sharePct, shareProgress]);
+  const animatedShareWidth = shareProgress.interpolate({
+    inputRange: [0, 100],
+    outputRange: ['0%', '100%'],
+  });
   const digits = item.quantity % 1 === 0 ? 0 : 2;
   const cur = item.currency || currency;
   const out = viewCurrency || currency;
@@ -88,11 +111,11 @@ const PositionRow: React.FC<{
 
       {/* Доля позиции — тонкая полоска на всю ширину строки */}
       <View style={s.shareTrack}>
-        <View
+        <Animated.View
           style={[
             s.shareFill,
             {
-              width: `${Math.min(Math.max(share * 100, 2), 100)}%`,
+              width: animatedShareWidth,
               backgroundColor: up ? C.green : C.red,
             },
           ]}
