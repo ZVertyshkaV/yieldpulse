@@ -88,8 +88,33 @@ const SwitchRow: React.FC<{ label: string; value: boolean; onChange: (v: boolean
   value,
   onChange,
 }) => (
-  <View style={{ paddingVertical: 4 }}>
-    <NativeSwitch value={value} onValueChange={onChange} label={label} color={C.accent} style={{ width: '100%' }} />
+  <View
+    style={{
+      width: '100%',
+      minHeight: 52,
+      paddingVertical: 7,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 16,
+    }}
+  >
+    <Text
+      style={{ color: C.text, fontSize: 14, lineHeight: 20, flex: 1, flexShrink: 1 }}
+      onPress={() => onChange(!value)}
+      accessibilityRole="text"
+    >
+      {label}
+    </Text>
+    <NativeSwitch
+      value={value}
+      onValueChange={onChange}
+      color={C.accent}
+      style={{ flexShrink: 0, alignSelf: 'center' }}
+      accessibilityLabel={label}
+      accessibilityRole="switch"
+      accessibilityState={{ checked: value }}
+    />
   </View>
 );
 
