@@ -122,6 +122,11 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
     const v = inView(rub);
     return v === null ? money(rub, d, 'RUB') : money(v, d, viewCurrency);
   };
+  // Значения slices уже пересчитаны в валюту просмотра; не конвертируем их повторно.
+  const displayConverted = (value: number, d: number): string =>
+    viewCurrency !== 'RUB' && (!rates?.[viewCurrency] || rates[viewCurrency] <= 0)
+      ? money(value, d, 'RUB')
+      : money(value, d, viewCurrency);
   // Суммы уже в валюте просмотра (пересчитанные значения для кольца)
   const convOr = (rub: number): number => inView(rub) ?? rub;
   // Стартовый вид применяем и при его смене в настройках: экран не перемонтируется,
@@ -193,7 +198,7 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
     for (const p of data.positions) {
       if (p.totalValue <= 0) continue;
       const k = sectorName(p.sector);
-      map.set(k, (map.get(k) ?? 0) + convOr(p.totalValue));
+      map.set(k, (map.get(k) ?? 0) + p.totalValue);
     }
     const sortedSectors = [...map.entries()].sort((a, b) => b[1] - a[1]);
     const head = sortedSectors.slice(0, 8);
@@ -348,7 +353,7 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
                   {sel ? sel.label : view === 'income' ? 'До налога' : 'Всего'}
                 </Text>
                 <Text style={{ color: C.text, fontSize: 16, fontWeight: '600' }} numberOfLines={1} adjustsFontSizeToFit>
-                  {hidden ? '•••••' : sel ? m(sel.value, 0) : m(sliceTotal, 0)}
+                  {hidden ? '•••••' : displayConverted(sel ? sel.value : sliceTotal, 0)}
                 </Text>
                 {sel && sliceTotal > 0 && (
                   <Text style={{ color: C.dim, fontSize: 12 }}>{fmt((sel.value / sliceTotal) * 100, 1)}%</Text>
@@ -400,7 +405,7 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
                   {sl.label}
                 </Text>
                 <Text style={[s.legendValue, picked === i && { color: C.text }]}>
-                  {hidden ? '•••••' : m(sl.value, 0)} · {sliceTotal > 0 ? fmt((sl.value / sliceTotal) * 100, 1) : '0'}%
+                  {hidden ? '•••••' : displayConverted(sl.value, 0)} · {sliceTotal > 0 ? fmt((sl.value / sliceTotal) * 100, 1) : '0'}%
                 </Text>
               </Pressable>
             ))}
