@@ -226,6 +226,7 @@ export const OnboardingScreen: React.FC<Props> = ({ onCheckToken, onDone }) => {
           style={{ flex: 1 }}
           contentContainerStyle={{ flexGrow: 1, paddingHorizontal: width < 380 ? 18 : 22, paddingTop: 8, paddingBottom: insets.bottom + 28 }}
           keyboardShouldPersistTaps="handled"
+          automaticallyAdjustKeyboardInsets
           showsVerticalScrollIndicator={false}
         >
           {step === 'welcome' && (

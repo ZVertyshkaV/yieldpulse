@@ -166,7 +166,7 @@ export const FeedbackCard: React.FC = () => {
             никуда не отправляется.
           </Text>
           <MotionPressable style={[s.btn, s.btnPrimary]} onPress={() => void submit()}>
-            <Text style={s.btnPrimaryText}>Отправить</Text>
+            <Text style={s.btnPrimaryText}>Сохранить отзыв</Text>
           </MotionPressable>
         </>
       )}

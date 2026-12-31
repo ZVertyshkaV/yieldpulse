@@ -378,7 +378,7 @@ export const SettingsScreen: React.FC<Props> = ({
   const handleClear = () =>
     setDlg({
       title: 'Удалить токен?',
-      message: 'Приложение вернётся в демо-режим.',
+      message: 'Текущий портфель вернётся в демо-режим. Другие сохранённые портфели не удаляются.',
       buttons: [{ text: 'Отмена' }, { text: 'Удалить', destructive: true, onPress: onClear }],
     });
 
