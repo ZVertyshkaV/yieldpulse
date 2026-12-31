@@ -30,12 +30,6 @@ class LiquidGlassView(context: Context, appContext: AppContext) : ExpoView(conte
       invalidate()
     }
 
-  var chromatic: Float = 0.28f
-    set(value) {
-      field = clamp(value)
-      invalidate()
-    }
-
   var tint: FloatArray = floatArrayOf(0.91f, 0.78f, 0.48f)
     set(value) {
       field = normalize(value, field)
