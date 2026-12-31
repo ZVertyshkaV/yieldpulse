@@ -1,7 +1,6 @@
 // Кросс-версионный «жидкое стекло» для Expo/RN.
 //
-// Android 13+  — нативный AGSL RuntimeShader (модуль modules/liquid-glass):
-//               оттенок, диагональный блик, хроматическая дисперсия, светлая кромка.
+// Android 13+  — expo-blur + лёгкий нативный слой блика и светлой кромки.
 // Android 12  — expo-blur (Dimezis BlurView) + слой Material You оттенка.
 // Android 24–30 — без размытия: полупрозрачная заливка + градиент, чтобы не было лагов.
 // iOS          — expo-blur (нативный UIBlurEffect).
@@ -15,7 +14,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 
 import { C, withAlpha } from '../../theme';
 import { useGlass } from './GlassContext';
-import { androidApi, NativeLiquidGlassView, supportsAgsLiquidGlass } from './native';
+import { androidApi, NativeLiquidGlassView, supportsNativeLiquidGlass } from './native';
 
 export type LiquidGlassProps = {
   children?: React.ReactNode;
@@ -116,12 +115,9 @@ export const LiquidGlass: React.FC<LiquidGlassProps> = ({
     );
   }
 
-  const useNative = enableNative && supportsAgsLiquidGlass();
-  // Нативный AGSL-шейдер — это НЕ размытие, а цветной градиент с рамкой:
-  // фон под карточкой он не трогает, поэтому карточка читается как ровная
-  // мутная плашка. Настоящее размытие даёт только BlurView, и он нужен
-  // всегда, когда подложка доступна. Раньше здесь стояло `!useNative`,
-  // из-за чего на Android 13+ размытия не было вообще.
+  const useNative = enableNative && supportsNativeLiquidGlass();
+  // Native view adds only the highlight/rim. Refraction itself comes from
+  // BlurView, so keep both layers when the shared blur target is ready.
   const useAndroidBlur = Platform.OS === 'android' && androidApi() >= 31 && Boolean(glass.target) && targetReady;
   const useIosBlur = Platform.OS === 'ios' && !useNative;
 
