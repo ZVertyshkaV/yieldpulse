@@ -45,8 +45,8 @@ export type NativeLiquidGlassProps = ViewProps & {
   highlight?: number[];
 };
 
-// Нативный view регистрируем только на Android 13+: на старых версиях
-// не грузим класс с AGSL-полями вообще.
+// Нативный слой блика включаем на Android 13+; настоящий blur отдельно
+// обеспечивает expo-blur через общий BlurTargetView.
 export const NativeLiquidGlassView: ComponentType<NativeLiquidGlassProps> | null = (() => {
   if (!LiquidGlassModule || Platform.OS !== 'android' || androidApi() < 33) return null;
   try {
@@ -56,7 +56,6 @@ export const NativeLiquidGlassView: ComponentType<NativeLiquidGlassProps> | null
   }
 })();
 
-// AGSL RuntimeShader доступен с Android 13 (API 33). Ниже — только expo-blur
-// и полупрозрачные слои, без шейдера и без риска падения на старых GPU.
-export const supportsAgsLiquidGlass = (): boolean =>
+// На Android 13+ поверх BlurView добавляется лёгкий нативный блик и кромка.
+export const supportsNativeLiquidGlass = (): boolean =>
   Platform.OS === 'android' && androidApi() >= 33 && NativeLiquidGlassView !== null;
