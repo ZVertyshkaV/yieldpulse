@@ -64,13 +64,13 @@ export const GlassBackdrop: React.FC<{
     <View
       style={[
         styles.blob,
-        { backgroundColor: withAlpha(accent, 0.22), width: 300, height: 300, top: -90, left: -70 },
+        { backgroundColor: withAlpha(accent, 0.15), width: 300, height: 300, top: -90, left: -70 },
       ]}
     />
     <View
       style={[
         styles.blob,
-        { backgroundColor: withAlpha(accent, 0.10), width: 260, height: 260, bottom: 80, right: -80 },
+        { backgroundColor: withAlpha(accent, 0.045), width: 260, height: 260, bottom: 80, right: -80 },
       ]}
     />
     <View
