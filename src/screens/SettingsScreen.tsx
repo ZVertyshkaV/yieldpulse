@@ -12,6 +12,7 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { LinearGradient } from 'expo-linear-gradient';
 import { Switch as NativeSwitch } from 'react-native-platform-components';
 
 import { PERIOD_LIST, periodLabel, type AccentKey, type ChartPeriod, type Prefs, type Tab, type TextSize, type ThemeMode } from '../types';
@@ -395,6 +396,25 @@ ${DONATE_CARD}
       keyboardShouldPersistTaps="handled"
       automaticallyAdjustKeyboardInsets
     >
+      <LinearGradient
+        colors={[C.card2, C.card, C.card]}
+        locations={[0, 0.58, 1]}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 1 }}
+        style={{ borderRadius: 24, borderWidth: 1, borderColor: C.line, padding: 18, marginTop: 8, marginBottom: 18 }}
+      >
+        <Text style={{ color: C.accent, fontSize: 10, fontWeight: '700', letterSpacing: 1.4 }}>TRUE YIELDI · CONTROL CENTER</Text>
+        <Text style={{ color: C.text, fontSize: 24, fontWeight: '700', letterSpacing: -0.5, marginTop: 8 }}>Ваше финансовое пространство</Text>
+        <Text style={{ color: C.dim, fontSize: 13, lineHeight: 19, marginTop: 6 }}>
+          Подключение, безопасность, отображение и управление данными — в одном месте.
+        </Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 14, gap: 8 }}>
+          <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: demo ? C.accent : C.green }} />
+          <Text style={{ color: C.dim, fontSize: 12 }}>{demo ? 'Демонстрационный режим' : 'Портфель подключён'}</Text>
+          <View style={{ flex: 1 }} />
+          <Text style={{ color: C.accent, fontSize: 12, fontWeight: '600' }}>v{appVersion}</Text>
+        </View>
+      </LinearGradient>
       <Text style={s.sectionTitle}>Подключение</Text>
       <Text style={s.hint}>
         Нужен токен только для чтения. Т-Инвестиции → Настройки → Токены для API → выпустить
