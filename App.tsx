@@ -632,7 +632,7 @@ const Root: React.FC = () => {
         setData(getMockPortfolio());
       }
     },
-    [activeProfileId, load],
+    [activeProfileId, profiles, load],
   );
 
   // Создание нового портфеля (пока пустого — токен вводится уже в настройках)
