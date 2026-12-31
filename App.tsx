@@ -774,13 +774,23 @@ const Root: React.FC = () => {
   }, [activeProfileId]);
 
   const onDemo = useCallback(() => {
+    // Invalidate any live-account request before switching the visible data set.
+    requestId.current++;
+    lastFetch.current = null;
     setData(getMockPortfolio());
     setDemo(true);
     setOffline(false);
     setNeedsLoad(false);
+    setFromCache(false);
     setError(null);
     setUpdatedAt(null);
     setAccountName('');
+    setHistory(null);
+    setHistoryLoading(false);
+    setIncome(null);
+    setIncomeLoading(false);
+    setUpcoming(null);
+    setForecast(null);
   }, []);
 
   // --- Замок: разблокировка кодом ---
