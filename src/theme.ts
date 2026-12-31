@@ -1,30 +1,29 @@
-// True Yieldi — Aurora Finance design system.
-// Контрастная ночная основа, холодные световые акценты и спокойные поверхности.
-// Контракт Palette сохранён: экраны и бизнес-логика не зависят от новой темы.
+// True Yieldi 3.0 — Verdant Wealth design system.
+// Глубокий графит с зелёным подтоном, шампань и живые финансовые акценты.
+// Контракт Palette сохранён: бизнес-логика и экраны не зависят от визуальной темы.
 export type Palette = {
   bg: string; card: string; card2: string; line: string; text: string; dim: string;
   green: string; red: string; accent: string; onAccent: string; accentSoft: string;
   grey: string; chartBg: string;
 };
 
-// Ключи сохранены для совместимости с уже сохранёнными пользовательскими настройками.
 export const ACCENTS: Record<string, string> = {
-  gold: '#F4C96B',
-  amber: '#FF9B62',
-  copper: '#D98768',
-  green: '#48D6A0',
-  blue: '#65A9FF',
-  purple: '#A78BFA',
-  red: '#FF667A',
-  orange: '#FF9A55',
-  teal: '#43D8C5',
-  pink: '#FF72B6',
-  lime: '#B9E66B',
-  indigo: '#8792FF',
-  cyan: '#5ADCF5',
-  magenta: '#E879D5',
-  brown: '#C18B68',
-  steel: '#A6B7D1',
+  gold: '#E8C77A',
+  amber: '#F0A36A',
+  copper: '#D68B68',
+  green: '#5AD6A5',
+  blue: '#78A9F5',
+  purple: '#A995F5',
+  red: '#ED7180',
+  orange: '#EE985A',
+  teal: '#4CCDBB',
+  pink: '#E88AB8',
+  lime: '#B7D96C',
+  indigo: '#8795E8',
+  cyan: '#6CCEDB',
+  magenta: '#D987C7',
+  brown: '#B88A69',
+  steel: '#91A6B8',
 };
 
 export const withAlpha = (hex: string, a: number): string => {
@@ -48,35 +47,35 @@ const luminance = (hex: string): number => {
 };
 
 export const buildPalette = (dark: boolean, accent: string, glass = false): Palette => {
-  const text = dark ? '#F3F6FC' : '#172033';
-  const bg = dark ? '#080D18' : '#F4F7FC';
+  const text = dark ? '#F1F6F2' : '#17231E';
+  const bg = dark ? '#09110F' : '#F4F7F3';
   return {
-    bg: glass ? '#090D18' : bg,
+    bg: glass ? '#08110F' : bg,
     card: glass
-      ? 'rgba(20,29,49,0.82)'
-      : dark ? '#111B2D' : '#FFFFFF',
+      ? 'rgba(17,31,26,0.86)'
+      : dark ? '#111E19' : '#FFFFFF',
     card2: glass
-      ? 'rgba(34,45,69,0.76)'
-      : dark ? '#1A2940' : '#EDF2FA',
-    chartBg: dark ? '#0D1627' : '#F0F4FA',
+      ? 'rgba(29,48,40,0.82)'
+      : dark ? '#1B2B24' : '#EAF0EA',
+    chartBg: dark ? '#0D1914' : '#EEF3EE',
     line: glass
-      ? 'rgba(164,184,220,0.20)'
-      : dark ? 'rgba(164,184,220,0.14)' : 'rgba(38,57,88,0.12)',
+      ? 'rgba(198,220,204,0.17)'
+      : dark ? 'rgba(198,220,204,0.10)' : 'rgba(28,52,39,0.12)',
     text,
-    dim: dark ? '#A8B6CC' : '#65738B',
-    green: dark ? '#45D6A0' : '#159B70',
-    red: dark ? '#FF7185' : '#D94A62',
+    dim: dark ? '#A5B6AA' : '#65766A',
+    green: dark ? '#5AD6A5' : '#16865D',
+    red: dark ? '#F07883' : '#C93F50',
     accent,
-    onAccent: luminance(accent) > 0.58 ? '#101626' : '#FFFFFF',
-    accentSoft: withAlpha(accent, glass ? 0.20 : dark ? 0.15 : 0.11),
-    grey: dark ? '#71809A' : '#8794A8',
+    onAccent: luminance(accent) > 0.58 ? '#101812' : '#FFFFFF',
+    accentSoft: withAlpha(accent, glass ? 0.17 : dark ? 0.13 : 0.10),
+    grey: dark ? '#75877B' : '#87968A',
   };
 };
 
 export const C: Palette = buildPalette(true, ACCENTS.gold);
 
-// Сегменты аналитики: различимые цвета с хорошей контрастностью на тёмном фоне.
+// Диаграммы: контрастная, но не кислотная палитра с различимыми секторами.
 export const PALETTE = [
-  '#F4C96B', '#65A9FF', '#48D6A0', '#FF9B62',
-  '#A78BFA', '#43D8C5', '#FF72B6', '#E879D5',
+  '#E8C77A', '#5AD6A5', '#78A9F5', '#E99A68',
+  '#A995F5', '#4CCDBB', '#E88AB8', '#91A6B8',
 ];
