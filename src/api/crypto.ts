@@ -44,9 +44,13 @@ interface Entry {
   at: number;
   ttl: number;
   value: unknown;
+  /** Brief backoff after a failed refresh, while keeping the last good value. */
+  retryAt?: number;
 }
 const cache = new Map<string, Entry>();
+const inFlight = new Map<string, Promise<unknown>>();
 const MAX_CACHE_ENTRIES = 128;
+const STALE_RETRY_MS = 30_000;
 
 const trimCache = (now: number): void => {
   // Search queries are user-controlled. Expire old entries and bound memory use
@@ -64,42 +68,63 @@ const trimCache = (now: number): void => {
 const cached = async <T>(key: string, ttl: number, fetcher: () => Promise<T>): Promise<Cached<T>> => {
   const now = Date.now();
   const hit = cache.get(key);
-  if (hit && now - hit.at < ttl) {
+  if (hit && (now - hit.at < ttl || (hit.retryAt !== undefined && now < hit.retryAt))) {
     // Refresh insertion order for bounded least-recently-used eviction.
     cache.delete(key);
     cache.set(key, hit);
-    return { data: hit.value as T, stale: false };
+    return { data: hit.value as T, stale: now - hit.at >= ttl };
   }
+
+  // A screen can unmount/remount while a request is still in flight. Share that
+  // request instead of issuing a second identical CoinGecko call.
+  const pending = inFlight.get(key);
+  if (pending) {
+    try {
+      return { data: await pending as T, stale: false };
+    } catch (e) {
+      if (hit) return { data: hit.value as T, stale: true };
+      throw e;
+    }
+  }
+
+  const request = Promise.resolve().then(fetcher);
+  inFlight.set(key, request);
   try {
-    const value = await fetcher();
+    const value = await request;
     cache.delete(key);
     cache.set(key, { at: Date.now(), ttl, value });
     trimCache(Date.now());
     return { data: value, stale: false };
   } catch (e) {
     if (hit) {
+      const staleEntry: Entry = { ...hit, retryAt: Date.now() + STALE_RETRY_MS };
       cache.delete(key);
-      cache.set(key, hit);
+      cache.set(key, staleEntry);
       trimCache(Date.now());
       return { data: hit.value as T, stale: true };
     }
     trimCache(Date.now());
     throw e;
+  } finally {
+    if (inFlight.get(key) === request) inFlight.delete(key);
   }
 };
 
 // Котировки перечисленных монет (по умолчанию — базовые две)
-export const fetchCoinQuotes = (ids: CoinId[] = ['bitcoin', 'ethereum']): Promise<Cached<CoinQuote[]>> =>
-  cached(`quotes:${ids.join(',')}`, TTL_MS, async () => {
-    const url = `${BASE}/simple/price?ids=${ids.join(',')}&vs_currencies=rub,usd&include_24hr_change=true`;
+export const fetchCoinQuotes = (ids: CoinId[] = ['bitcoin', 'ethereum']): Promise<Cached<CoinQuote[]>> => {
+  const uniqueIds = [...new Set(ids.map((id) => String(id).trim()).filter(Boolean))];
+  if (uniqueIds.length === 0) return Promise.resolve({ data: [], stale: false });
+  return cached(`quotes:${uniqueIds.join(',')}`, TTL_MS, async () => {
+    const url = `${BASE}/simple/price?ids=${encodeURIComponent(uniqueIds.join(','))}&vs_currencies=rub,usd&include_24hr_change=true`;
     const { data } = await axios.get<Record<string, Record<string, number>>>(url, { timeout: TIMEOUT });
-    return ids.map((id) => ({
+    return uniqueIds.map((id) => ({
       id,
       rub: Number(data[id]?.rub) || 0,
       usd: Number(data[id]?.usd) || 0,
       change24h: Number(data[id]?.usd_24h_change ?? data[id]?.rub_24h_change) || 0,
     }));
   });
+};
 
 // Поиск монеты по названию или тикеру: «хамстер» → hamster-kombat
 export const fetchCoinSearch = async (query: string): Promise<CoinMeta[]> => {
@@ -171,10 +196,10 @@ export const fetchCoinChart = (
   vsCurrency: 'rub' | 'usd' = 'rub',
 ): Promise<Cached<CoinChartPoint[]>> =>
   cached(`chart:${id}:${days}:${vsCurrency}`, TTL_MS, async () => {
-    const url = `${BASE}/coins/${id}/market_chart?vs_currency=${vsCurrency}&days=${days}`;
+    const url = `${BASE}/coins/${encodeURIComponent(id)}/market_chart?vs_currency=${vsCurrency}&days=${days}`;
     const { data } = await axios.get<{ prices?: Array<[number, number]> }>(url, { timeout: TIMEOUT });
     const pts = (data.prices ?? [])
-      .filter(([t, price]) => Number.isFinite(t) && Number.isFinite(price) && price > 0)
+      .filter((row) => Array.isArray(row) && row.length >= 2 && Number.isFinite(row[0]) && Number.isFinite(row[1]) && row[1] > 0)
       .map(([t, price]) => ({ t, price }))
       .sort((a, b) => a.t - b.t);
     // Длинные периоды дают тысячи точек: рисовать и трогать их тяжело
@@ -199,10 +224,10 @@ export const fetchCoinCandles = (
   vsCurrency: 'rub' | 'usd' = 'rub',
 ): Promise<Cached<CoinCandle[]>> =>
   cached(`ohlc:${id}:${days}:${vsCurrency}`, OHLC_TTL_MS, async () => {
-    const url = `${BASE}/coins/${id}/ohlc?vs_currency=${vsCurrency}&days=${days}`;
+    const url = `${BASE}/coins/${encodeURIComponent(id)}/ohlc?vs_currency=${vsCurrency}&days=${days}`;
     const { data } = await axios.get<Array<[number, number, number, number, number]>>(url, { timeout: TIMEOUT });
     return (data ?? [])
-      .filter((row) => Array.isArray(row) && row.length >= 5 && row.slice(1).every((x) => Number.isFinite(x) && x > 0))
+      .filter((row) => Array.isArray(row) && row.length >= 5 && Number.isFinite(row[0]) && row.slice(1, 5).every((x) => Number.isFinite(x) && x > 0))
       .map(([t, o, h, l, c]) => ({ t, o, h, l, c }))
       .sort((a, b) => a.t - b.t);
   });
