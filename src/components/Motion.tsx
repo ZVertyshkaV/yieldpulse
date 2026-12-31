@@ -4,9 +4,13 @@ import {
   Animated,
   Easing,
   Pressable,
+  type StyleProp,
+  type ViewStyle,
 } from 'react-native';
 
-type MotionPressableProps = ComponentProps<typeof Pressable>;
+type MotionPressableProps = Omit<ComponentProps<typeof Pressable>, 'style'> & {
+  style?: StyleProp<ViewStyle>;
+};
 
 const ReducedMotionContext = createContext(false);
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
@@ -76,8 +80,8 @@ export const MotionPressable: React.FC<MotionPressableProps> = ({
         animateTo(1);
         onPressOut?.(event);
       }}
-      style={(state) => [
-        typeof style === 'function' ? style(state) : style,
+      style={[
+        style,
         { transform: [{ scale }] },
       ]}
     >
