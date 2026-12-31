@@ -3,7 +3,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { LinearGradient } from 'expo-linear-gradient';
+import { LiquidGlass } from '../components/glass/LiquidGlass';
 
 import type { DividendForecast, IncomeSummary, UpcomingDividend } from '../api/client';
 import type { Portfolio, Position, Prefs, Slice } from '../types';
@@ -313,7 +313,7 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
       </View>
 
       {(view === 'positions' || view === 'sectors' || (view === 'income' && income && slices.length > 0)) && (
-        <LinearGradient colors={[C.card2, C.card, C.card]} locations={[0, 0.55, 1]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[s.card, s.donutCard, { marginTop: 12 }]}>
+        <LiquidGlass intensity={0.34} borderRadius={22} blurAmount={28} style={[s.card, s.donutCard, { marginTop: 12 }]}>
           <View style={{ width: donutSize, height: donutSize, alignItems: 'center', justifyContent: 'center' }}>
             <Donut
               data={slices}
@@ -410,7 +410,7 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
               </Pressable>
             ))}
           </View>
-        </LinearGradient>
+        </LiquidGlass>
       )}
 
       {view === 'income' && (
