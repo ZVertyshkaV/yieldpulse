@@ -120,7 +120,7 @@ const toApiError = (e: unknown): ApiError => {
 // whereas T-Invest requires a dot between the package and the service name.
 //
 // Retry read-only API calls on transient network failures, 429 and 5xx errors.
-// Four attempts total, with bounded pauses of 400 → 900 → 2000 ms.
+// Four attempts total. Transient errors use short backoff; HTTP 429 honors Retry-After.
 // Authentication and not-found errors are never retried.
 const RETRY_DELAYS = [500, 1500, 3500];
 
@@ -583,7 +583,10 @@ export const fetchPortfolio = async (
 
   const positions: Position[] = [];
   const byKey = new Map<string, Position>();
-  const rates = await fetchRubRates(token);
+  // Most Russian portfolios contain only RUB instruments. Avoid an FX round-trip
+  // (three instrument lookups plus market prices) when no position needs it.
+  const needsFx = rawPositions.some((position) => normalizeCurrency(posCurrency(position)) !== 'RUB');
+  const rates = needsFx ? await fetchRubRates(token) : { RUB: 1 };
 
   rawPositions.forEach((p, i) => {
     const pos = buildPosition(p, infos[i], rates);
@@ -1123,7 +1126,11 @@ export const fetchIncome = async (token: string, accountId: string): Promise<Inc
   const fromMs = Date.parse(`${monthKeys[0]}-01T00:00:00Z`);
 
   const ops = await fetchOperationsChunked(token, accountId, fromMs, now);
-  const rates = await fetchRubRates(token);
+  const needsFx = ops.some((operation) => {
+    const currency = normalizeCurrency(operation.payment?.currency);
+    return currency !== '' && currency !== 'RUB';
+  });
+  const rates = needsFx ? await fetchRubRates(token) : { RUB: 1 };
   const out: IncomeSummary = {
     dividends: 0,
     coupons: 0,
