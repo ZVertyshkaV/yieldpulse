@@ -36,7 +36,7 @@ export const DEFAULT_PREFS: Prefs = {
   refreshOnOpen: true,
   autoRefresh: true,
   themeMode: 'dark',
-  accent: 'gold',
+  accent: 'pink',
   wallpaper: 'none',
   payoutNotify: true,
   materialYou: false,
@@ -120,7 +120,8 @@ export const loadPrefs = async (): Promise<Prefs> => {
     // Чистим поля от невалидных значений
     merged.defaultPeriod = oneOf(merged.defaultPeriod, VALID_PERIODS, 30);
     merged.themeMode = oneOf(merged.themeMode, VALID_THEMES, 'dark');
-    merged.accent = oneOf(merged.accent, VALID_ACCENTS, 'gold');
+    // Старый стандартный gold заменяем на новый pink; остальные выбранные акценты сохраняем.
+    merged.accent = oneOf(merged.accent === 'gold' ? 'pink' : merged.accent, VALID_ACCENTS, 'pink');
     merged.wallpaper = oneOf(merged.wallpaper, VALID_WALLPAPERS, 'none');
     merged.payoutNotify = merged.payoutNotify !== false;
     merged.materialYou = merged.materialYou === true;
