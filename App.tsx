@@ -525,13 +525,12 @@ const Root: React.FC = () => {
   }, []);
 
   const onClear = useCallback(async () => {
-    try {
-      await removeToken();
-    } catch {
-      // хранилище может быть недоступно — состояние всё равно сбрасываем
+    // Не показываем демо как будто очистка прошла, если Android не удалил секреты.
+    const cleanup = await Promise.allSettled([removeToken(), wipeVault()]);
+    if (cleanup.some((result) => result.status === 'rejected')) {
+      setError('Не удалось полностью очистить защищённое хранилище Android. Данные не сброшены; повторите попытку.');
+      return;
     }
-    // Шифрованная копия тоже уходит: иначе после сброса код всё ещё что-то открывает
-    await wipeVault();
     void removeSnapshot();
     requestId.current++;
     lastFetch.current = null;
@@ -597,13 +596,11 @@ const Root: React.FC = () => {
 
   // Забыли код: стираем шифрованную копию и просим токен заново
   const onForgotPin = useCallback(async () => {
-    await wipeVault();
-    // Открытая копия в обычном хранилище тоже должна уйти, иначе код
-    // не защищает токен: он читается из loadToken() при следующем запуске
-    try {
-      await removeToken();
-    } catch {
-      // хранилище недоступно — vault уже стёрт, этого достаточно
+    // Обе копии удаляются независимо; при любой ошибке не выходим из защиты.
+    const cleanup = await Promise.allSettled([wipeVault(), removeToken()]);
+    if (cleanup.some((result) => result.status === 'rejected')) {
+      setError('Не удалось очистить токен и код доступа в хранилище Android. Повторите попытку.');
+      return;
     }
     void removeSnapshot();
     lockSession();
