@@ -524,7 +524,7 @@ export const CryptoSection: React.FC<{
       {quotes && (
         <>
           {quotes.stale && <Text style={s.hint}>Данные устарели: последнее обновление не удалось</Text>}
-          <View style={s.statRow}>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
             {/* Убранная монета не показывается, даже если котировка ещё в кэше */}
             {quotes.data.filter((q) => metas.some((m) => m.id === q.id)).map((q) => {
               const on = q.id === coin;
@@ -535,10 +535,10 @@ export const CryptoSection: React.FC<{
                 <Pressable
                   key={q.id}
                   onPress={() => setOpenId(q.id)}
-                  style={[s.statCard, { marginBottom: 12 }]}
+                  style={{ width: '48%', flexGrow: 0, flexShrink: 0 }}
                   accessibilityRole="button"
                 >
-                  <LiquidGlass intensity={0.28} borderRadius={20} blurAmount={24} style={[s.card, s.statCard, on && { borderColor: C.accent }]}>
+                  <LiquidGlass intensity={0.28} borderRadius={20} blurAmount={24} style={[s.card, s.statCard, { marginBottom: 0 }, on && { borderColor: C.accent }]}>
                   <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                     <Text style={[s.statLabel, { flex: 1, marginBottom: 0 }]} numberOfLines={1}>
                       {coinTitle(q.id, metas)}
