@@ -40,8 +40,6 @@ export type LiquidGlassProps = {
   blurAmount?: number;
   /** Тинт blur на iOS. */
   blurTint?: 'light' | 'dark' | 'default';
-  /** Хроматическая дисперсия, 0..1. Работает только на нативном Android-слое. */
-  chromatic?: number;
   /** Принудительно отключить нативный слой блика (полезно для отладки). */
   enableNative?: boolean;
   pointerEvents?: ViewProps['pointerEvents'];
@@ -72,7 +70,6 @@ export const LiquidGlass: React.FC<LiquidGlassProps> = ({
   borderWidth = 1,
   blurAmount = 34,
   blurTint = 'default',
-  chromatic = 0.12,
   enableNative = true,
   pointerEvents,
 }) => {
@@ -156,7 +153,6 @@ export const LiquidGlass: React.FC<LiquidGlassProps> = ({
             style={[StyleSheet.absoluteFill, { borderRadius: radius }]}
             intensity={clamp01(intensity)}
             radius={radius}
-            chromatic={clamp01(chromatic)}
             tint={hexToRgb(tint)}
             highlight={hexToRgb(highlight)}
           />
