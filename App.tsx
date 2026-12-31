@@ -479,9 +479,16 @@ const Root: React.FC = () => {
   const deleteProfile = useCallback(
     async (id: string) => {
       const next = profiles.filter((p) => p.id !== id);
+      const previous = profiles;
       setProfiles(next);
       await saveProfiles(next);
-      await removeProfileToken(id);
+      const tokenRemoved = await removeProfileToken(id);
+      if (!tokenRemoved) {
+        setProfiles(previous);
+        await saveProfiles(previous);
+        setError('Не удалось удалить токен этого портфеля из защищённого хранилища Android. Портфель оставлен.');
+        return;
+      }
       if (id === activeProfileId) {
         const first = next[0];
         if (first) {
