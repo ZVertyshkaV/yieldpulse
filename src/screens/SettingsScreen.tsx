@@ -12,7 +12,7 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { LinearGradient } from 'expo-linear-gradient';
+import { LiquidGlass } from '../components/glass/LiquidGlass';
 import { Switch as NativeSwitch } from 'react-native-platform-components';
 
 import { PERIOD_LIST, periodLabel, type AccentKey, type ChartPeriod, type Prefs, type Tab, type TextSize, type ThemeMode } from '../types';
@@ -396,11 +396,10 @@ ${DONATE_CARD}
       keyboardShouldPersistTaps="handled"
       automaticallyAdjustKeyboardInsets
     >
-      <LinearGradient
-        colors={[C.card2, C.card, C.card]}
-        locations={[0, 0.58, 1]}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
+      <LiquidGlass
+        intensity={0.34}
+        borderRadius={24}
+        blurAmount={28}
         style={{ borderRadius: 24, borderWidth: 1, borderColor: C.line, padding: 18, marginTop: 8, marginBottom: 18 }}
       >
         <Text style={{ color: C.accent, fontSize: 10, fontWeight: '700', letterSpacing: 1.4 }}>TRUE YIELDI · CONTROL CENTER</Text>
@@ -414,7 +413,7 @@ ${DONATE_CARD}
           <View style={{ flex: 1 }} />
           <Text style={{ color: C.accent, fontSize: 12, fontWeight: '600' }}>v{appVersion}</Text>
         </View>
-      </LinearGradient>
+      </LiquidGlass>
       <Text style={s.sectionTitle}>Подключение</Text>
       <Text style={s.hint}>
         Нужен токен только для чтения. Т-Инвестиции → Настройки → Токены для API → выпустить
