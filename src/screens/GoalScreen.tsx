@@ -391,7 +391,16 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
   const goalDateText = prefs.goalDate ? isoToDmy(prefs.goalDate) : '';
   const goalTargetText = goalDateText ? `к ${goalDateText}` : `к ${prefs.goalYear}`;
   // Если задана своя дата и она раньше сегодняшней — срок цели истёк
-  const goalDateExpired = Boolean(prefs.goalDate) && new Date(prefs.goalDate as string).getTime() < Date.now();
+  // Дата без времени истекает в конце локального дня, а не в полночь UTC.
+  // Сравнение new Date('YYYY-MM-DD') с Date.now() ошибочно помечало цель
+  // просроченной уже утром в день, который пользователь выбрал.
+  const goalDateExpired = Boolean(prefs.goalDate) && (() => {
+    const [year, month, day] = (prefs.goalDate as string).split('-').map(Number);
+    const targetDay = new Date(year, month - 1, day);
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    return targetDay.getTime() < today.getTime();
+  })();
 
   const loading = incomeLoading || planned === null;
   const plan = useMemo(
