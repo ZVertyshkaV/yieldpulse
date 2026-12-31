@@ -427,7 +427,7 @@ ${DONATE_CARD}
 
   return (
     <ScrollView
-      contentContainerStyle={[s.page, { paddingBottom: 28 + insets.bottom }]}
+      contentContainerStyle={[s.page, { paddingBottom: 48 + insets.bottom }]}
       keyboardShouldPersistTaps="handled"
       automaticallyAdjustKeyboardInsets
     >
