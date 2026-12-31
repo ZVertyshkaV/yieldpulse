@@ -557,6 +557,7 @@ const Root: React.FC = () => {
       setData(EMPTY_PORTFOLIO);
       setDemo(false);
       tokenRef.current = '';
+      setToken('');
       setNeedsLoad(true);
       setFromCache(false);
       setOffline(false);
@@ -660,6 +661,8 @@ const Root: React.FC = () => {
         requestId.current++;
         setData(EMPTY_PORTFOLIO);
         setDemo(false);
+        tokenRef.current = '';
+        setToken('');
         setNeedsLoad(true);
         setFromCache(false);
         setOffline(false);
