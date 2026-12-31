@@ -556,6 +556,7 @@ const Root: React.FC = () => {
       setProfileOpen(false);
       setData(EMPTY_PORTFOLIO);
       setDemo(false);
+      tokenRef.current = '';
       setNeedsLoad(true);
       setFromCache(false);
       setOffline(false);
@@ -578,6 +579,7 @@ const Root: React.FC = () => {
       setActiveProfileId(id);
 
       if (tok) {
+        tokenRef.current = tok;
         setToken(tok);
         try {
           await saveToken(tok);
@@ -587,6 +589,7 @@ const Root: React.FC = () => {
         }
         if (switchId === profileSwitchRef.current) await load(tok, { force: true });
       } else {
+        tokenRef.current = '';
         setToken('');
         try {
           await removeToken();
@@ -703,6 +706,7 @@ const Root: React.FC = () => {
       const tok = await loadProfileToken(first.id);
       if (switchId !== profileSwitchRef.current) return;
       if (tok) {
+        tokenRef.current = tok;
         setToken(tok);
         try {
           await saveToken(tok);
@@ -712,6 +716,7 @@ const Root: React.FC = () => {
         }
         await load(tok, { force: true });
       } else {
+        tokenRef.current = '';
         setToken('');
         try {
           await removeToken();
@@ -856,7 +861,9 @@ const Root: React.FC = () => {
   // Уход в фон: портфель скрывается замком, чтобы в списке недавних
   // приложений не висели суммы и бумаги. При возврате просим код заново.
   useEffect(() => {
-    if (!prefs.onboarded || !prefs.lockEnabled || !tokenRef.current) return;
+    // Demo mode intentionally keeps the saved token but displays only mock data;
+    // do not unexpectedly replace the demo screen with the real account on unlock.
+    if (!prefs.onboarded || !prefs.lockEnabled || demo || !tokenRef.current) return;
     const sub = AppState.addEventListener('change', (st) => {
       if (st === 'background' && !locked) {
         lockSession();
@@ -864,7 +871,7 @@ const Root: React.FC = () => {
       }
     });
     return () => sub.remove();
-  }, [prefs.onboarded, prefs.lockEnabled, locked]);
+  }, [prefs.onboarded, prefs.lockEnabled, locked, demo]);
 
   // --- Онбординг: проверка токена и финиш ---
   const onCheckTokenForOnboarding = useCallback(async (value: string): Promise<boolean> => {
