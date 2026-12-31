@@ -3,7 +3,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { LiquidGlass } from '../components/glass/LiquidGlass';
 
 import type { DividendForecast, IncomeSummary, UpcomingDividend } from '../api/client';
 import type { Portfolio, Position, Prefs, Slice } from '../types';
