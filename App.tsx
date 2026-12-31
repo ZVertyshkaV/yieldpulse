@@ -628,39 +628,55 @@ const Root: React.FC = () => {
       setUpcoming(null);
       setForecast(null);
       lastFetch.current = null;
-      await removeSnapshot();
 
-      const selectedProfile = profiles.find((profile) => profile.id === id);
-      const tok = await loadProfileToken(id);
-      if (switchId !== profileSwitchRef.current) return;
-      await saveActiveId(id);
-      if (switchId !== profileSwitchRef.current) return;
-      setActiveProfileId(id);
+      try {
+        await removeSnapshot();
+        const selectedProfile = profiles.find((profile) => profile.id === id);
+        const tok = await loadProfileToken(id);
+        if (switchId !== profileSwitchRef.current) return;
+        await saveActiveId(id);
+        if (switchId !== profileSwitchRef.current) return;
+        setActiveProfileId(id);
 
-      if (tok) {
-        tokenRef.current = tok;
-        setToken(tok);
-        try {
-          await saveToken(tok);
-        } catch {
-          setError('Не удалось сохранить токен выбранного портфеля в защищённом хранилище.');
-          return;
+        if (tok) {
+          tokenRef.current = tok;
+          setToken(tok);
+          let mirrorFailed = false;
+          try {
+            await saveToken(tok);
+          } catch {
+            // Profile token is authoritative; keep this profile usable even when the legacy mirror fails.
+            mirrorFailed = true;
+          }
+          if (switchId === profileSwitchRef.current) {
+            await load(tok, { force: true, accountId: selectedProfile?.accountId || undefined });
+            if (mirrorFailed) {
+              setError((current) => current ? current + ' Не удалось обновить резервную копию токена.' : 'Не удалось обновить резервную копию токена.');
+            }
+          }
+        } else {
+          tokenRef.current = '';
+          setToken('');
+          let globalRemoved = true;
+          try {
+            await removeToken();
+          } catch {
+            globalRemoved = false;
+          }
+          if (switchId !== profileSwitchRef.current) return;
+          setDemo(true);
+          setNeedsLoad(false);
+          setData(getMockPortfolio());
+          if (!globalRemoved) setError('Не удалось очистить резервную копию старого токена из SecureStore.');
         }
-        if (switchId === profileSwitchRef.current) {
-          await load(tok, { force: true, accountId: selectedProfile?.accountId || undefined });
-        }
-      } else {
+      } catch (e) {
+        if (switchId !== profileSwitchRef.current) return;
         tokenRef.current = '';
         setToken('');
-        try {
-          await removeToken();
-        } catch {
-          setError('Не удалось очистить предыдущий токен из защищённого хранилища.');
-        }
-        if (switchId !== profileSwitchRef.current) return;
         setDemo(true);
         setNeedsLoad(false);
         setData(getMockPortfolio());
+        setError('Не удалось переключить портфель: ' + describeError(e));
       }
     },
     [activeProfileId, profiles, load],
@@ -672,9 +688,18 @@ const Root: React.FC = () => {
     requestId.current++;
     const id = `p${Date.now().toString(36)}`;
     const next = [...profiles, { id, name: `Портфель ${profiles.length + 1}`, accountId: '' }];
+    try {
+      await saveProfiles(next);
+      await saveActiveId(id);
+    } catch (e) {
+      // Do not display a profile that was not durably created.
+      await saveProfiles(profiles).catch(() => undefined);
+      await saveActiveId(activeProfileId || '').catch(() => undefined);
+      setError('Не удалось создать портфель: ' + describeError(e));
+      return;
+    }
+
     setProfiles(next);
-    await saveProfiles(next);
-    await saveActiveId(id);
     setActiveProfileId(id);
     setProfileOpen(false);
     setToken('');
@@ -701,14 +726,18 @@ const Root: React.FC = () => {
     setNeedsLoad(false);
     setDemo(true);
     setData(getMockPortfolio());
-  }, [profiles]);
+  }, [profiles, activeProfileId]);
 
   const renameProfile = useCallback(
     async (id: string, name: string) => {
       const trimmed = name.trim() || 'Портфель';
       const next = profiles.map((p) => (p.id === id ? { ...p, name: trimmed } : p));
-      setProfiles(next);
-      await saveProfiles(next);
+      try {
+        await saveProfiles(next);
+        setProfiles(next);
+      } catch (e) {
+        setError('Не удалось переименовать портфель: ' + describeError(e));
+      }
     },
     [profiles],
   );
@@ -717,79 +746,100 @@ const Root: React.FC = () => {
     async (id: string) => {
       const wasActive = id === activeProfileId;
       const switchId = wasActive ? ++profileSwitchRef.current : profileSwitchRef.current;
-      if (wasActive) {
-        requestId.current++;
-        setData(EMPTY_PORTFOLIO);
-        setDemo(false);
-        tokenRef.current = '';
-        setToken('');
-        setNeedsLoad(true);
-        setFromCache(false);
-        setOffline(false);
-        setUpdatedAt(null);
-        setAccountName('');
-        setError(null);
-        setHistory(null);
-        setHistoryLoading(false);
-        setIncome(null);
-        setIncomeLoading(false);
-        setUpcoming(null);
-        setForecast(null);
-        lastFetch.current = null;
-        await removeSnapshot();
-      }
-
       const next = profiles.filter((p) => p.id !== id);
-      setProfiles(next);
-      await saveProfiles(next);
-      await removeProfileToken(id);
 
+      // Persist the list before changing the visible portfolio. A storage error
+      // must not leave the UI showing a deleted profile that still exists on disk.
+      try {
+        await saveProfiles(next);
+      } catch (e) {
+        setError('Не удалось удалить портфель: ' + describeError(e));
+        return;
+      }
+      setProfiles(next);
+      const tokenRemoved = await removeProfileToken(id);
+      if (!tokenRemoved) {
+        setError('Портфель удалён из списка, но его токен не удалось удалить из SecureStore.');
+      }
       if (!wasActive) return;
+
+      requestId.current++;
+      setData(EMPTY_PORTFOLIO);
+      setDemo(false);
+      tokenRef.current = '';
+      setToken('');
+      setNeedsLoad(true);
+      setFromCache(false);
+      setOffline(false);
+      setUpdatedAt(null);
+      setAccountName('');
+      setHistory(null);
+      setHistoryLoading(false);
+      setIncome(null);
+      setIncomeLoading(false);
+      setUpcoming(null);
+      setForecast(null);
+      lastFetch.current = null;
+      await removeSnapshot();
+
       const first = next[0];
+      try {
+        await saveActiveId(first?.id || '');
+      } catch {
+        // With an empty/deleted active ID, startup will still select the first remaining profile.
+        setError('Не удалось записать активный портфель; при следующем запуске будет выбран первый из списка.');
+      }
+      if (switchId !== profileSwitchRef.current) return;
+      setActiveProfileId(first?.id || '');
+
       if (!first) {
-        await saveActiveId('');
-        if (switchId !== profileSwitchRef.current) return;
-        setActiveProfileId('');
-        setToken('');
-        tokenRef.current = '';
+        let globalRemoved = true;
         try {
           await removeToken();
         } catch {
-          setError('Не удалось очистить токен удалённого портфеля.');
+          globalRemoved = false;
         }
+        tokenRef.current = '';
+        setToken('');
         setDemo(true);
         setNeedsLoad(false);
         setData(getMockPortfolio());
+        if (!globalRemoved) {
+          setError('Портфель удалён, но резервный токен не удалось удалить из SecureStore.');
+        }
         return;
       }
 
-      await saveActiveId(first.id);
-      if (switchId !== profileSwitchRef.current) return;
-      setActiveProfileId(first.id);
       const tok = await loadProfileToken(first.id);
       if (switchId !== profileSwitchRef.current) return;
       if (tok) {
         tokenRef.current = tok;
         setToken(tok);
+        setDemo(false);
+        let mirrorFailed = false;
         try {
           await saveToken(tok);
         } catch {
-          setError('Не удалось сохранить токен выбранного портфеля.');
-          return;
+          mirrorFailed = true;
         }
         await load(tok, { force: true, accountId: first.accountId || undefined });
+        if (mirrorFailed) {
+          setError((current) => current ? current + ' Не удалось обновить резервную копию токена.' : 'Не удалось обновить резервную копию токена.');
+        }
       } else {
         tokenRef.current = '';
         setToken('');
+        let globalRemoved = true;
         try {
           await removeToken();
         } catch {
-          setError('Не удалось очистить токен удалённого портфеля.');
+          globalRemoved = false;
         }
         if (switchId !== profileSwitchRef.current) return;
         setDemo(true);
         setNeedsLoad(false);
         setData(getMockPortfolio());
+        if (!globalRemoved) setError('Не удалось очистить резервную копию токена удалённого портфеля.');
       }
     },
     [profiles, activeProfileId, load],
