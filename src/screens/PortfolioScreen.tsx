@@ -9,7 +9,7 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
-import { MotionPressable } from '../components/Motion';
+import { MotionPressable, ScreenTransition } from '../components/Motion';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LiquidGlass } from '../components/glass/LiquidGlass';
 
@@ -247,16 +247,18 @@ export const PortfolioScreen: React.FC<Props> = ({
 
   if (selected && selectedLive) {
     return (
-      <PositionDetail
-        token={token}
-        accountId={data.accountId}
-        position={selectedLive}
-        demo={demo}
-        currency={data.currency}
-        hidden={prefs.hideBalances}
-        taxRate={prefs.taxRate}
-        onBack={() => setSelected(null)}
-      />
+      <ScreenTransition key={`${selectedLive.figi}-${selectedLive.currency}`}>
+        <PositionDetail
+          token={token}
+          accountId={data.accountId}
+          position={selectedLive}
+          demo={demo}
+          currency={data.currency}
+          hidden={prefs.hideBalances}
+          taxRate={prefs.taxRate}
+          onBack={() => setSelected(null)}
+        />
+      </ScreenTransition>
     );
   }
 
