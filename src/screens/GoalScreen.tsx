@@ -1,15 +1,17 @@
 
 // "Goal" screen: how much passive income (net, RUB per year) the portfolio brings and when
 // it reaches the wanted amount. Large controls, clear blocks and honest captions.
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Animated,
+  Easing,
   ScrollView,
   Text,
   TextInput,
   useWindowDimensions,
   View,
 } from 'react-native';
-import { MotionPressable } from '../components/Motion';
+import { MotionPressable, useReducedMotion } from '../components/Motion';
 import Svg, { Circle, Defs, LinearGradient, Line, Path, Rect, Stop, Text as SvgText } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LiquidGlass } from '../components/glass/LiquidGlass';
@@ -80,29 +82,53 @@ const years = (n: number) => `${n} ${plural(n, ['год', 'года', 'лет'])
 const YEAR_STEPS = [1, 2, 3, 5, 7, 10, 15, 20];
 
 // ---------- Progress ring ----------
+const AnimatedCircle = Animated.createAnimatedComponent(Circle);
+
 const ProgressRing: React.FC<{ progress: number; size: number }> = ({ progress, size }) => {
   const stroke = 12;
   const r = (size - stroke) / 2;
   const circ = 2 * Math.PI * r;
   const clamped = Math.max(0, Math.min(1, Number.isFinite(progress) ? progress : 0));
   const percent = Math.floor(clamped * 100);
+  const reduceMotion = useReducedMotion();
+  const animatedProgress = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    if (reduceMotion) {
+      animatedProgress.setValue(clamped);
+      return;
+    }
+    const animation = Animated.timing(animatedProgress, {
+      toValue: clamped,
+      duration: 650,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: false,
+    });
+    animation.start();
+    return () => animation.stop();
+  }, [animatedProgress, clamped, reduceMotion]);
+
+  const strokeOffset = animatedProgress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [circ, 0],
+  });
+
   return (
     <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
       <Svg width={size} height={size}>
         <Circle cx={size / 2} cy={size / 2} r={r} stroke={C.line} strokeWidth={stroke} fill="none" />
-        {clamped > 0 && (
-          <Circle
-            cx={size / 2}
-            cy={size / 2}
-            r={r}
-            stroke={clamped >= 1 ? C.green : C.accent}
-            strokeWidth={stroke}
-            fill="none"
-            strokeLinecap="round"
-            strokeDasharray={`${circ * clamped} ${circ}`}
-            transform={`rotate(-90 ${size / 2} ${size / 2})`}
-          />
-        )}
+        <AnimatedCircle
+          cx={size / 2}
+          cy={size / 2}
+          r={r}
+          stroke={clamped >= 1 ? C.green : C.accent}
+          strokeWidth={stroke}
+          fill="none"
+          strokeLinecap="round"
+          strokeDasharray={`${circ} ${circ}`}
+          strokeDashoffset={strokeOffset}
+          transform={`rotate(-90 ${size / 2} ${size / 2})`}
+        />
       </Svg>
       <View style={{ position: 'absolute', alignItems: 'center' }}>
         <Text style={{ color: C.text, fontSize: 26, fontWeight: '600' }}>{percent}%</Text>
@@ -730,7 +756,7 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
         </Text>
       </View>
       <Text style={s.footer}>{DISCLAIMER_SHORT}</Text>
-      <Text style={s.footer}>Налог {Math.round(prefs.taxRate * 100)}% уже учтён в ежегодном доходе.</Text>
+      <Text style={s.footer}>Налог {Math.round(prefs.taxRate)}% уже учтён в ежегодном доходе.</Text>
     </ScrollView>
   );
 };
