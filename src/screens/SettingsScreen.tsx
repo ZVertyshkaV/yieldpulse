@@ -388,7 +388,18 @@ export const SettingsScreen: React.FC<Props> = ({
     setDlg({
       title: 'Сбросить настройки?',
       message: 'Все настройки вернутся к значениям по умолчанию. Токен не удаляется.',
-      buttons: [{ text: 'Отмена' }, { text: 'Сбросить', destructive: true, onPress: onResetPrefs }],
+      buttons: [
+        { text: 'Отмена' },
+        {
+          text: 'Сбросить',
+          destructive: true,
+          onPress: () => {
+            setCustomHide(false);
+            setHideDraft('');
+            onResetPrefs();
+          },
+        },
+      ],
     });
 
 
@@ -403,7 +414,7 @@ ${DONATE_CARD}
 Донат ни на что не влияет — приложение и так полностью бесплатно.`,
       buttons: [
         { text: 'Закрыть' },
-        { text: 'Скопировать', onPress: () => void Share.share({ message: DONATE_CARD }) },
+        { text: 'Поделиться', onPress: () => void Share.share({ message: DONATE_CARD }) },
       ],
     });
 
