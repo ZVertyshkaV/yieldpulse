@@ -1,5 +1,9 @@
 name: Release APK
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 on:
   push:
     tags: ['v*']
@@ -36,6 +40,7 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+          cache: gradle
 
       - name: Install dependencies
         run: npm install --legacy-peer-deps --no-audit --no-fund
