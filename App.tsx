@@ -877,6 +877,8 @@ const Root: React.FC = () => {
             prefs={prefs}
             onPrefs={updatePrefs}
             rates={rates}
+            viewCurrency={viewCurrency}
+            onViewCurrency={setViewCurrency}
             onOpenPosition={(p) => {
               // Тап по бумаге в кольце аналитики: переключаем вкладку и открываем её карточку
               setPendingPosition(p);
