@@ -1117,6 +1117,29 @@ const Root: React.FC = () => {
     });
   }, []);
 
+  // Users who already enabled PIN in an older build can now turn it off from Settings.
+  // The token itself stays in Android SecureStore; only the additional PIN vault is removed.
+  const onDisablePin = useCallback(async () => {
+    await wipeVault();
+    updatePrefs({ lockEnabled: false, biometricEnabled: false });
+    setError(null);
+  }, [updatePrefs]);
+
+  // PIN protection can also be added later without reconnecting the broker account.
+  const onEnablePin = useCallback(async (pin: string) => {
+    const currentToken = tokenRef.current || token;
+    if (!currentToken) throw new Error('Сначала подключите брокерский портфель.');
+    if (!/^\\d{6}$/.test(pin)) throw new Error('Код доступа должен содержать 6 цифр.');
+    try {
+      await sealToken(currentToken, pin);
+      updatePrefs({ lockEnabled: true, biometricEnabled: false });
+      setError(null);
+    } catch (e) {
+      await wipeVault().catch(() => undefined);
+      throw e;
+    }
+  }, [token, updatePrefs]);
+
   // Portfolio export: CSV through the system share sheet, everything stays on the device
   const onExportCsv = useCallback(async () => {
     try {
@@ -1359,6 +1382,8 @@ const Root: React.FC = () => {
             onClearCache={onClearCache}
             onResetPrefs={resetPrefs}
             onExportCsv={onExportCsv}
+            onEnablePin={onEnablePin}
+            onDisablePin={onDisablePin}
           />
         )}
         </ScreenTransition>

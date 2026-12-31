@@ -56,6 +56,8 @@ type Props = {
   onClearCache: () => Promise<void>;
   onResetPrefs: () => void;
   onExportCsv: () => Promise<void> | void;
+  onEnablePin: (pin: string) => Promise<void>;
+  onDisablePin: () => Promise<void>;
 };
 
 const Chips = <T extends string | number>({
@@ -234,6 +236,8 @@ export const SettingsScreen: React.FC<Props> = ({
   onClearCache,
   onResetPrefs,
   onExportCsv,
+  onEnablePin,
+  onDisablePin,
 }) => {
   const insets = useSafeAreaInsets();
   const [draft, setDraft] = useState(token);
@@ -241,6 +245,11 @@ export const SettingsScreen: React.FC<Props> = ({
   const [checking, setChecking] = useState(false);
   const [dlg, setDlg] = useState<DialogState>(null);
   const [legal, setLegal] = useState<'privacy' | 'terms' | null>(null);
+  const [pinSetupOpen, setPinSetupOpen] = useState(false);
+  const [pinDraft, setPinDraft] = useState('');
+  const [pinRepeat, setPinRepeat] = useState('');
+  const [securityBusy, setSecurityBusy] = useState(false);
+  const [securityError, setSecurityError] = useState('');
 
   const openExternal = useCallback((url: string, title = 'Не удалось открыть ссылку') => {
     void Linking.openURL(url).catch((error: unknown) => {
@@ -771,6 +780,105 @@ ${DONATE_CARD}
         <MotionPressable style={[s.btn, s.btnGhost]} onPress={onRuStorePress}>
           <Text style={s.btnGhostText}>Открыть в RuStore</Text>
         </MotionPressable>
+      </View>
+
+      <Text style={s.sectionTitle}>Безопасность</Text>
+      <View style={s.card}>
+        {prefs.lockEnabled ? (
+          <>
+            <Text style={s.inputLabel}>Код доступа включён</Text>
+            <Text style={s.hint}>При запуске приложение просит шестизначный PIN. Токен отдельно хранится в защищённом хранилище Android.</Text>
+            <MotionPressable
+              style={[s.btn, s.btnGhost]}
+              onPress={() => setDlg({
+                title: 'Отключить код доступа?',
+                message: 'Вы уже вошли в приложение. Дополнительная PIN-блокировка будет удалена; токен и брокерский счёт останутся сохранены.',
+                buttons: [
+                  { text: 'Оставить код' },
+                  {
+                    text: 'Отключить',
+                    destructive: true,
+                    onPress: () => {
+                      void onDisablePin().then(() => {
+                        setDlg({ title: 'Код доступа отключён', message: 'При следующем запуске приложение откроется без PIN.', buttons: [{ text: 'Понятно' }] });
+                      }).catch((error: unknown) => {
+                        setDlg({ title: 'Не удалось отключить код', message: error instanceof Error ? error.message : 'Повторите попытку.', buttons: [{ text: 'Закрыть' }] });
+                      });
+                    },
+                  },
+                ],
+              })}
+              accessibilityRole="button"
+            >
+              <Text style={[s.btnGhostText, { color: C.red }]}>Отключить код доступа</Text>
+            </MotionPressable>
+          </>
+        ) : (
+          <>
+            <Text style={s.inputLabel}>Код доступа не используется</Text>
+            <Text style={s.hint}>PIN необязателен. Можно пользоваться приложением без дополнительной блокировки. При подключённом портфеле его можно добавить здесь в любой момент.</Text>
+            {!demo && Boolean(token) && (
+              <>
+                {!pinSetupOpen ? (
+                  <MotionPressable style={[s.btn, s.btnGhost]} onPress={() => { setPinSetupOpen(true); setSecurityError(''); }} accessibilityRole="button">
+                    <Text style={s.btnGhostText}>Установить код доступа</Text>
+                  </MotionPressable>
+                ) : (
+                  <>
+                    <Text style={[s.inputLabel, { marginTop: 10 }]}>Новый PIN · 6 цифр</Text>
+                    <TextInput
+                      value={pinDraft}
+                      onChangeText={(value) => { setPinDraft(value.replace(/\\D/g, '').slice(0, 6)); setSecurityError(''); }}
+                      keyboardType="number-pad"
+                      secureTextEntry
+                      maxLength={6}
+                      placeholder="••••••"
+                      placeholderTextColor={C.dim}
+                      style={[s.input, { marginTop: 8, letterSpacing: 8, textAlign: 'center' }]}
+                      accessibilityLabel="Новый PIN"
+                    />
+                    <Text style={[s.inputLabel, { marginTop: 10 }]}>Повторите PIN</Text>
+                    <TextInput
+                      value={pinRepeat}
+                      onChangeText={(value) => { setPinRepeat(value.replace(/\\D/g, '').slice(0, 6)); setSecurityError(''); }}
+                      keyboardType="number-pad"
+                      secureTextEntry
+                      maxLength={6}
+                      placeholder="••••••"
+                      placeholderTextColor={C.dim}
+                      style={[s.input, { marginTop: 8, letterSpacing: 8, textAlign: 'center' }]}
+                      accessibilityLabel="Повтор PIN"
+                    />
+                    {securityError !== '' && <Text accessibilityRole="alert" style={s.description}>{securityError}</Text>}
+                    <MotionPressable
+                      style={[s.btn, s.btnPrimary, (securityBusy || pinDraft.length !== 6 || pinRepeat.length !== 6 || pinDraft !== pinRepeat) && s.btnDisabled]}
+                      disabled={securityBusy || pinDraft.length !== 6 || pinRepeat.length !== 6 || pinDraft !== pinRepeat}
+                      onPress={() => {
+                        if (securityBusy) return;
+                        setSecurityBusy(true);
+                        setSecurityError('');
+                        void onEnablePin(pinDraft).then(() => {
+                          setPinDraft('');
+                          setPinRepeat('');
+                          setPinSetupOpen(false);
+                          setDlg({ title: 'Код доступа включён', message: 'При следующем запуске потребуется PIN.', buttons: [{ text: 'Понятно' }] });
+                        }).catch((error: unknown) => {
+                          setSecurityError(error instanceof Error ? error.message : 'Не удалось включить PIN.');
+                        }).finally(() => setSecurityBusy(false));
+                      }}
+                      accessibilityRole="button"
+                    >
+                      {securityBusy ? <ActivityIndicator color={C.onAccent} /> : <Text style={s.btnPrimaryText}>Сохранить PIN</Text>}
+                    </MotionPressable>
+                    <MotionPressable style={[s.btn, s.btnGhost]} onPress={() => { setPinSetupOpen(false); setPinDraft(''); setPinRepeat(''); setSecurityError(''); }}>
+                      <Text style={s.btnGhostText}>Отмена</Text>
+                    </MotionPressable>
+                  </>
+                )}
+              </>
+            )}
+          </>
+        )}
       </View>
 
       {/* Помощь: инструкция по токену, ссылка на брокера и донат */}
