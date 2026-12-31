@@ -4,11 +4,11 @@ import React, { useId, useMemo, useRef, useState } from 'react';
 import {
   GestureResponderEvent,
   PanResponder,
-  Pressable,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import { MotionPressable } from './Motion';
 import Svg, { Circle, Defs, G, LinearGradient, Line, Path, Rect, Stop, Text as SvgText } from 'react-native-svg';
 
 import type { HistoryPoint, Slice } from '../types';
@@ -504,9 +504,9 @@ export const HistoryChart: React.FC<{
           {hint}
         </Text>
         {range && (
-          <Pressable onPress={() => setRange(null)} hitSlop={10} accessibilityRole="button">
+          <MotionPressable onPress={() => setRange(null)} hitSlop={10} accessibilityRole="button">
             <Text style={{ color: C.accent, fontSize: 12, fontWeight: '600' }}>сбросить</Text>
-          </Pressable>
+          </MotionPressable>
         )}
       </View>
       <View {...pan.panHandlers} style={{ width, height }}>
