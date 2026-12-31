@@ -1129,7 +1129,7 @@ const Root: React.FC = () => {
   const onEnablePin = useCallback(async (pin: string) => {
     const currentToken = tokenRef.current || token;
     if (!currentToken) throw new Error('Сначала подключите брокерский портфель.');
-    if (!/^\\d{6}$/.test(pin)) throw new Error('Код доступа должен содержать 6 цифр.');
+    if (!/^\d{6}$/.test(pin)) throw new Error('Код доступа должен содержать 6 цифр.');
     try {
       await sealToken(currentToken, pin);
       updatePrefs({ lockEnabled: true, biometricEnabled: false });

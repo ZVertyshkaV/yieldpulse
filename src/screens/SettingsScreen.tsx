@@ -828,7 +828,7 @@ ${DONATE_CARD}
                     <Text style={[s.inputLabel, { marginTop: 10 }]}>Новый PIN · 6 цифр</Text>
                     <TextInput
                       value={pinDraft}
-                      onChangeText={(value) => { setPinDraft(value.replace(/\\D/g, '').slice(0, 6)); setSecurityError(''); }}
+                      onChangeText={(value) => { setPinDraft(value.replace(/\D/g, '').slice(0, 6)); setSecurityError(''); }}
                       keyboardType="number-pad"
                       secureTextEntry
                       maxLength={6}
@@ -840,7 +840,7 @@ ${DONATE_CARD}
                     <Text style={[s.inputLabel, { marginTop: 10 }]}>Повторите PIN</Text>
                     <TextInput
                       value={pinRepeat}
-                      onChangeText={(value) => { setPinRepeat(value.replace(/\\D/g, '').slice(0, 6)); setSecurityError(''); }}
+                      onChangeText={(value) => { setPinRepeat(value.replace(/\D/g, '').slice(0, 6)); setSecurityError(''); }}
                       keyboardType="number-pad"
                       secureTextEntry
                       maxLength={6}
