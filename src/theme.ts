@@ -52,15 +52,19 @@ export const buildPalette = (dark: boolean, accent: string, glass = false): Pale
   const bg = dark ? '#080D18' : '#F4F7FC';
   return {
     bg: glass ? '#090D18' : bg,
+    // Больше прозрачности и мягче границы: фон/обои заметно просвечивают
+    // сквозь карточки, создавая эффект жидкого стекла без потери читаемости.
     card: glass
-      ? 'rgba(20,29,49,0.62)'
+      ? 'rgba(20,29,49,0.38)'
       : dark ? '#111B2D' : '#FFFFFF',
     card2: glass
-      ? 'rgba(34,45,69,0.44)'
+      ? 'rgba(34,45,69,0.24)'
       : dark ? '#1A2940' : '#EDF2FA',
-    chartBg: dark ? '#0D1627' : '#F0F4FA',
+    chartBg: glass
+      ? 'rgba(13,22,39,0.34)'
+      : dark ? '#0D1627' : '#F0F4FA',
     line: glass
-      ? 'rgba(164,184,220,0.20)'
+      ? 'rgba(190,205,235,0.25)'
       : dark ? 'rgba(164,184,220,0.14)' : 'rgba(38,57,88,0.12)',
     text,
     dim: dark ? '#A8B6CC' : '#65738B',
