@@ -13,6 +13,9 @@ type MotionPressableProps = Omit<ComponentProps<typeof Pressable>, 'style'> & {
 };
 
 const ReducedMotionContext = createContext(false);
+
+export const useReducedMotion = (): boolean => useContext(ReducedMotionContext);
+
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
 /** Read the OS accessibility preference once for the whole application. */
