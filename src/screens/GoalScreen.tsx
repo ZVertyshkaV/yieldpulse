@@ -5,6 +5,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import Svg, { Circle, Defs, LinearGradient, Line, Path, Rect, Stop, Text as SvgText } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { LinearGradient } from 'expo-linear-gradient';
 
 import type { IncomeSummary } from '../api/client';
 import { buildGoalPlan, type GoalPlan, type PlannedIncome } from '../api/goal';
@@ -482,7 +483,7 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
       {/* Main block: goal and progress */}
       {/* Карточка цели — плотная тёмная плашка, без матовой дымки:
           на ней много мелкого серого текста, размытие его съедало. */}
-      <View style={[s.card, { paddingVertical: 24, alignItems: 'center' }]}>
+      <LinearGradient colors={[C.card2, C.card, C.card]} locations={[0, 0.55, 1]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[s.card, { paddingVertical: 24, alignItems: 'center' }]}>
         <ProgressRing progress={plan.progress} size={168} />
         <Text style={[s.statLabel, { marginTop: 16 }]}>Пассивный доход сейчас, нетто</Text>
         <Text style={[s.bigValue, { fontSize: 28 }]} numberOfLines={1} adjustsFontSizeToFit>
@@ -515,7 +516,7 @@ export const GoalScreen: React.FC<Props> = ({ data, income, incomeLoading = fals
             Не учтено выплат в валюте без курса: {skipped}. Доход может быть занижен.
           </Text>
         )}
-      </View>
+      </LinearGradient>
 
       {/* Parameters */}
       <Text style={s.sectionTitle}>Параметры цели</Text>
