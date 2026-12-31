@@ -389,22 +389,17 @@ const Root: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [demo, token, data.accountId, positionsKey, historyBucket, period, historyRetry]);
 
-  // Доход за год и календарь дивидендов по акциям.
-  // Зависим от состава портфеля, а не от всего объекта data: иначе каждое автообновление (раз в минуту) дёргало бы API заново.
+  // Фактический доход зависит от счёта, а не от количества позиций или календарного дня.
+  // Не запрашиваем историю операций снова при каждом изменении состава портфеля.
   useEffect(() => {
     if (demo || !token || !data.accountId || data.accountId === 'DEMO') {
       setIncome(null);
-      setUpcoming(null);
-      setForecast(null);
       setIncomeLoading(false);
       return;
     }
     let cancelled = false;
-    // Старые выплаты/календарь не должны висеть на новом портфеле
     setIncome(null);
     setIncomeLoading(true);
-    setUpcoming(null);
-    setForecast(null);
     fetchIncome(token, data.accountId)
       .then((r) => {
         if (!cancelled) setIncome(r);
@@ -415,6 +410,22 @@ const Root: React.FC = () => {
       .finally(() => {
         if (!cancelled) setIncomeLoading(false);
       });
+    return () => {
+      cancelled = true;
+    };
+  }, [demo, token, data.accountId]);
+
+  // Календарь зависит от бумаг и налоговой ставки. Обновляется также раз в новый UTC-день,
+  // чтобы прошедшие выплаты не оставались в «ближайших» и в прогнозе цели.
+  useEffect(() => {
+    if (demo || !token || !data.accountId || data.accountId === 'DEMO') {
+      setUpcoming(null);
+      setForecast(null);
+      return;
+    }
+    let cancelled = false;
+    setUpcoming(null);
+    setForecast(null);
     fetchUpcomingDividends(token, data.positions, prefs.taxRate)
       .catch(() => [] as UpcomingDividend[])
       .then((r) => {
