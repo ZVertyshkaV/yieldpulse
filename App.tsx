@@ -924,10 +924,12 @@ const Root: React.FC = () => {
 
   const onOnboardingDone = useCallback(
     async (r: OnboardingResult) => {
+      let onboardingAccountId: string | undefined;
       // Код шифрует токен: без него данные на диске бесполезны
       if (r.token) {
         const check = await checkToken(r.token);
         if (!check.account) throw new ApiError('Не найден активный брокерский счёт');
+        onboardingAccountId = check.account.id;
         const profileId = activeProfileId || 'main';
         const list = profiles.some((p) => p.id === profileId)
           ? profiles.map((p) => (p.id === profileId ? { ...p, name: p.name || 'Основной', accountId: check.account!.id } : p))
@@ -963,8 +965,7 @@ const Root: React.FC = () => {
       setError(null);
       try {
         if (r.token) {
-          const selectedAccountId = profiles.find((profile) => profile.id === (activeProfileId || 'main'))?.accountId;
-          await load(r.token, { force: true, accountId: selectedAccountId || undefined });
+          await load(r.token, { force: true, accountId: onboardingAccountId });
         }
       } finally {
         setLoading(false);
