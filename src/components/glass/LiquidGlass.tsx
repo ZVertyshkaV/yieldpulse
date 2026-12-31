@@ -72,7 +72,7 @@ export const LiquidGlass: React.FC<LiquidGlassProps> = ({
   borderWidth = 1,
   blurAmount = 34,
   blurTint = 'default',
-  chromatic = 0.28,
+  chromatic = 0.12,
   enableNative = true,
   pointerEvents,
 }) => {
