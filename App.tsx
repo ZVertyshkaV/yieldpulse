@@ -42,6 +42,7 @@ import { buildPortfolioCsv } from './src/utils/csv';
 import { ACCENTS, C } from './src/theme';
 import { applyTheme, s } from './src/styles';
 import { GlassBackdrop, GlassProvider } from './src/components/glass/GlassContext';
+import { LiquidGlass } from './src/components/glass/LiquidGlass';
 import { Wallpaper } from './src/components/Wallpaper';
 import { cancelPayoutNotifications, schedulePayoutNotifications } from './src/native/notifications';
 import { Icon, type IconName } from './src/components/Icon';
@@ -908,7 +909,13 @@ const Root: React.FC = () => {
         )}
       </View>
 
-      <SafeAreaView edges={['bottom']} style={s.tabSafe}>
+      <SafeAreaView edges={['bottom']} style={[s.tabSafe, { backgroundColor: 'transparent', borderTopWidth: 0 }]}>
+        <LiquidGlass
+          intensity={0.3}
+          borderRadius={0}
+          blurAmount={28}
+          style={{ borderRadius: 0, borderWidth: 0, borderTopWidth: 1, borderTopColor: C.line }}
+        >
         <View style={s.tabBar} accessibilityRole="tablist">
           {tabs.map((item) => {
             const active = tab === item.key;
@@ -938,6 +945,7 @@ const Root: React.FC = () => {
             );
           })}
         </View>
+        </LiquidGlass>
       </SafeAreaView>
 
       {/* Список портфелей: открывается по нажатию на название в шапке */}
