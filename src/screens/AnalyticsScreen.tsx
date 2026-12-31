@@ -1,7 +1,13 @@
 
 // Экран «Аналитика»: структура портфеля, отрасли, доход, календарь дивидендов
 import React, { useEffect, useMemo, useState } from 'react';
-import { Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
+import {
+  ScrollView,
+  Text,
+  useWindowDimensions,
+  View,
+} from 'react-native';
+import { MotionPressable } from '../components/Motion';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { DividendForecast, IncomeSummary, UpcomingDividend } from '../api/client';
@@ -276,19 +282,19 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
       <View style={s.statRow}>
         <View style={[s.card, s.statCard]}>
           <Text style={s.statLabel}>Прибыль</Text>
-          <Pressable onPress={cycleCurrency} accessibilityRole="button" accessibilityLabel="Сменить валюту">
+          <MotionPressable onPress={cycleCurrency} accessibilityRole="button" accessibilityLabel="Сменить валюту">
             <Text style={[s.statValue, { color: winnerColor }]} numberOfLines={1} adjustsFontSizeToFit>
               {hidden ? '•••••' : m(data.totalYield, 0)}
             </Text>
-          </Pressable>
+          </MotionPressable>
         </View>
         <View style={[s.card, s.statCard]}>
           <Text style={s.statLabel}>Вложено</Text>
-          <Pressable onPress={cycleCurrency} accessibilityRole="button" accessibilityLabel="Сменить валюту">
+          <MotionPressable onPress={cycleCurrency} accessibilityRole="button" accessibilityLabel="Сменить валюту">
             <Text style={s.statValue} numberOfLines={1} adjustsFontSizeToFit>
               {hidden ? '•••••' : m(investValue, 0)}
             </Text>
-          </Pressable>
+          </MotionPressable>
         </View>
       </View>
       <Text style={{ color: C.dim, fontSize: 11, marginTop: 4 }}>
@@ -297,7 +303,7 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
 
       <View style={s.periodRowEq}>
         {VIEWS.map((x) => (
-          <Pressable
+          <MotionPressable
             key={x.v}
             onPress={() => {
               setView(x.v);
@@ -307,7 +313,7 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
             accessibilityRole="button"
           >
             <Text style={[s.periodText, view === x.v && s.periodTextActive]} numberOfLines={1} adjustsFontSizeToFit>{x.label}</Text>
-          </Pressable>
+          </MotionPressable>
         ))}
       </View>
 
@@ -333,7 +339,7 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
             />
             <View style={{ position: 'absolute', alignItems: 'center', paddingHorizontal: 30 }}>
               {/* Тап в центр: выбран сегмент — открываем его бумагу, иначе снимаем выбор */}
-              <Pressable
+              <MotionPressable
                 onPress={() => {
                   if (picked !== null && view === 'positions' && onOpenPosition) {
                     const p = slicePositions[picked];
@@ -379,13 +385,13 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
                 {sel && view === 'positions' && onOpenPosition && (
                   <Text style={{ color: C.accent, fontSize: 11, marginTop: 4 }}>нажмите ещё раз</Text>
                 )}
-              </Pressable>
+              </MotionPressable>
             </View>
           </View>
 
           <View style={s.legend}>
             {slices.map((sl, i) => (
-              <Pressable
+              <MotionPressable
                 key={`${sl.label}-${i}`}
                 // Выбранная строка подсвечивается фоном, а не только цветом текста
                 style={[s.legendRow, picked === i && { backgroundColor: C.accentSoft, borderRadius: 10 }]}
@@ -406,7 +412,7 @@ export const AnalyticsScreen: React.FC<Props> = ({ data, demo, income, incomeLoa
                 <Text style={[s.legendValue, picked === i && { color: C.text }]}>
                   {hidden ? '•••••' : displayConverted(sl.value, 0)} · {sliceTotal > 0 ? fmt((sl.value / sliceTotal) * 100, 1) : '0'}%
                 </Text>
-              </Pressable>
+              </MotionPressable>
             ))}
           </View>
         </LiquidGlass>
