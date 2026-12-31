@@ -502,9 +502,9 @@ const Root: React.FC = () => {
         // Портфель = счёт. Сохраняем токен профиля до смены состояния,
         // чтобы при ошибке SecureStore не осталось ложного «сохранено».
         const profileId = activeProfileId || 'main';
-        const list = profiles.length
+        const list = profiles.some((p) => p.id === profileId)
           ? profiles.map((p) => (p.id === profileId ? { ...p, name: p.name || 'Основной' } : p))
-          : [{ id: profileId, name: 'Основной', accountId: '' }];
+          : [...profiles, { id: profileId, name: 'Основной', accountId: '' }];
         await saveProfiles(list);
         await saveActiveId(profileId);
         await saveProfileToken(profileId, clean);
@@ -884,9 +884,9 @@ const Root: React.FC = () => {
       // Код шифрует токен: без него данные на диске бесполезны
       if (r.token) {
         const profileId = activeProfileId || 'main';
-        const list = profiles.length
+        const list = profiles.some((p) => p.id === profileId)
           ? profiles.map((p) => (p.id === profileId ? { ...p, name: p.name || 'Основной' } : p))
-          : [{ id: profileId, name: 'Основной', accountId: '' }];
+          : [...profiles, { id: profileId, name: 'Основной', accountId: '' }];
         await sealToken(r.token, r.pin);
         await saveProfileToken(profileId, r.token);
         await saveToken(r.token);
