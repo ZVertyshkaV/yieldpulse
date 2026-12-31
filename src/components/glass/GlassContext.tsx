@@ -53,8 +53,8 @@ export const GlassBackdrop: React.FC<{
     {/* Тёплый сдвиг от акцента к фону. Раньше здесь был синий #0A1733 и
         фиолетовое пятно — из-за них стекло уходило в холодный неон. */}
     <LinearGradient
-      colors={[C.bg, withAlpha(accent, 0.16), C.bg]}
-      locations={[0, 0.45, 1]}
+      colors={[C.bg, withAlpha(accent, 0.11), withAlpha('#5AD6A5', 0.045), C.bg]}
+      locations={[0, 0.34, 0.68, 1]}
       start={{ x: 0, y: 0 }}
       end={{ x: 1, y: 1 }}
       style={StyleSheet.absoluteFill}
@@ -64,19 +64,19 @@ export const GlassBackdrop: React.FC<{
     <View
       style={[
         styles.blob,
-        { backgroundColor: withAlpha(accent, 0.22), width: 300, height: 300, top: -90, left: -70 },
+        { backgroundColor: withAlpha(accent, 0.13), width: 230, height: 230, top: -105, left: -95 },
       ]}
     />
     <View
       style={[
         styles.blob,
-        { backgroundColor: withAlpha(accent, 0.10), width: 260, height: 260, bottom: 80, right: -80 },
+        { backgroundColor: withAlpha('#5AD6A5', 0.07), width: 190, height: 190, bottom: 105, right: -95 },
       ]}
     />
     <View
       style={[
         styles.blob,
-        { backgroundColor: withAlpha(accent, 0.07), width: 220, height: 220, top: '42%', left: '28%' },
+        { backgroundColor: withAlpha(accent, 0.035), width: 150, height: 150, top: '44%', left: '31%' },
       ]}
     />
   </BlurTargetView>
