@@ -587,7 +587,13 @@ export const fetchPortfolio = async (
   const byKey = new Map<string, Position>();
   // Most Russian portfolios contain only RUB instruments. Avoid an FX round-trip
   // (three instrument lookups plus market prices) when no position needs it.
-  const needsFx = rawPositions.some((position) => normalizeCurrency(posCurrency(position)) !== 'RUB');
+  const needsFx = rawPositions.some((position, index) => {
+    const currency =
+      normalizeCurrency(posCurrency(position)) ||
+      normalizeCurrency(infos[index]?.currency) ||
+      'RUB';
+    return currency !== 'RUB';
+  });
   const rates = needsFx ? await fetchRubRates(token) : { RUB: 1 };
 
   rawPositions.forEach((p, i) => {
