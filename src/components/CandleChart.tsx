@@ -1,9 +1,9 @@
 // Безопасный SVG-свечной график.
 // Не использует нативный OpenGL-модуль: он мог ронять Android Activity
 // при переключении режима, оставляя чёрный экран.
-import React, { useMemo } from 'react';
-import { Text, View } from 'react-native';
-import Svg, { Line, Rect } from 'react-native-svg';
+import React, { useMemo, useState } from 'react';
+import { PanResponder, Text, View } from 'react-native';
+import Svg, { Circle, Line, Rect } from 'react-native-svg';
 
 import { C } from '../theme';
 import { fmt } from '../utils/format';
@@ -87,9 +87,29 @@ export const CandleChart: React.FC<{
   const count = plot.candles.length;
   const slot = count ? plotWidth / count : plotWidth;
   const bodyWidth = Math.max(2, Math.min(9, slot * 0.62));
+  const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
+  const selected = selectedIndex !== null ? plot.candles[selectedIndex] ?? null : null;
+  const pan = useMemo(() => {
+    const pick = (x: number) => {
+      if (!plot.candles.length) return;
+      const ratio = Math.min(Math.max((x - left) / plotWidth, 0), 1);
+      const index = Math.min(plot.candles.length - 1, Math.max(0, Math.round(ratio * (plot.candles.length - 1))));
+      setSelectedIndex(index);
+      onPick?.(plot.candles[index]);
+    };
+    return PanResponder.create({
+      onStartShouldSetPanResponder: () => false,
+      onMoveShouldSetPanResponder: (_event, gesture) =>
+        Math.abs(gesture.dx) > 7 && Math.abs(gesture.dx) > Math.abs(gesture.dy),
+      onPanResponderGrant: (event) => pick(event.nativeEvent.locationX),
+      onPanResponderMove: (event) => pick(event.nativeEvent.locationX),
+      onPanResponderRelease: () => undefined,
+      onPanResponderTerminate: () => undefined,
+    });
+  }, [plot.candles, plotWidth, onPick]);
 
   return (
-    <View style={{ width: safeWidth, height: safeHeight, backgroundColor: C.chartBg, borderRadius: 12, overflow: 'hidden' }}>
+    <View {...pan.panHandlers} style={{ width: safeWidth, height: safeHeight, backgroundColor: C.chartBg, borderRadius: 12, overflow: 'hidden' }}>
       {count ? (
         <Svg width={safeWidth} height={safeHeight}>
           {[0, 1, 2, 3].map((i) => {
@@ -103,8 +123,10 @@ export const CandleChart: React.FC<{
             const bodyTop = y(Math.max(c.o, c.c));
             const bodyBottom = y(Math.min(c.o, c.c));
             const bodyHeight = Math.max(1.5, bodyBottom - bodyTop);
+            const isSelected = selectedIndex === i;
             return (
               <React.Fragment key={`${c.t}-${i}`}>
+                {isSelected && <Line x1={x} x2={x} y1={top} y2={top + plotHeight} stroke={C.accent} strokeWidth={1} strokeDasharray="3 3" />}
                 <Line x1={x} x2={x} y1={y(c.h)} y2={y(c.l)} stroke={color} strokeWidth={1.4} />
                 <Rect
                   x={x - bodyWidth / 2}
@@ -113,7 +135,10 @@ export const CandleChart: React.FC<{
                   height={bodyHeight}
                   rx={1}
                   fill={color}
+                  stroke={isSelected ? C.text : color}
+                  strokeWidth={isSelected ? 1 : 0}
                 />
+                {isSelected && <Circle cx={x} cy={y(c.c)} r={3} fill={C.text} />}
               </React.Fragment>
             );
           })}
@@ -129,6 +154,14 @@ export const CandleChart: React.FC<{
           numberOfLines={1}
         >
           {hint}
+        </Text>
+      ) : null}
+      {selected ? (
+        <Text
+          style={{ position: 'absolute', bottom: 3, left: 7, right: 7, fontSize: 9, color: C.text, fontWeight: '600' }}
+          numberOfLines={1}
+        >
+          O {priceFmt(selected.o, currency)} · H {priceFmt(selected.h, currency)} · L {priceFmt(selected.l, currency)} · C {priceFmt(selected.c, currency)}
         </Text>
       ) : null}
       {plot.last ? (
