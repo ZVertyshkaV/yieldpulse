@@ -148,7 +148,14 @@ export const CandleChart: React.FC<{
           <Text style={{ color: C.dim, fontSize: 12 }}>Нет корректных данных для свечей</Text>
         </View>
       )}
-      {hint ? (
+      {selected ? (
+        <Text
+          style={{ position: 'absolute', top: 4, left: 6, right: 6, fontSize: 9, color: C.text, fontWeight: '600' }}
+          numberOfLines={1}
+        >
+          {dmy(selected.t)} · O {priceFmt(selected.o, currency)} · H {priceFmt(selected.h, currency)} · L {priceFmt(selected.l, currency)} · C {priceFmt(selected.c, currency)}
+        </Text>
+      ) : hint ? (
         <Text
           style={{ position: 'absolute', top: 4, left: 6, right: plot.last ? 132 : 6, fontSize: 10, color: C.dim }}
           numberOfLines={1}
@@ -156,15 +163,7 @@ export const CandleChart: React.FC<{
           {hint}
         </Text>
       ) : null}
-      {selected ? (
-        <Text
-          style={{ position: 'absolute', bottom: 3, left: 7, right: 7, fontSize: 9, color: C.text, fontWeight: '600' }}
-          numberOfLines={1}
-        >
-          O {priceFmt(selected.o, currency)} · H {priceFmt(selected.h, currency)} · L {priceFmt(selected.l, currency)} · C {priceFmt(selected.c, currency)}
-        </Text>
-      ) : null}
-      {plot.last ? (
+      {plot.last && !selected ? (
         <Text
           style={{ position: 'absolute', top: 4, right: 8, maxWidth: 124, fontSize: 11, color: C.text, fontWeight: '600' }}
           numberOfLines={1}
