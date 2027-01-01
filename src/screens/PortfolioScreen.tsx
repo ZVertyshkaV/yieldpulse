@@ -235,7 +235,7 @@ export const PortfolioScreen: React.FC<Props> = ({
   const hiddenCount = sorted.length - visible.length;
 
   // Линия и область используют дневную историю со сглаживанием.
-  const smooth = useMemo(() => (history ? smoothPoints(history.points, 5) : null), [history]);
+  const smooth = useMemo(() => (history ? smoothPoints(history.points, prefs.chartSmoothing) : null), [history, prefs.chartSmoothing]);
   // Для свечей группируем дневные закрытия в интервалы, чтобы получить осмысленные
   // open/high/low/close, а не 1-точечные «свечи» с одинаковыми OHLC.
   const candleGroupDays = Math.max(1, Math.ceil((history?.points.length ?? 0) / 32));
