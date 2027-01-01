@@ -155,7 +155,7 @@ export const PortfolioScreen: React.FC<Props> = ({
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const chartWidth = Math.max(width - 64, 100);
-  const [chartMode, setChartMode] = useState<'line' | 'candles'>('line');
+  const [chartMode, setChartMode] = useState<'area' | 'line' | 'candles'>('area');
   const [selected, setSelected] = useState<Position | null>(null);
 
   // Переход из аналитики: открываем карточку выбранной бумаги и просим App
@@ -234,8 +234,15 @@ export const PortfolioScreen: React.FC<Props> = ({
 
   const hiddenCount = sorted.length - visible.length;
 
-  // Сглаженная линия для показа; начало и конец периода берём из сырых данных
+  // Линия и область используют дневную историю со сглаживанием.
   const smooth = useMemo(() => (history ? smoothPoints(history.points, 5) : null), [history]);
+  // Для свечей группируем дневные закрытия в интервалы, чтобы получить осмысленные
+  // open/high/low/close, а не 1-точечные «свечи» с одинаковыми OHLC.
+  const candleGroupDays = Math.max(1, Math.ceil((history?.points.length ?? 0) / 32));
+  const portfolioCandles = useMemo(
+    () => history ? buildCandles(history.points.map((pt) => ({ t: pt.t, price: pt.value })), candleGroupDays) : [],
+    [history, candleGroupDays],
+  );
 
   const up = data.totalYield >= 0;
 
@@ -325,45 +332,54 @@ export const PortfolioScreen: React.FC<Props> = ({
       </View>
 
       <View style={s.chartCard}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 6, gap: 8 }}>
-          <Text style={{ flex: 1, color: C.dim, fontSize: 12 }}>График</Text>
-          <Pressable
-            onPress={() => setChartMode('line')}
-            style={[s.periodEq, chartMode === 'line' && s.periodBtnActive, { paddingHorizontal: 10 }]}
-            accessibilityRole="button"
-            accessibilityLabel="График линией"
-          >
-            <Text style={[s.periodText, chartMode === 'line' && s.periodTextActive]} numberOfLines={1}>Линия</Text>
-          </Pressable>
-          <Pressable
-            onPress={() => setChartMode('candles')}
-            style={[s.periodEq, chartMode === 'candles' && s.periodBtnActive, { paddingHorizontal: 10 }]}
-            accessibilityRole="button"
-            accessibilityLabel="График свечами"
-          >
-            <Text style={[s.periodText, chartMode === 'candles' && s.periodTextActive]} numberOfLines={1}>Свечи</Text>
-          </Pressable>
+        <Text style={{ color: C.text, fontSize: 14, fontWeight: '700', marginBottom: 10 }}>
+          История портфеля
+        </Text>
+        <View style={{ flexDirection: 'row', gap: 6, marginBottom: 8 }}>
+          {([
+            { key: 'area', label: 'Область' },
+            { key: 'line', label: 'Линия' },
+            { key: 'candles', label: 'Свечи' },
+          ] as const).map((mode) => (
+            <Pressable
+              key={mode.key}
+              onPress={() => setChartMode(mode.key)}
+              style={[
+                s.periodEq,
+                { minHeight: 42, paddingHorizontal: 5, marginTop: 0 },
+                chartMode === mode.key && s.periodBtnActive,
+              ]}
+              accessibilityRole="button"
+              accessibilityState={{ selected: chartMode === mode.key }}
+              accessibilityLabel={`Режим графика: ${mode.label}`}
+            >
+              <Text style={[s.periodText, chartMode === mode.key && s.periodTextActive]} numberOfLines={1}>
+                {mode.label}
+              </Text>
+            </Pressable>
+          ))}
         </View>
         {demo ? (
           <Text style={s.emptyHint}>График появится после подключения токена</Text>
         ) : smooth && history && smooth.length > 1 ? (
           chartMode === 'candles' ? (
             <CandleChart
-              candles={buildCandles(history.points.map((pt) => ({ t: pt.t, price: pt.value })), 1)}
+              candles={portfolioCandles}
               width={chartWidth}
-              height={200}
+              height={220}
               currency={data.currency}
-              hint="Свечи портфеля · последние 72 точки"
+              hint={`Портфель · 1 свеча = ${candleGroupDays} дн. · OHLC по дневным закрытиям`}
             />
           ) : (
             <HistoryChart
-              points={smooth}
+              points={chartMode === 'line' ? history.points : smooth}
               width={chartWidth}
-              height={150}
+              height={190}
               currency={data.currency}
               startValue={history.points[0].value}
               endValue={history.points[history.points.length - 1].value}
               periodLabel={periodLabel(period)}
+              variant={chartMode === 'line' ? 'line' : 'area'}
             />
           )
         ) : historyLoading ? (
