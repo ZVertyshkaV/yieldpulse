@@ -155,10 +155,12 @@ export const buildCandles = (
   for (let i = 0; i < clean.length; i += step) {
     const chunk = clean.slice(i, i + step);
     if (!chunk.length) continue;
-    const o = chunk[0].price;
+    // Open интервала — предыдущее дневное закрытие. Это сохраняет направление
+    // движения даже при group=1; иначе каждая однодневная свеча имела бы O=C.
+    const o = i > 0 ? clean[i - 1].price : chunk[0].price;
     const c = chunk[chunk.length - 1].price;
-    let h = -Infinity;
-    let l = Infinity;
+    let h = Math.max(o, c);
+    let l = Math.min(o, c);
     for (const point of chunk) {
       h = Math.max(h, point.price);
       l = Math.min(l, point.price);
