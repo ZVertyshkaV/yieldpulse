@@ -13,7 +13,7 @@ import Svg, { Circle, Defs, G, LinearGradient, Line, Path, Rect, Stop, Text as S
 
 import type { HistoryPoint, Slice } from '../types';
 import { C } from '../theme';
-import { money, signedPct } from '../utils/format';
+import { money, moneyShort, signedPct } from '../utils/format';
 
 // Значок с процентом изменения
 export const Pill: React.FC<{ value: number }> = ({ value }) => {
@@ -384,176 +384,199 @@ export const HistoryChart: React.FC<{
   startValue: number;
   endValue: number;
   periodLabel: string;
-}> = ({ points, width, height, currency, startValue, endValue, periodLabel }) => {
+  variant?: 'area' | 'line';
+}> = ({ points, width, height, currency, startValue, endValue, periodLabel, variant = 'area' }) => {
   const [active, setActive] = useState<number | null>(null);
   const [range, setRange] = useState<[number, number] | null>(null);
   const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '');
   const fillId = `histFill-${uid}`;
   const n = points.length;
-  // «Липкий» курсор: точка меняется, только когда палец ушёл достаточно далеко
-  // от её центра. Дрожание пальца на ±2 px при удержании больше не мигает датой.
+  const pad = { left: 58, right: 8, top: 10, bottom: 22 };
+  const plotWidth = Math.max(width - pad.left - pad.right, 1);
+  const plotHeight = Math.max(height - pad.top - pad.bottom, 1);
   const stickXRef = useRef<number | null>(null);
-  const JITTER_PX = 3;
+  const jitterPx = 3;
 
-  // Смена периода меняет число точек: прежний курсор и диапазон могут указывать мимо данных
   React.useEffect(() => {
     setRange(null);
     setActive(null);
     stickXRef.current = null;
   }, [points]);
 
+  const indexAt = (x: number): number => {
+    const ratio = Math.min(Math.max((x - pad.left) / plotWidth, 0), 1);
+    return Math.min(Math.max(Math.round(ratio * (n - 1)), 0), n - 1);
+  };
+
   const pan = useMemo(() => {
-    // Палец ушёл выше или ниже графика больше чем на MARGIN_PX — считаем, что
-    // пользователь начал прокрутку страницы, и убираем точную дату. Без этого
-    // курсор оставался висеть после свайпа вниз.
-    const MARGIN_PX = 24;
-    const outside = (e: GestureResponderEvent): boolean => {
-      const t = e.nativeEvent.touches[0];
-      if (!t) return false;
-      return t.locationY < -MARGIN_PX || t.locationY > height + MARGIN_PX;
-    };
     const clear = () => {
       setActive(null);
+      setRange(null);
       stickXRef.current = null;
     };
     const track = (e: GestureResponderEvent) => {
-      const ts = e.nativeEvent.touches;
-      if (ts.length >= 2) {
-        const a = indexAt(ts[0].locationX, width, n);
-        const b = indexAt(ts[1].locationX, width, n);
+      const touches = e.nativeEvent.touches;
+      if (touches.length >= 2 && n > 1) {
+        const a = indexAt(touches[0].locationX);
+        const b = indexAt(touches[1].locationX);
         setRange([Math.min(a, b), Math.max(a, b)]);
         setActive(null);
         stickXRef.current = null;
-      } else if (ts.length === 1 && n > 1 && width > 0) {
-        if (outside(e)) {
-          clear();
-          return;
-        }
-        const x = ts[0].locationX;
-        const lastX = stickXRef.current;
-        // Микродвижения пальца игнорируем совсем
-        if (lastX !== null && Math.abs(x - lastX) < JITTER_PX) return;
-        // Фиксируем точку сразу — иначе дата «прыгала» на соседнюю, пока
-        // палец ведут вниз, и подпись успевала перерисоваться несколько раз
+      } else if (touches.length === 1 && n > 1) {
+        const x = touches[0].locationX;
+        const previous = stickXRef.current;
+        if (previous !== null && Math.abs(x - previous) < jitterPx) return;
         stickXRef.current = x;
-        const next = Math.min(Math.max(Math.round((x / width) * (n - 1)), 0), n - 1);
-        // setActive с функцией давал лишние перерисовки на каждом кадре:
-        // React успевал прогнать состояние дважды. Сравниваем сами.
-        setActive((prev) => (prev === next ? prev : next));
+        const next = indexAt(x);
+        setRange(null);
+        setActive((current) => current === next ? current : next);
       }
     };
     return PanResponder.create({
-      // Захватываем только горизонтальное движение: вертикальный свайп остаётся
-      // скроллу экрана — иначе «точная дата» дёргается при прокрутке, начатой на графике
       onStartShouldSetPanResponder: () => false,
-      onMoveShouldSetPanResponder: (e, g) =>
+      onMoveShouldSetPanResponder: (e, gesture) =>
         e.nativeEvent.touches.length >= 2 ||
-        (Math.abs(g.dx) > 8 && Math.abs(g.dx) > Math.abs(g.dy)),
-      onPanResponderTerminationRequest: () => false,
-      onPanResponderGrant: (e) => {
-        stickXRef.current = null;
-        track(e);
-      },
+        (Math.abs(gesture.dx) > 8 && Math.abs(gesture.dx) > Math.abs(gesture.dy)),
+      onPanResponderTerminationRequest: () => true,
+      onPanResponderGrant: track,
       onPanResponderMove: track,
       onPanResponderRelease: clear,
       onPanResponderTerminate: clear,
     });
-  }, [width, n, height]);
+    // Geometry is fixed for this responder instance; indexAt uses the same dimensions.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [n, width, height]);
 
-  if (n < 2) return null;
+  if (n < 2 || width <= 0 || height <= 0) return null;
 
-  const all = points.flatMap((p) => [p.value, p.invested]);
-  const min = Math.min(...all);
-  const max = Math.max(...all);
-  const scaleRange = max - min || 1;
-  const xOf = (i: number) => (i / (n - 1)) * width;
-  const yOf = (v: number) => height - ((v - min) / scaleRange) * height;
-  const pathOf = (vals: number[]) =>
-    vals.map((v, i) => `${i === 0 ? 'M' : 'L'}${xOf(i).toFixed(1)} ${yOf(v).toFixed(1)}`).join(' ');
+  // Min/max считаем циклом: график может содержать до пяти лет ежедневной истории.
+  let min = Infinity;
+  let max = -Infinity;
+  for (const point of points) {
+    if (Number.isFinite(point.value)) {
+      min = Math.min(min, point.value);
+      max = Math.max(max, point.value);
+    }
+    if (Number.isFinite(point.invested)) {
+      min = Math.min(min, point.invested);
+      max = Math.max(max, point.invested);
+    }
+  }
+  if (!Number.isFinite(min) || !Number.isFinite(max)) return null;
+  const rawRange = max - min;
+  const padding = rawRange > 0 ? rawRange * 0.1 : Math.max(Math.abs(max) * 0.01, 1);
+  const scaleMin = min - padding;
+  const scaleMax = max + padding;
+  const scaleRange = Math.max(scaleMax - scaleMin, 1);
+  const xOf = (i: number) => pad.left + (i / (n - 1)) * plotWidth;
+  const yOf = (value: number) => pad.top + ((scaleMax - value) / scaleRange) * plotHeight;
+  const pathOf = (values: number[]) =>
+    values.map((value, i) => `${i === 0 ? 'M' : 'L'}${xOf(i).toFixed(1)} ${yOf(value).toFixed(1)}`).join(' ');
 
-  const valueLine = pathOf(points.map((p) => p.value));
-  const investLine = pathOf(points.map((p) => p.invested));
-  const area = `${valueLine} L${width} ${height} L0 ${height} Z`;
+  const values = points.map((point) => point.value);
+  const invested = points.map((point) => point.invested);
+  const valueLine = pathOf(values);
+  const investLine = pathOf(invested);
+  const area = `${valueLine} L${xOf(n - 1).toFixed(1)} ${(pad.top + plotHeight).toFixed(1)} L${xOf(0).toFixed(1)} ${(pad.top + plotHeight).toFixed(1)} Z`;
 
   const up = endValue >= startValue;
   const color = up ? C.green : C.red;
   const diff = endValue - startValue;
   const diffPct = startValue > 0 ? (diff / startValue) * 100 : 0;
+  const current = active !== null && active < n ? points[active] : null;
+  const rangeStart = range && range[0] < n ? points[range[0]] : null;
+  const rangeEnd = range && range[1] < n ? points[range[1]] : null;
+  const rangeDiff = rangeStart && rangeEnd ? rangeEnd.value - rangeStart.value : 0;
+  const rangePct = rangeStart && rangeStart.value > 0 ? (rangeDiff / rangeStart.value) * 100 : 0;
 
-  const cur = active !== null && active < n ? points[active] : null;
-  const rA = range && range[0] < n ? points[range[0]] : null;
-  const rB = range && range[1] < n ? points[range[1]] : null;
-  const rDiff = rA && rB ? rB.value - rA.value : 0;
-  const rPct = rA && rA.value > 0 ? (rDiff / rA.value) * 100 : 0;
-
-  let hint = 'Проведите пальцем по графику или двумя пальцами выберите диапазон';
-  if (rA && rB) {
-    hint = `${dmy(rA.t)} — ${dmy(rB.t)}: ${rDiff >= 0 ? '+' : ''}${money(rDiff, 0, currency)} (${signedPct(rPct)})`;
-  } else if (cur) {
-    hint = `${dmy(cur.t)} · стоимость ${money(cur.value, 0, currency)} · вложено ${money(cur.invested, 0, currency)}`;
+  let hint = 'Проведите пальцем по графику — точные значения на дату';
+  if (rangeStart && rangeEnd) {
+    hint = `${dmy(rangeStart.t)} — ${dmy(rangeEnd.t)} · ${rangeDiff >= 0 ? '+' : ''}${money(rangeDiff, 0, currency)} (${signedPct(rangePct)})`;
+  } else if (current) {
+    hint = `${dmy(current.t)} · ${money(current.value, 0, currency)} · вложено ${money(current.invested, 0, currency)}`;
   }
 
   return (
     <View>
-      <Text style={{ color, fontSize: 14, fontWeight: '600' }}>
-        за {periodLabel}: {diff >= 0 ? '+' : ''}
-        {money(diff, 0, currency)} ({signedPct(diffPct)})
-      </Text>
-      <View style={{ flexDirection: 'row', alignItems: 'center', height: 20, marginVertical: 4 }}>
-        <Text style={{ flex: 1, fontSize: 12, color: C.dim }} numberOfLines={1}>
-          {hint}
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+        <Text style={{ color, fontSize: 15, fontWeight: '700' }}>
+          {diff >= 0 ? '+' : ''}{money(diff, 0, currency)}
         </Text>
+        <Text style={{ color, fontSize: 12, fontWeight: '600' }}>
+          {signedPct(diffPct)} за {periodLabel}
+        </Text>
+      </View>
+      <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 24, marginTop: 4, marginBottom: 3 }}>
+        <Text style={{ flex: 1, fontSize: 11, color: C.dim }} numberOfLines={1}>{hint}</Text>
         {range && (
           <Pressable onPress={() => setRange(null)} hitSlop={10} accessibilityRole="button">
-            <Text style={{ color: C.accent, fontSize: 12, fontWeight: '600' }}>сбросить</Text>
+            <Text style={{ color: C.accent, fontSize: 11, fontWeight: '700' }}>сбросить</Text>
           </Pressable>
         )}
       </View>
-      <View {...pan.panHandlers} style={{ width, height }}>
+      <View {...pan.panHandlers} style={{ width, height }} accessibilityLabel="График стоимости портфеля. Проведите пальцем для просмотра значений">
         <Svg width={width} height={height}>
           <Defs>
             <LinearGradient id={fillId} x1="0" y1="0" x2="0" y2="1">
-              <Stop offset="0" stopColor={color} stopOpacity={0.3} />
+              <Stop offset="0" stopColor={color} stopOpacity={variant === 'area' ? 0.3 : 0.02} />
               <Stop offset="1" stopColor={color} stopOpacity={0} />
             </LinearGradient>
           </Defs>
-          {range && (
+
+          {[0, 1, 2, 3].map((i) => {
+            const value = scaleMax - (scaleRange * i) / 3;
+            const y = yOf(value);
+            return (
+              <G key={i}>
+                <Line x1={pad.left} x2={width - pad.right} y1={y} y2={y} stroke={C.line} strokeWidth={1} strokeDasharray={i === 3 ? undefined : '3 5'} />
+                <SvgText x={pad.left - 7} y={y + 3} fill={C.dim} fontSize={9} textAnchor="end">
+                  {moneyShort(value, currency)}
+                </SvgText>
+              </G>
+            );
+          })}
+
+          {rangeStart && rangeEnd && (
             <Rect
               x={xOf(range[0])}
-              y={0}
-              width={Math.max(xOf(range[1]) - xOf(range[0]), 0)}
-              height={height}
+              y={pad.top}
+              width={Math.max(xOf(range[1]) - xOf(range[0]), 1)}
+              height={plotHeight}
               fill={C.accent}
               fillOpacity={0.12}
             />
           )}
-          <Path d={area} fill={`url(#${fillId})`} />
-          <Path d={investLine} stroke={C.dim} strokeWidth={1.5} strokeDasharray="4 4" fill="none" />
-          <Path
-            d={valueLine}
-            stroke={color}
-            strokeWidth={2.2}
-            fill="none"
-            strokeLinejoin="round"
-            strokeLinecap="round"
-          />
-          {range && (
+
+          {variant === 'area' && <Path d={area} fill={`url(#${fillId})`} />}
+          <Path d={investLine} stroke={C.dim} strokeWidth={1.6} strokeDasharray="4 4" fill="none" opacity={0.9} />
+          <Path d={valueLine} stroke={color} strokeWidth={2.6} fill="none" strokeLinejoin="round" strokeLinecap="round" />
+
+          {rangeStart && rangeEnd && (
             <>
-              <Path d={`M${xOf(range[0])} 0 L${xOf(range[0])} ${height}`} stroke={C.accent} strokeWidth={1.5} />
-              <Path d={`M${xOf(range[1])} 0 L${xOf(range[1])} ${height}`} stroke={C.accent} strokeWidth={1.5} />
+              <Line x1={xOf(range[0])} x2={xOf(range[0])} y1={pad.top} y2={pad.top + plotHeight} stroke={C.accent} strokeWidth={1.3} strokeDasharray="3 3" />
+              <Line x1={xOf(range[1])} x2={xOf(range[1])} y1={pad.top} y2={pad.top + plotHeight} stroke={C.accent} strokeWidth={1.3} strokeDasharray="3 3" />
             </>
           )}
-          {cur && active !== null && !range && (
-            <>
-              <Path d={`M${xOf(active)} 0 L${xOf(active)} ${height}`} stroke={C.dim} strokeWidth={1} />
-              <Circle cx={xOf(active)} cy={yOf(cur.value)} r={4} fill={color} />
-            </>
+          {current && active !== null && !range && (
+            <G>
+              <Line x1={xOf(active)} x2={xOf(active)} y1={pad.top} y2={pad.top + plotHeight} stroke={C.dim} strokeWidth={1} strokeDasharray="3 3" />
+              <Circle cx={xOf(active)} cy={yOf(current.value)} r={6} fill={color} opacity={0.18} />
+              <Circle cx={xOf(active)} cy={yOf(current.value)} r={3.5} fill={color} stroke={C.bg} strokeWidth={1.5} />
+            </G>
           )}
+          <SvgText x={pad.left} y={height - 3} fill={C.dim} fontSize={9} textAnchor="start">{dmy(points[0].t)}</SvgText>
+          <SvgText x={width - pad.right} y={height - 3} fill={C.dim} fontSize={9} textAnchor="end">{dmy(points[n - 1].t)}</SvgText>
         </Svg>
       </View>
-      <View style={{ flexDirection: 'row', gap: 14, marginTop: 8 }}>
-        <Text style={{ color, fontSize: 11 }}>━ стоимость портфеля</Text>
-        <Text style={{ color: C.dim, fontSize: 11 }}>┅ вложено без прибыли</Text>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 16, rowGap: 5, marginTop: 7 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          <View style={{ width: 14, height: 3, borderRadius: 2, backgroundColor: color }} />
+          <Text style={{ color: C.dim, fontSize: 10.5 }}>Стоимость портфеля</Text>
+        </View>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          <View style={{ width: 14, height: 2, backgroundColor: C.dim }} />
+          <Text style={{ color: C.dim, fontSize: 10.5 }}>Вложено без прибыли</Text>
+        </View>
       </View>
     </View>
   );
