@@ -239,6 +239,10 @@ export const PortfolioScreen: React.FC<Props> = ({
   // Для свечей группируем дневные закрытия в интервалы, чтобы получить осмысленные
   // open/high/low/close, а не 1-точечные «свечи» с одинаковыми OHLC.
   const candleGroupDays = Math.max(1, Math.ceil((history?.points.length ?? 0) / 32));
+  const historyStepDays = history && history.points.length > 1
+    ? Math.max(1, Math.round((history.points[history.points.length - 1].t - history.points[0].t) / ((history.points.length - 1) * 86_400_000)))
+    : 1;
+  const candlePeriodDays = candleGroupDays * historyStepDays;
   const portfolioCandles = useMemo(
     () => history ? buildCandles(history.points.map((pt) => ({ t: pt.t, price: pt.value })), candleGroupDays) : [],
     [history, candleGroupDays],
@@ -368,7 +372,7 @@ export const PortfolioScreen: React.FC<Props> = ({
               width={chartWidth}
               height={220}
               currency={data.currency}
-              hint={`Портфель · 1 свеча = ${candleGroupDays} дн. · OHLC по дневным закрытиям`}
+              hint={`Портфель · интервал свечи ≈ ${candlePeriodDays} дн. · OHLC по закрытиям`}
             />
           ) : (
             <HistoryChart
