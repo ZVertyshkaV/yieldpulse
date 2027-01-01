@@ -37,7 +37,7 @@ export const CandleChart: React.FC<{
   currency: string;
   hint?: string;
   onPick?: (c: Ohlc | null) => void;
-}> = ({ candles, width, height, currency, hint }) => {
+}> = ({ candles, width, height, currency, hint, onPick }) => {
   const safeWidth = Number.isFinite(width) ? Math.max(100, width) : 320;
   const safeHeight = Number.isFinite(height) ? Math.max(120, height) : 200;
   const plot = useMemo(() => {
