@@ -89,6 +89,10 @@ export const CandleChart: React.FC<{
   const bodyWidth = Math.max(2, Math.min(9, slot * 0.62));
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
   const selected = selectedIndex !== null ? plot.candles[selectedIndex] ?? null : null;
+  React.useEffect(() => {
+    setSelectedIndex(null);
+    onPick?.(null);
+  }, [candles, onPick]);
   const pan = useMemo(() => {
     const pick = (x: number) => {
       if (!plot.candles.length) return;
