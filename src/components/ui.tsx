@@ -485,8 +485,10 @@ export const HistoryChart: React.FC<{
   const diff = endValue - startValue;
   const diffPct = startValue > 0 ? (diff / startValue) * 100 : 0;
   const current = active !== null && active < n ? points[active] : null;
-  const rangeStart = range && range[0] < n ? points[range[0]] : null;
-  const rangeEnd = range && range[1] < n ? points[range[1]] : null;
+  const rangeStartIndex = range?.[0] ?? null;
+  const rangeEndIndex = range?.[1] ?? null;
+  const rangeStart = rangeStartIndex !== null && rangeStartIndex < n ? points[rangeStartIndex] : null;
+  const rangeEnd = rangeEndIndex !== null && rangeEndIndex < n ? points[rangeEndIndex] : null;
   const rangeDiff = rangeStart && rangeEnd ? rangeEnd.value - rangeStart.value : 0;
   const rangePct = rangeStart && rangeStart.value > 0 ? (rangeDiff / rangeStart.value) * 100 : 0;
 
@@ -537,11 +539,11 @@ export const HistoryChart: React.FC<{
             );
           })}
 
-          {rangeStart && rangeEnd && (
+          {rangeStart && rangeEnd && rangeStartIndex !== null && rangeEndIndex !== null && (
             <Rect
-              x={xOf(range[0])}
+              x={xOf(rangeStartIndex)}
               y={pad.top}
-              width={Math.max(xOf(range[1]) - xOf(range[0]), 1)}
+              width={Math.max(xOf(rangeEndIndex) - xOf(rangeStartIndex), 1)}
               height={plotHeight}
               fill={C.accent}
               fillOpacity={0.12}
@@ -552,10 +554,10 @@ export const HistoryChart: React.FC<{
           <Path d={investLine} stroke={C.dim} strokeWidth={1.6} strokeDasharray="4 4" fill="none" opacity={0.9} />
           <Path d={valueLine} stroke={color} strokeWidth={2.6} fill="none" strokeLinejoin="round" strokeLinecap="round" />
 
-          {rangeStart && rangeEnd && (
+          {rangeStart && rangeEnd && rangeStartIndex !== null && rangeEndIndex !== null && (
             <>
-              <Line x1={xOf(range[0])} x2={xOf(range[0])} y1={pad.top} y2={pad.top + plotHeight} stroke={C.accent} strokeWidth={1.3} strokeDasharray="3 3" />
-              <Line x1={xOf(range[1])} x2={xOf(range[1])} y1={pad.top} y2={pad.top + plotHeight} stroke={C.accent} strokeWidth={1.3} strokeDasharray="3 3" />
+              <Line x1={xOf(rangeStartIndex)} x2={xOf(rangeStartIndex)} y1={pad.top} y2={pad.top + plotHeight} stroke={C.accent} strokeWidth={1.3} strokeDasharray="3 3" />
+              <Line x1={xOf(rangeEndIndex)} x2={xOf(rangeEndIndex)} y1={pad.top} y2={pad.top + plotHeight} stroke={C.accent} strokeWidth={1.3} strokeDasharray="3 3" />
             </>
           )}
           {current && active !== null && !range && (
