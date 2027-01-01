@@ -410,8 +410,9 @@ export const HistoryChart: React.FC<{
 
   const pan = useMemo(() => {
     const clear = () => {
+      // Одноточечный курсор сбрасывается, выбранный двухпальцевый диапазон
+      // остаётся на экране до явного нажатия «сбросить».
       setActive(null);
-      setRange(null);
       stickXRef.current = null;
     };
     const track = (e: GestureResponderEvent) => {
