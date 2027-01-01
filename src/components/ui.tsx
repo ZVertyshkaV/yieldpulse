@@ -342,13 +342,6 @@ export const Donut: React.FC<{
   );
 };
 
-// Индекс точки по горизонтальной координате касания
-const indexAt = (x: number, w: number, n: number): number => {
-  if (n < 2 || w <= 0) return 0;
-  const i = Math.round((x / w) * (n - 1));
-  return Math.min(Math.max(i, 0), n - 1);
-};
-
 const dmy = (t: number): string => {
   const d = new Date(t);
   const p = (x: number) => String(x).padStart(2, '0');
